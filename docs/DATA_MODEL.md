@@ -33,6 +33,8 @@ chunk_id = make_chunk_id(source_id, 3)
 
 The ingest layer strips file extensions before calling `make_source_id`, so `"my_paper.pdf"` is passed as `"my_paper"`. Passing a name with an extension (e.g. `"my_paper.pdf"`) would produce `src:pdf/my_paper.pdf` — the `.` is a valid slug character and is not stripped automatically.
 
+The part after `src:` is at most 128 characters. A longer name keeps its start and ends in `-` plus the first 8 hex digits of the SHA-256 of the whole normalised name, so it stays unique and stable; names that fit are never changed.
+
 Validation regexes (`SOURCE_ID_PATTERN`, `CHUNK_ID_PATTERN`) are defined in `ids.py` and used by the ingestion and retrieval layers to reject malformed IDs at the boundary.
 
 ---

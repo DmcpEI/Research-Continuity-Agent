@@ -352,3 +352,19 @@ def test_files_with_no_letters_or_digits_are_refused(tmp_path, name, body) -> No
 
     with pytest.raises(EmptyDocumentError):
         flow.ingest_path(path)
+
+
+def test_ingest_flow_accepts_a_file_name_longer_than_a_source_id(tmp_path) -> None:
+    settings = _settings_for(tmp_path)
+    note_path = tmp_path / ("Notes on " + "a rather long research title " * 6 + ".md")
+    note_path.write_text("# Long\n\nResearch continuity notes about packing robots.\n")
+
+    ingest_flow = IngestFlow(settings=settings)
+    result = ingest_flow.ingest_path(note_path)
+    again = ingest_flow.ingest_path(note_path)
+
+    assert result.ingest_status == "created"
+    assert result.source_id.startswith("src:note/notes-on-a-rather-long-research-title")
+    assert result.chunk_ids
+    assert again.source_id == result.source_id
+    assert again.ingest_status == "unchanged"

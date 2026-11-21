@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Annotated
 
@@ -29,14 +30,25 @@ def normalize_identifier(value: str) -> str:
     return normalized.strip("./_-")
 
 
+_MAX_ID_BODY = 128  # characters after "src:" that SOURCE_ID_PATTERN allows
+
+
 def make_source_id(namespace: str, name: str) -> str:
-    """Build a stable source ID from a namespace and local name."""
+    """Build a stable source ID from a namespace and local name.
+
+    A name too long for the ID (a file named after a long paper title) keeps its start and
+    gets a short hash of the whole name, so it stays unique and the same on every ingest. Names
+    that fit are unchanged, so existing IDs do not move.
+    """
 
     namespace_part = normalize_identifier(namespace)
     name_part = normalize_identifier(name)
-    if namespace_part:
-        return f"src:{namespace_part}/{name_part}"
-    return f"src:{name_part}"
+    prefix = f"{namespace_part}/" if namespace_part else ""
+    room = _MAX_ID_BODY - len(prefix)
+    if len(name_part) > room:
+        digest = hashlib.sha256(name_part.encode("utf-8")).hexdigest()[:8]
+        name_part = f"{name_part[: room - 9].rstrip('./_-')}-{digest}"
+    return f"src:{prefix}{name_part}"
 
 
 def make_chunk_id(source_id: str, index: int) -> str:
