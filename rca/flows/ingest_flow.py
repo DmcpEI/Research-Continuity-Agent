@@ -21,6 +21,26 @@ from rca.extractors.pdf_extractor import PDFExtractor
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorStore
 
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _valid_unicode(value: Any) -> Any:
+    """Every string of an extracted payload (content, title, metadata) made encodable as UTF-8.
+
+    pypdf can return a math character (𝑥, 𝒜) as two UTF-16 halves, or only one, and a JSON
+    experiment file can hold an escaped half. Pairs become the character; a lone half becomes
+    a space, so the words around it stay apart. Without this the first encode (the content
+    hash, or the graph write) failed and the file could not be added.
+    """
+    if isinstance(value, str):
+        joined = value.encode("utf-16", "surrogatepass").decode("utf-16", "surrogatepass")
+        return _LONE_SURROGATE.sub(" ", joined)
+    if isinstance(value, dict):
+        return {key: _valid_unicode(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_valid_unicode(item) for item in value]
+    return value
+
 
 class EmptyDocumentError(ValueError):
     """The file has no text to index (no letter or digit), so nothing is written."""
@@ -87,6 +107,7 @@ class IngestFlow:
     def ingest_path(self, path: str | Path) -> IngestResult:
         source_path = Path(path)
         payload = self._extract(source_path)
+        payload = _valid_unicode(payload)
         if not any(char.isalnum() for char in payload["content"]):
             metadata = payload["metadata"]
             raise EmptyDocumentError(

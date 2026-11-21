@@ -368,3 +368,42 @@ def test_ingest_flow_accepts_a_file_name_longer_than_a_source_id(tmp_path) -> No
     assert result.chunk_ids
     assert again.source_id == result.source_id
     assert again.ingest_status == "unchanged"
+
+
+def test_a_pdf_whose_text_has_broken_math_characters_is_ingested(tmp_path) -> None:
+    # pypdf returns half of a math-italic character (U+1D465, "𝑥") for some fonts: a lone
+    # surrogate cannot be encoded as UTF-8, so hashing or storing the text failed.
+    from types import SimpleNamespace
+
+    from rca.extractors.pdf_extractor import PDFExtractor
+    from tests.pdf_fixtures import make_pdf
+
+    path = tmp_path / "math.pdf"
+    path.write_bytes(make_pdf(["placeholder"]))
+    high, low = chr(0xD835), chr(0xDC65)  # built with chr(): a formatter cannot merge them
+    text = f"Joint velocity{high}bounds hold, and {high}{low} is the state."
+    real = PDFExtractor()
+    stub = SimpleNamespace(extract=lambda p: real.extract(p) | {"content": text})
+    flow = IngestFlow(settings=_settings_for(tmp_path), pdf_extractor=stub)
+
+    result = flow.ingest_path(path)
+
+    stored = [flow.graph_store.get_node(chunk_id).text for chunk_id in result.chunk_ids]
+    assert result.ingest_status == "created"
+    assert all(not any("\ud800" <= ch <= "\udfff" for ch in chunk) for chunk in stored)
+    joined = " ".join(stored)
+    assert "\U0001d465 is the state" in joined  # a real pair becomes the character
+    assert "velocity bounds" in joined  # a lone half becomes a space, not a merged word
+    assert flow.ingest_path(path).ingest_status == "unchanged"
+
+
+def test_an_experiment_file_with_an_escaped_lone_surrogate_is_ingested(tmp_path) -> None:
+    path = tmp_path / "run.json"
+    path.write_text('{"name": "loss \\ud835 run", "metrics": {"loss": 0.5}}', encoding="utf-8")
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+
+    result = flow.ingest_path(path)
+
+    node = flow.graph_store.get_node(result.source_id)
+    assert result.ingest_status == "created"
+    assert not any("\ud800" <= ch <= "\udfff" for ch in node.title + (node.text or ""))
