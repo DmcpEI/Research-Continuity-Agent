@@ -124,12 +124,9 @@ def fetch_paper(
     else:
         title, pinned, copies = _doi(identifier, get)
     pdf, pdf_url, license_url = _download_first(copies, get)
-    # At most 200 bytes, so the name (plus "-N.pdf") fits the 255-byte limit of most filesystems.
-    stem = re.sub(r"\W+", "_", title).strip("_").encode("utf-8")[:200].decode("utf-8", "ignore")
-    stem = stem.strip("_") or "paper"
     return FetchedPaper(
         pdf=pdf,
-        file_name=f"{stem}.pdf",
+        file_name=f"{file_stem(title)}.pdf",
         title=title,
         origin={
             "kind": kind,
@@ -139,6 +136,13 @@ def fetch_paper(
             "fetched_at": fetched_at,
         },
     )
+
+
+def file_stem(title: str) -> str:
+    """A file name stem from a title: word characters joined by "_", at most 200 bytes, so the
+    name (plus "-N.pdf") fits the 255-byte limit of most filesystems."""
+    stem = re.sub(r"\W+", "_", title).strip("_").encode("utf-8")[:200].decode("utf-8", "ignore")
+    return stem.strip("_") or "paper"
 
 
 def _call(get: Callable[[str], bytes], url: str) -> bytes:

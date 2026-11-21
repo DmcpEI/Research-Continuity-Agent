@@ -119,6 +119,7 @@ def test_build_library_skips_finished_papers_and_records_failures(tmp_path):
     again = rq.build_library(["good", "bad"], tmp_path, fetch, ingest)
 
     assert manifest["good"]["source_id"] == "src:pdf/good"
+    assert manifest["good"]["fetch_seconds"] >= 0 and manifest["good"]["ingest_seconds"] >= 0
     assert manifest["bad"] == {"error": "RuntimeError: withdrawn"}
     assert fetched == ["good", "bad", "bad"]  # the finished paper is not fetched again
     assert again == manifest

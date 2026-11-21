@@ -174,7 +174,9 @@ def build_library(paper_ids: list[str], library: Path, fetch, ingest) -> dict[st
         if "source_id" in manifest.get(paper_id, {}):
             continue
         try:
+            started = time.perf_counter()
             paper = fetch(paper_id)
+            fetched = time.perf_counter()
             path = papers_dir / paper.file_name
             path.write_bytes(paper.pdf)
             result = ingest.ingest_path(path)
@@ -183,6 +185,9 @@ def build_library(paper_ids: list[str], library: Path, fetch, ingest) -> dict[st
                 "source_id": result.source_id,
                 "chunks": len(result.chunk_ids),
                 "origin": paper.origin,
+                # Fetch time includes the arXiv pacing; ingest time is RCA's own cost.
+                "fetch_seconds": round(fetched - started, 2),
+                "ingest_seconds": round(time.perf_counter() - fetched, 2),
             }
         except Exception as exc:  # one paper that cannot be fetched or read is skipped
             manifest[paper_id] = {"error": f"{type(exc).__name__}: {exc}"}
