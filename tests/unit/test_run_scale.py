@@ -151,6 +151,9 @@ def test_fetcher_refuses_a_reply_that_is_not_a_pdf():
         fetch(_rec())
 
 
+GATE = rs.GATE  # GenerateFlow's threshold, so the summary follows it when it moves
+
+
 def _row(qid, answerable, hit, rerank_max):
     return SimpleNamespace(
         id=qid, answerable=answerable, expected_source_hit=hit, rerank_max=rerank_max
@@ -160,12 +163,12 @@ def _row(qid, answerable, hit, rerank_max):
 def test_retrieval_summary_counts_hits_and_gate_refusals_within_a_split():
     rows = [
         _row("a1", True, True, 2.0),
-        _row("a2", True, False, -3.618),  # at the threshold: refused, as in GenerateFlow
-        _row("a3", True, True, -5.0),
-        _row("n1", False, None, -4.0),
+        _row("a2", True, False, GATE),  # at the threshold: refused, as in GenerateFlow
+        _row("a3", True, True, GATE - 1.4),
+        _row("n1", False, None, GATE - 0.4),
         _row("n2", False, None, 1.0),
         _row("n3", False, None, None),  # no rerank scores: the gate cannot fire
-        _row("other", True, False, -9.0),  # not in the split
+        _row("other", True, False, GATE - 5.0),  # not in the split
         {"id": "c1", "answerable": True, "skipped": "conversational"},
     ]
 

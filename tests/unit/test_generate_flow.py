@@ -409,6 +409,21 @@ def test_generate_answer_rerank_gate_passes_strong_match() -> None:
     assert llm.calls == 1
 
 
+def test_generate_answer_rerank_gate_leaves_a_weak_but_related_match_to_the_model() -> None:
+    # -5.0 sits between the old gate (-3.618) and the floor (-7.0). Weak matches like this one
+    # were answered correctly end to end on dev once the facts check existed (step 19).
+    llm = StubLLMClient(
+        responses=["JamPacker combines planning and recovery. [[src:pdf/jampacker]]"]
+    )
+    flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(rerank_score=-5.0), llm_client=llm)
+
+    result = flow.generate_answer("What does JamPacker combine?")
+
+    assert result.abstained is False
+    assert "low_rerank_score" not in result.failure_labels
+    assert llm.calls == 1
+
+
 def test_generate_answer_prompt_spells_out_citation_tag_and_reminder() -> None:
     llm = StubLLMClient()
     flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm)

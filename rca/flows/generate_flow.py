@@ -102,9 +102,12 @@ Rules:
     )
     _CITATION_PATTERN = re.compile(r"\[\[((?:src|chk):[^\]]+)\]\]")
     _ABSTENTION_SCORE_THRESHOLD = 0.50
-    # Calibrated on eval dev split for cross-encoder/ms-marco-MiniLM-L-6-v2 logits
-    # (eval/calibrate_abstention.py); recalibrate if the reranker model changes.
-    _RERANK_ABSTENTION_THRESHOLD = -3.618
+    # A floor for "retrieval found nothing related" on cross-encoder/ms-marco-MiniLM-L-6-v2
+    # logits, not an unanswerable detector: the facts check refuses those end to end, and the
+    # old -3.618 (calibrated on retrieval alone, before the facts check) cost answerable dev
+    # questions at 25 and 2,500 papers. -7.0 sits 0.78 below the lowest correctly answered dev
+    # question (step 19, docs/EVAL.md). Recalibrate if the reranker model changes.
+    _RERANK_ABSTENTION_THRESHOLD = -7.0
     NO_EVIDENCE_ANSWER = "I couldn't find evidence for this in your knowledge base."
     _CONTENT_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9+_.-]*")
     _LOOSE_CITATION_PATTERN = re.compile(r"(?<!\[)\[((?:src|chk):[^\]\s]+)\](?!\])")

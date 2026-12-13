@@ -32,7 +32,7 @@ GenerateFlow
     ├── LLM generation (qwen3.5:4b locally or OpenAI-compatible in deployment)
     ├── citation extraction (_extract_citations)
     ├── source-ID resolution (chunk ID → parent src: node)
-    ├── rerank gate (max rerank_score <= -3.618 → abstain before LLM call)
+    ├── rerank gate (max rerank_score <= -7.0 → abstain before LLM call)
     ├── facts check (hedged replies only: a second LLM call lists what the reply gives)
     ├── abstention check (facts check or hedge rule + citation validity + retrieval confidence)
     └── grounding check → GeneratedAnswer(answer, citations, outcome, failure_labels)
