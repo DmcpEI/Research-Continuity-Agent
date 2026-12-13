@@ -101,7 +101,9 @@ Rules:
         "with the [[id]] of the block it came from, copied exactly. If the context does not "
         "answer the question, say so and use no [[...]]."
     )
-    _CITATION_PATTERN = re.compile(r"\[\[((?:src|chk):[^\]]+)\]\]")
+    # No "[" inside (here and in the loose pattern): an unclosed "[[src:" ends at the next marker,
+    # so it cannot swallow that marker's citation, and each scan stops there (linear time).
+    _CITATION_PATTERN = re.compile(r"\[\[((?:src|chk):[^[\]]+)\]\]")
     _ABSTENTION_SCORE_THRESHOLD = 0.50
     # A floor for "retrieval found nothing related" on cross-encoder/ms-marco-MiniLM-L-6-v2
     # logits, not an unanswerable detector: the facts check refuses those end to end, and the
@@ -111,7 +113,7 @@ Rules:
     _RERANK_ABSTENTION_THRESHOLD = -7.0
     NO_EVIDENCE_ANSWER = "I couldn't find evidence for this in your knowledge base."
     _CONTENT_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9+_.-]*")
-    _LOOSE_CITATION_PATTERN = re.compile(r"(?<!\[)\[((?:src|chk):[^\]\s]+)\](?!\])")
+    _LOOSE_CITATION_PATTERN = re.compile(r"(?<!\[)\[((?:src|chk):[^[\]\s]+)\](?!\])")
     _REWRITE_PROMPT_TEMPLATE = (
         "Return 1 to 3 short additional search keywords or phrases that would improve retrieval "
         "for this research question. Keep exact method names or acronyms only if helpful. "

@@ -36,7 +36,7 @@ from rca.flows.facts_check import is_hedged, json_object  # noqa: E402
 BASE_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 KINDS = ("answerable", "unanswered", "false_premise")
 TEACHER_STATUSES = ("answered", "partial", "not_found")
-_MARKER = re.compile(r"\[\[((?:src|chk):[^\]]+)\]\]")
+_MARKER = re.compile(r"\[\[((?:src|chk):[^[\]]+)\]\]")
 _WORD = re.compile(r"[a-z0-9]+")
 
 QUESTION_SYSTEM = """You write test questions for a research assistant that answers only from a library of research papers. You get one passage from one paper.

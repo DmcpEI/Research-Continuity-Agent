@@ -108,7 +108,7 @@ def token_f1(prediction: str, golds: list[str]) -> float:
     return best
 
 
-_MARKER = re.compile(r"\[\[(?:src|chk):[^\]]*\]\]")
+_MARKER = re.compile(r"\[\[(?:src|chk):[^[\]]*\]\]")
 
 
 def answer_text(answer: str) -> str:

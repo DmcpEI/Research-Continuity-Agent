@@ -22,9 +22,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-_MARKER = re.compile(r"\[\[((?:src|chk):[^\]]+)\]\]")
+_MARKER = re.compile(r"\[\[((?:src|chk):[^[\]]+)\]\]")
 # A marker group right after the full stop ("claim. [[id]]") moves in front of it.
-_MARKERS_AFTER_END = re.compile(r"([.!?])((?:[ \t]*\[\[(?:src|chk):[^\]]+\]\])+)")
+_MARKERS_AFTER_END = re.compile(r"([.!?])((?:[ \t]*\[\[(?:src|chk):[^[\]]+\]\])+)")
 _BULLET = re.compile(r"^(?:[*+-]|\d+[.)])\s+")
 _SENTENCE_END = re.compile(r"[.!?]\s+(?=[A-Z\"'(*_`])")
 _ABBREVIATIONS = {"e.g", "i.e", "al", "fig", "figs", "eq", "eqs", "vs", "cf", "sec", "tab", "no"}

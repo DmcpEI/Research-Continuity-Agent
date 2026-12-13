@@ -30,7 +30,7 @@ type AnswerBubbleProps = {
 // A marker left unfinished at the end: a draft mid-write, or a reply cut off by the length
 // limit. Only a marker's start counts, so ordinary text such as `arr[i` stays.
 export function dropUnfinishedMarker(content: string): string {
-  const tail = /\[\[?([^\]\s]*)$/.exec(content);
+  const tail = /\[\[?([^[\]\s]*)$/.exec(content);
   if (!tail) {
     return content;
   }
@@ -43,7 +43,7 @@ export function dropUnfinishedMarker(content: string): string {
 export function stripCitationMarkers(content: string): string {
   return dropUnfinishedMarker(content)
     .replace(/\[\[[\w:/.-]+\]\]/g, '')
-    .replace(/\[(?:src|chk):[^\]\s]+\]/g, '')
+    .replace(/\[(?:src|chk):[^[\]\s]+\]/g, '')
     .split('\n')
     .map((line) => line.trimEnd())
     .join('\n')

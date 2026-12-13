@@ -264,7 +264,7 @@ export function AgentView() {
                 {(() => {
                   const displayContent = _dedupeResultsContentByPaperId(message.content)
                     .replace(/\[\[[\w:/.-]+\]\]/g, '')
-                    .replace(/\[(?:src|chk):[^\]\s]+\]/g, '')
+                    .replace(/\[(?:src|chk):[^[\]\s]+\]/g, '')
                     .split('\n')
                     .map((line) => line.trimEnd())
                     .join('\n')

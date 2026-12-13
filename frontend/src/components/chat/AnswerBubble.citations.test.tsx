@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AnswerBubble } from './AnswerBubble';
+import { AnswerBubble, stripCitationMarkers } from './AnswerBubble';
 
 describe('Citation rendering conformance', () => {
   it('CIT-001: renders valid source chips and supports click', async () => {
@@ -127,5 +127,18 @@ describe('Ordinary text ending in a bracket', () => {
   it.each(['Index it as arr[i', 'See the footnote [^1', 'Options: [a, b'])('keeps %j', (content) => {
     const { container } = render(<AnswerBubble content={content} citations={[]} grounded={false} trace={null} />);
     expect(container.querySelector('.answer-prose')).toHaveTextContent(content);
+  });
+});
+
+describe('A reply full of unclosed single-bracket markers', () => {
+  it('is cleaned in linear time and still drops its real marker', () => {
+    // Each "[src:" used to scan to the end of the text: 20,000 of them took seconds.
+    const content = `Packing works. ${'[src:'.repeat(20_000)} done [src:pdf/a_b]`;
+
+    const started = performance.now();
+    const shown = stripCitationMarkers(content);
+
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(shown).not.toContain('[src:pdf/a_b]');
   });
 });

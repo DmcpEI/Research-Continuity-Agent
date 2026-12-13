@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from rca.contracts.nodes import Node, NodeKind
@@ -383,6 +385,29 @@ def test_generate_answer_lists_a_paper_once_when_the_reply_cites_several_of_its_
 
     assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
     assert result.abstained is False
+
+
+def test_generate_answer_reads_a_reply_full_of_unclosed_markers_in_linear_time() -> None:
+    # Each "[[src:" used to scan to the end of the reply: 20,000 of them took seconds per pass.
+    # The real marker comes first so the unclosed run after it is scanned on every pass.
+    for opener in ("[[src:", "[src:"):
+        reply = "JamPacker uses planning modules [[src:pdf/jampacker]]. " + opener * 20_000
+        flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=StubLLMClient([reply]))
+
+        started = time.perf_counter()
+        result = flow.generate_answer("What modules does JamPacker use?")
+
+        assert time.perf_counter() - started < 1.0, opener
+        assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
+
+
+def test_generate_answer_keeps_the_citation_after_an_unclosed_marker() -> None:
+    reply = "JamPacker uses planning [[src: and recovery modules [[src:pdf/jampacker]]."
+    flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=StubLLMClient([reply]))
+
+    result = flow.generate_answer("What modules does JamPacker use?")
+
+    assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
 
 
 def test_generate_answer_resolves_chunk_citation_to_parent_source_without_source_hit() -> None:
