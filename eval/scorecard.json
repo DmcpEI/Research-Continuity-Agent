@@ -1,5 +1,5 @@
 {
-  "run": "20261119T171445Z",
+  "run": "20261213T115913Z",
   "split": "test",
   "questions": 40,
   "model": "qwen3.5:4b",
@@ -8,7 +8,7 @@
     "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
     "revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a"
   },
-  "commit": "389fcad5dd194ec17ecc9fe7e4fc700edff4d4c5",
+  "commit": "54de62cc64f6b831fe24e54b4a77c85b9eca81b2",
   "corpus_version": "51b6785c3405cb16",
   "facts_check_enabled": true,
   "metrics": {
@@ -42,9 +42,9 @@
       "lower": 0.823,
       "upper": 0.994
     },
-    "keyword_hit_rate": 0.6,
-    "mean_seconds": 9.1,
-    "median_seconds": 9.4
+    "keyword_hit_rate": 0.584,
+    "mean_seconds": 10.2,
+    "median_seconds": 9.9
   },
   "misses": {
     "answerable_refused": [

@@ -16,12 +16,12 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
 | When it answers: cites every expected paper | `26/26` (100%) | 87% to 100% |
 | Retrieval: expected paper in the top 5 | `27/28` (96%) | 82% to 99% |
-| Answer keyword hit rate (answerable, mean) | `0.600` | |
-| Time per question | mean `9.1 s`, median `9.4 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.584` | |
+| Time per question | mean `10.2 s`, median `9.9 s` | |
 
 Misses. Answerable refused: `cross-004`, `autobag-004`. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: `cross-004`.
 
-Run `20261119T171445Z`, commit `389fcad`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261213T115913Z`, commit `54de62c`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Measured separately, not part of the scorecard:
@@ -31,7 +31,8 @@ Measured separately, not part of the scorecard:
 | Agent benchmark, 20 sandboxed tasks, default `qwen3.5:4b` (2026-11-12, two runs) | `18/20` tasks both runs, invalid tool calls `2` (was `11`) | [EVAL.md → Agent Evaluation](docs/EVAL.md#agent-evaluation) |
 | QASPER: 147 questions written by others about 40 unseen arXiv papers (2026-11-19) | answered citing the right paper `75/117` with the paper named (`30/117` as written); the answering passage is in the context for `30/109` | [EVAL.md → QASPER](docs/EVAL.md#qasper-questions-written-by-others-step-17a) |
 | A 22M cross-encoder trained on 978 facts-check decisions, to replace that LLM call (2026-11-21) | not shipped: `10/14` hedged test answers right against the LLM's `13/14` (it drops useful partial answers), at 9 ms instead of about 1.7 s | [EVAL.md → Distilling the facts check](docs/EVAL.md#distilling-the-facts-check-step-15) |
-| The 25 papers among 2,492 (2,467 arXiv distractors), same questions and settings (2026-12-13) | the right paper is still in the top 5 for `28/28` test questions. The rerank gate refuses fewer unanswerable questions (dev `11/27` → `6/27`) and more answerable ones (dev `2/62` → `6/62`). End to end, answered with the expected citation drops from `26/28` to `24/28` (one run per size). Query rewrite + retrieval about 95 → 166 ms; index 35 MiB → 2.6 GiB | [EVAL.md → Scale and distractors](docs/EVAL.md#scale-and-distractors-step-16) |
+| The 25 papers among 2,492 (2,467 arXiv distractors), same questions and settings (2026-12-13) | the right paper is still in the top 5 for `28/28` test questions. With the gate as it was then (`-3.618`), it refused fewer unanswerable questions (dev `11/27` → `6/27`) and more answerable ones (dev `2/62` → `6/62`), and answered with the expected citation dropped from `26/28` to `24/28` (one run per size); with the step 19 gate it is `25/28`. Query rewrite + retrieval about 95 → 166 ms; index 35 MiB → 2.6 GiB | [EVAL.md → Scale and distractors](docs/EVAL.md#scale-and-distractors-step-16) |
+| The rerank gate judged end to end, with the facts check behind it (2026-12-13) | moved from `-3.618` to `-7.0`, a floor for hopeless retrieval: dev answered with the expected citation 51 → 53 of 62 at 25 papers and 50 → 53 at 2,500; unanswerable refused unchanged at 25 papers (26/27), 25 → 23 at 2,500 (two hedged partial replies); refusals take about 3.7 s longer | [EVAL.md → The rerank gate after the facts check](docs/EVAL.md#the-rerank-gate-after-the-facts-check-step-19) |
 | Retrieval regression gate in CI | fails the build when any fixture question ranks worse | [EVAL.md → CI Retrieval Gate](docs/EVAL.md#ci-retrieval-gate) |
 
 Golden set: 129 questions, 39 of them unanswerable, split 89 dev (tuning) / 40 test (reported above). Known gaps: [Known Limitations](docs/EVAL.md#known-limitations).
@@ -91,7 +92,7 @@ flowchart TD
         RF --> VQ --> MERGE
         RF --> FTS --> LEX --> MERGE
         MERGE --> EXPAND --> RERANK --> GF
-        GF --> CTX --> GATE["Rerank gate<br/>skip LLM if no strong match"] --> LLM --> ABS --> CITE --> OUT
+        GF --> CTX --> GATE["Rerank floor<br/>skip LLM if nothing related"] --> LLM --> ABS --> CITE --> OUT
     end
 
     Extract --> GS

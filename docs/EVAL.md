@@ -60,12 +60,12 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
 | When it answers: cites every expected paper | `26/26` (100%) | 87% to 100% |
 | Retrieval: expected paper in the top 5 | `27/28` (96%) | 82% to 99% |
-| Answer keyword hit rate (answerable, mean) | `0.600` | |
-| Time per question | mean `9.1 s`, median `9.4 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.584` | |
+| Time per question | mean `10.2 s`, median `9.9 s` | |
 
 Misses. Answerable refused: `cross-004`, `autobag-004`. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: `cross-004`.
 
-Run `20261119T171445Z`, commit `389fcad`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261213T115913Z`, commit `54de62c`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Reading it:
@@ -75,13 +75,12 @@ Reading it:
   outcomes: there `jampacker-001` was refused and `review-002` and `autobag-004` were answered,
   and `pic2-009` was answered instead of `unverified`. So "answerable refused" is 2/28 or 3/28
   depending on the run, and a single-question change between runs is not evidence by itself.
-- **What changed since the previous scorecard** (run `20261111T173354Z`, 24/28 answered with
-  the expected citation, 3/28 refused): the paper's `src:` node no longer repeats its first chunk
-  in the context (2026-11-19, see "QASPER"). `review-002` and `pic2-009` are now answered with
-  the expected citation, but both had already been answered in an earlier run of the old code, so
-  this scorecard cannot tell the change from run-to-run variation. The evidence for it is the dev
-  split (47 to 52 of 62; the six questions whose outcome changed all had a different context, five
-  gained and one went from a wrong-paper answer to a refusal) and QASPER (66 to 75 of 117).
+- **What changed since the previous scorecard** (run `20261119T171445Z`, commit `389fcad`): the
+  rerank gate moved from `-3.618` to `-7.0` (step 19, "The rerank gate after the facts check"
+  below). Same counts as before. Against the same library with the old gate in the same week (step
+  16's run 2), no answer changed and the cost is time: the 12 unanswerable questions took 8.3 s
+  on average instead of 4.6 s, because none of them is now refused before the model runs. The
+  gains are on the dev split and in a larger library. This run used Ollama 0.40.19.
 - **The misses:** `cross-004` names "the VLM survey", whose chunks do not reach the top 5 (an
   aliasing gap, see Retrieval Ablations); it and `autobag-004` get a reply that hedges, the facts
   check finds nothing in it that answers, and RCA declines.
@@ -930,8 +929,10 @@ Set-up (`eval/run_scale.py`, design in the plan):
     changed.
   - Most of the changes below are far larger than that. The exception is `neg-023`, whose
     25-paper score is only 0.33 above the gate.
-- Refused before answer: the highest rerank score is at or below the gate (`-3.618`), or no hit
-  is good enough for the context. This is from `eval/collect_retrieval_features.py`.
+- Refused before answer: the highest rerank score is at or below the gate as it was then
+  (`-3.618`), or no hit is good enough for the context. This is from
+  `eval/collect_retrieval_features.py`. `run_scale summarize` follows the current gate (`-7.0`
+  since step 19), so these rows reproduce at commit `14b021d`.
 
 | | 25 (run 1) | 25 (run 2) | 250 | 2,500 |
 |---|---|---|---|---|
@@ -1008,6 +1009,70 @@ rerank score. Either is its own step with its own before and after; nothing was 
 
 Not committed: the PDFs (15 GB) and the libraries. The list, the seed and the tooling are.
 
+## The rerank gate after the facts check (step 19)
+
+Question: step 16 showed the rerank gate refusing answerable questions in a larger library. What
+should the gate be, judged on the whole pipeline rather than on retrieval alone? Result: **a
+floor for hopeless retrieval, `-7.0` instead of `-3.618`.** Answerable questions are no longer
+refused by it. At 25 papers the facts check still refuses every unanswerable question the gate
+used to; at 2,500 two dev ones now get a hedged partial reply instead. Refusals take longer.
+
+Why the old threshold: `-3.618` was picked on 2026-10-01 from retrieval features alone (dev,
+at most 5% answerable refused; "Abstention Calibration" above), when the gate was the only
+refusal before the model's own hedge. The facts check shipped later (step 3), and the step 4
+recheck again used retrieval alone, so the gate had never been judged end to end.
+
+How it was decided (dev only, the 25-paper library and the 2,500 one from step 16):
+- **The candidate pool is not the lever.** Reranking the union of both first stages' top 20,
+  or fetching 50 or 100, moves every question's highest rerank score together. At 2,500 papers,
+  refusing at most 2 answerable dev questions refuses only 1 to 4 of 27 unanswerable ones in
+  every pool tried (11 at 25 papers), and the larger pools add 50 to 190 ms. Not shipped. Those
+  exploratory runs printed test numbers as well; the threshold below was chosen without them.
+- **The dev harness with the gate off**, recording each question's highest rerank score; each
+  threshold was then applied afterwards (a question at or below it counts as refused):
+
+| dev, end to end | gate off | `-7.0` | `-5.0` | `-3.618` (old) |
+|---|---|---|---|---|
+| 25 papers: answered with the expected citation (of 62) | 53 | 53 | 52 | 51 |
+| 25 papers: unanswerable refused (of 27) | 26 | 26 | 26 | 26 |
+| 2,500 papers: answered with the expected citation | 53 | 53 | 51 | 50 |
+| 2,500 papers: unanswerable refused | 23 | 23 | 25 | 25 |
+
+- At 25 papers the old gate refused no unanswerable question that the facts check would not
+  have refused, and it cost `para-002` and `review-005`. At 2,500 it cost `autobag-001`,
+  `sgvl-004` and `review-005`.
+- At 2,500 with the gate off, four unanswerable questions get an answer:
+  - `neg-031` names HIPPo correctly (see step 16), but the HIPPo citation was dropped: the
+    model copied the ID with capital letters, and the recorded citations are unrelated papers;
+  - `neg-039` (whole-word masking in BERT) is explained by a distractor, so it is answerable
+    there;
+  - `neg-004` and `neg-005` get a reply that says the context lacks the fact and then gives
+    related detail.
+  - None is a confident wrong answer.
+- No threshold separates the two near the bottom: the lowest correctly answered dev question is
+  `para-002` at `-6.22`, and two unanswerable ones sit at `-6.25`. `-7.0` is a round number below
+  all of them. The floor fires rarely: on dev at 25 papers only for `neg-036` and `neg-037` (`-11.2`,
+  `-10.2`), at 2,500 on none, and on test at either size on none.
+
+Test, once, against a bar set before the run (commit `54de62c`, Ollama 0.40.19, `qwen3.5:4b`):
+
+| test, end to end | 25 papers, old gate | 25 papers, `-7.0` | 2,500 papers, old gate | 2,500 papers, `-7.0` | bar |
+|---|---|---|---|---|---|
+| answered with the expected citation | 26/28 | 26/28 | 24/28 | 25/28 | ≥ 26 and ≥ 24 |
+| unanswerable refused | 12/12 | 12/12 | 12/12 | 12/12 | 12 and ≥ 11 |
+| mean seconds, answerable questions | 10.7 | 11.1 | 9.9 | 11.0 | |
+| mean seconds, unanswerable questions | 4.6 | 8.3 | 6.5 | 10.1 | |
+
+The old-gate columns are step 16's runs (25 papers: run 2). At 25 papers no test answer
+changed; at 2,500 `jampacker-001` is now answered with its paper. It passes the bar. The 25-paper
+run is the new scorecard (mean 9.1 → 10.2 s per question).
+
+What it costs: an unanswerable question now waits for the model and the facts check (3.7 s more
+on average at 25 papers, 3.6 s at 2,500) instead of being refused right after retrieval. At
+2,500 papers, dev unanswerable refused goes 25 → 23 of 27 (`neg-004`, `neg-005`, both hedged). One run per library; the dev
+gains of 2 and 3 questions out of 62 are small and come from one gate-off run each, but they
+agree in direction at both sizes, and on test no question went the other way. Runs and scripts: `eval/external/scale/` (git-ignored).
+
 ---
 
 ## Current Status
@@ -1016,7 +1081,7 @@ What is true today, independent of any single artifact:
 - the golden corpus is now `129` questions (`39` negative)
 - the split files cover that full corpus exactly
 - the eval schema tests pass against the updated corpus and split files
-- abstention has two measured parts: the pre-generation rerank gate (`rerank_max <= -3.618`, rechecked with `qwen3.5:4b` rewrites) and the facts check on hedged replies; an unanswerable question answered without any hedge passes both, so it is still the main open weakness
+- abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19) only skips the model when retrieval found nothing related. An unanswerable question answered without any hedge passes both, so it is still the main open weakness
 - on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 64% of answerable questions when the paper is named (26% when it is not), and the passage that answers is in the context for 28%: the opening of a named paper still ranks first, because the title in the question matches it; with fewer refusals overall, 7 of 12 unanswerable QASPER questions are refused
 - citation support is measured but not checked at answer time: on test, 22 of 79 cited sentences are not fully backed by their block; the best per-sentence check caught 77% of not-supported cited sentences (natural and swapped) at 4.1 s per answer, below the bar for a "Supported" badge
 - a human-authored external subset would still be stronger for bias reduction than self-authored or model-authored additions
