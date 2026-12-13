@@ -900,6 +900,114 @@ most), a larger encoder, or distilling the facts list instead of the decision. A
 JSONL, model, `student.json`): scratchpad and knuth only, not committed. The laptop's stopped
 partial build (about 290 chunks) is kept apart and not used.
 
+## Scale and distractors (step 16)
+
+Question: with the golden questions, their expected sources and every setting fixed, what
+happens when the 25 papers sit among 250 and 2,500? Result: **retrieval still finds the right
+paper, but the rerank gate does not hold.** It refuses fewer unanswerable questions and more
+answerable ones. End to end, two more answerable test questions are lost (one run per size).
+
+Set-up (`eval/run_scale.py`, design in the plan):
+- Distractors: `eval/scale_papers.json`, picked once from arXiv's OAI-PMH listing with seed
+  `20261121`.
+  - They are arXiv papers with primary category cs.RO, cs.CV or cs.CL, licence CC BY, CC BY-SA
+    or CC0, first submitted in Q1 2025. 27 of them have `2504.` IDs: they were submitted on the
+    last days of March and numbered when announced in April.
+  - Each is pinned to one version, and papers already in the library are left out.
+  - The sizes are nested: the 250 library is the 25 papers plus the first 225 of the list.
+- Built on the laptop (M3 Pro) from a copy of the library, through `IngestFlow`:
+  - 225 + 2,242 PDFs added. 8 of the 2,475 pinned versions return 404 at arXiv, so the 2,500
+    library has 2,492 papers.
+  - Ingest per paper: median 1.7 s, 95th percentile 3.9 s, the slowest 43 s; 51 chunks per
+    paper (median). The last 100 papers took no longer than the first 100.
+  - About 3.5 h in all: 2.1 h fetching (including the 3 s pause between arXiv requests) and
+    1.4 h ingesting.
+- Measured on the laptop: commit `4b41272`, clean tree, Ollama 0.40.19, `qwen3.5:4b`.
+  - The 25-paper row was run twice: run 1 on 2026-12-12, then run 2, 250 and 2,500 back to back
+    on 2026-12-13.
+  - The two 25-paper runs differ on 6 of 129 retrieval rows, because the query rewrite is an LLM
+    call. The highest rerank score moved by up to 0.47, but no hit@5 and no gate decision
+    changed.
+  - Most of the changes below are far larger than that. The exception is `neg-023`, whose
+    25-paper score is only 0.33 above the gate.
+- Refused before answer: the highest rerank score is at or below the gate (`-3.618`), or no hit
+  is good enough for the context. This is from `eval/collect_retrieval_features.py`.
+
+| | 25 (run 1) | 25 (run 2) | 250 | 2,500 |
+|---|---|---|---|---|
+| papers / chunks | 25 / 1,856 | 25 / 1,856 | 250 / 15,773 | 2,492 / 144,318 |
+| hit@5, test | 28/28 | 28/28 | 28/28 | 28/28 |
+| hit@5, dev | 62/62 | 62/62 | 62/62 | 61/62 |
+| unanswerable refused before answer, test | 5/12 | 5/12 | 5/12 | 4/12 |
+| unanswerable refused before answer, dev | 11/27 | 11/27 | 8/27 | 6/27 |
+| answerable refused before answer, test | 0/28 | 0/28 | 0/28 | 1/28 |
+| answerable refused before answer, dev | 2/62 | 2/62 | 3/62 | 6/62 |
+| end to end, test: answered with expected citation | 26/28 | 26/28 | 26/28 | 24/28 |
+| end to end, test: answerable refused | 2/28 | 2/28 | 1/28 | 4/28 |
+| end to end, test: unanswerable refused | 12/12 | 12/12 | 12/12 | 12/12 |
+| seconds per test question (mean) | 10.1 | 8.9 | 9.0 | 8.9 |
+| query rewrite + retrieval, median ms | 99 | 93 | 103 | 166 |
+| graph / vectors on disk | 7.8 MiB / 27.5 MiB | same | 61.5 MiB / 226 MiB | 561 MiB / 2.0 GiB |
+| harness process peak memory (Ollama not included) | 528 MiB | 575 MiB | 637 MiB | 1,068 MiB |
+
+Run 1's wall clock includes a laptop sleep. Its per-question times are close to run 2's (mean
+10.1 vs 8.9 s, median 10.0 vs 9.1 s), and its counts match, so it is kept.
+
+Each question that changed between 25 and 2,500, with its top hits read by hand (probe output
+in `eval/external/scale/runs/`):
+- **Answerable, now refused before answer (5):** `jampacker-001` (test), `autobag-001`,
+  `sgvl-004`, `synth-007` and `pic2-007` (dev).
+  - In `autobag-001`, `sgvl-004`, `synth-007` and `pic2-007`, the expected paper's best chunk
+    at 25 (rerank score -3.4 to -0.2) is no longer among the hits at 2,500.
+  - Each first-stage search fetches 20 (`retrieval_fetch_limit`), and at 144k chunks distractors
+    with the same wording take those places. Examples: "two main components", "formulates ...
+    problem", "attribute error". None of those distractors answers the question.
+  - For `pic2-007` the expected paper drops out of the top 5 altogether, which is the one dev
+    hit@5 loss.
+  - `jampacker-001` is different. JamPacker's own chunk is weak at both sizes (-6.85). At 25 the
+    gate let it through on two other library packing papers (-2.34); at 2,500 those chunks are
+    gone and the best score is -3.87.
+- **Unanswerable, refused at 25 and no longer refused at 2,500 (9, one of them `neg-031`
+  below):** here the reranker itself scores a distractor above the gate. The top hit is about a
+  similar thing in a different paper.
+  - `neg-014` asks LLM-Pack's latency on a Jetson Orin; a diffusion paper reports Jetson Orin
+    latency for its own model (+4.38).
+  - `neg-036` asks Stable Diffusion XL's learning-rate schedule; a paper that uses SDXL as its
+    base model comes up (+3.30).
+  - Likewise `neg-007`, `neg-021`, `neg-025`, `neg-028`, `neg-029`, `neg-038`.
+  - `neg-015` was refused at 250 only.
+  - Later stages still refuse all 12 unanswerable test questions end to end.
+- **Unanswerable, refused at 2,500 and not at 25 (3):** `neg-004`, `neg-017`, `neg-023`.
+  - At 25 each had one chunk above the gate, from a library paper that does not answer it.
+  - At 2,500 that chunk is no longer among the hits, and the best distractor scores lower.
+- **Distractors that do answer:** `neg-031` asks "which paper in the corpus reports 6D pose
+  results on YCB-Video". It is unanswerable for the 25 papers only.
+  - At 2,500 two papers report exactly that: HIPPo (arXiv 2502.10606, the top hit) and a 6D
+    object pose tracking paper (2503.10307). Not refusing it there is right.
+  - It is counted above as written.
+- **`neg-038`:** asks what the corpus says about error correction in superconducting qubits. No
+  chunk mentions superconducting qubits. The top hits quote text on quantum error correction
+  with physical qubits, inside a paper about language models. That is related, but it is not
+  the answer.
+- **End to end:**
+  - `jampacker-001` is refused by the gate (`low_rerank_score`), although JamPacker is among its
+    hits.
+  - `review-002` and `review-006` had the right papers in context and the model declined. That
+    is one run at each size, so it may be the answer model's noise.
+  - `autobag-004` went the other way, from not found to answered.
+
+What it probably means: the gate's threshold was calibrated on 25 papers, and two things move
+the highest rerank score in a larger library:
+- the candidate pool loses the chunks that used to score highest;
+- the reranker scores near-topic distractors above the gate.
+
+A larger or per-paper candidate pool would address the first. There is already a reserved slot
+for a new paper (`retrieval_reserve_new_source`), but it only applies after the reranker. The
+second needs the gate recalibrated on the larger library, or a signal other than the highest
+rerank score. Either is its own step with its own before and after; nothing was changed here.
+
+Not committed: the PDFs (15 GB) and the libraries. The list, the seed and the tooling are.
+
 ---
 
 ## Current Status
