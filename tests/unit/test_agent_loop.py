@@ -88,6 +88,17 @@ def test_final_answer_on_first_turn() -> None:
     assert result.trace.tool_calls == []
 
 
+def test_final_answer_citation_ids_are_lower_case() -> None:
+    loop = AgentLoop(
+        registry=FakeRegistry(),
+        llm_client=FakeLLM(
+            [ToolChatResponse(text="Packing is hard [[chk:pdf/Bin_Packing:0003]].", tool_calls=[])]
+        ),
+    )
+
+    assert loop.run("Is packing hard?").answer == "Packing is hard [[chk:pdf/bin_packing:0003]]."
+
+
 def test_tool_call_then_answer() -> None:
     registry = FakeRegistry()
     loop = AgentLoop(

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 from rca.contracts.ids import (
     ChunkID,
     SourceID,
+    canonical_citation_markers,
     is_chunk_id,
     is_source_id,
     make_chunk_id,
@@ -51,3 +52,23 @@ def test_make_source_id_shortens_a_long_name_to_a_valid_stable_unique_id() -> No
     assert make_source_id("pdf", long_title) == source_id
     assert make_source_id("pdf", other) != source_id
     assert is_source_id(make_source_id("", "x" * 300))
+
+
+def test_canonical_citation_markers_lowercases_ids_only_inside_markers() -> None:
+    # Models copy capitals from a paper's title into its ID; IDs are lower case by contract.
+    text = "HIPPo reports YCB-Video [[chk:pdf/hippo_image_to_3D_Priors:0029]] and [[SRC:pdf/A_B]]."
+
+    assert canonical_citation_markers(text) == (
+        "HIPPo reports YCB-Video [[chk:pdf/hippo_image_to_3d_priors:0029]] and [[src:pdf/a_b]]."
+    )
+    assert canonical_citation_markers("No [[markers]] here, [src:pdf/X] stays.") == (
+        "No [[markers]] here, [src:pdf/X] stays."
+    )
+
+
+def test_canonical_citation_markers_leaves_prose_after_an_unclosed_marker_alone() -> None:
+    text = "JamPacker [[src:pdf/x. Then PointNet++ by Qi.\nUses YCB [[src:pdf/Y]]."
+
+    assert canonical_citation_markers(text) == (
+        "JamPacker [[src:pdf/x. Then PointNet++ by Qi.\nUses YCB [[src:pdf/y]]."
+    )

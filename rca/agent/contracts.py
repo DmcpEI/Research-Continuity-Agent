@@ -6,7 +6,9 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from rca.contracts.ids import canonical_citation_markers
 
 
 def _now() -> str:
@@ -56,3 +58,6 @@ class AgentResult(BaseModel):
     answer: str
     trace: AgentTrace
     error: str | None = None
+
+    # Every return path of the loop carries model text here, so citation IDs are fixed once.
+    _canonical_answer = field_validator("answer")(canonical_citation_markers)

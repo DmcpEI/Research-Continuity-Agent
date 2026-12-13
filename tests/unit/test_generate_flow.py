@@ -327,6 +327,33 @@ def test_sanitize_rewritten_query_rejects_suspicious_tokens() -> None:
     assert rewritten == original
 
 
+def test_generate_answer_keeps_a_citation_copied_with_capital_letters() -> None:
+    # Seen at 2,500 papers: the model wrote "3D_Priors" from the title into a lower-case ID,
+    # and the only correct citation was dropped (step 19).
+    llm = StubLLMClient(
+        responses=["JamPacker uses planning and recovery modules. [[src:pdf/JamPacker]]"]
+    )
+    flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("What modules does JamPacker use?")
+
+    assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
+    assert "[[src:pdf/jampacker]]" in result.answer
+    assert result.abstained is False
+
+
+def test_generate_answer_keeps_a_single_bracket_citation_copied_with_capital_letters() -> None:
+    llm = StubLLMClient(
+        responses=["JamPacker uses planning and recovery modules. [src:pdf/JamPacker]"]
+    )
+    flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("What modules does JamPacker use?")
+
+    assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
+    assert "[[src:pdf/jampacker]]" in result.answer
+
+
 def test_generate_answer_resolves_chunk_citation_to_parent_source_without_source_hit() -> None:
     class StubGraphStore:
         def get_node(self, node_id: str) -> Node | None:

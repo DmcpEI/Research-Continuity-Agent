@@ -11,6 +11,7 @@ from time import perf_counter
 from pydantic import BaseModel, Field, computed_field
 
 from rca.config.settings import Settings, get_settings
+from rca.contracts.ids import canonical_citation_markers
 from rca.contracts.trace import QueryTrace, StageTrace
 from rca.flows.facts_check import (
     FACTS_SCHEMA,
@@ -286,7 +287,9 @@ Rules:
         self._accumulate_usage(trace, response.raw)
 
         # Step 4: extract citations from response
-        answer_text = self._normalize_loose_citation_markers(response.text, bundle)
+        answer_text = canonical_citation_markers(
+            self._normalize_loose_citation_markers(response.text, bundle)
+        )
         citations = self._extract_citations(answer_text, bundle)
         grounding = self._verify_grounding(answer_text, citations, bundle)
         hedged = is_hedged(answer_text)
@@ -518,7 +521,7 @@ Rules:
         hit_source_ids = {self._resolve_source_id(hit.node_id) for hit in bundle.hits}
 
         def replace(match: re.Match[str]) -> str:
-            cited_id = match.group(1).strip()
+            cited_id = match.group(1).strip().lower()  # IDs are lower case by contract
             cited_source_id = self._resolve_source_id(cited_id)
             if cited_id in hit_ids or cited_source_id in hit_source_ids:
                 return f"[[{cited_id}]]"

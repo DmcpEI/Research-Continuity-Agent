@@ -71,3 +71,17 @@ def is_chunk_id(value: str) -> bool:
     """Return whether the value matches the chunk ID contract."""
 
     return re.fullmatch(CHUNK_ID_PATTERN, value) is not None
+
+
+# No whitespace or brackets inside: IDs hold neither, so an unclosed "[[src:" swallows no
+# prose and each scan stops at the next marker (linear time).
+_CITATION_MARKER = re.compile(r"\[\[((?:src|chk):[^[\]\s]+)\]\]", re.IGNORECASE)
+
+
+def canonical_citation_markers(text: str) -> str:
+    """Lower-case the ID in every [[src:...]] or [[chk:...]] marker of a model's reply.
+
+    IDs are lower case by construction (NODE_ID_PATTERN), but models copy capitals from a
+    paper's title into its ID ("3D_Priors"), and an ID that differs only in case matches nothing.
+    """
+    return _CITATION_MARKER.sub(lambda match: f"[[{match.group(1).lower()}]]", text)
