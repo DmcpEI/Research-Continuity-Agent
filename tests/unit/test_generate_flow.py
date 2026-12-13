@@ -354,6 +354,37 @@ def test_generate_answer_keeps_a_single_bracket_citation_copied_with_capital_let
     assert "[[src:pdf/jampacker]]" in result.answer
 
 
+def test_generate_answer_lists_a_paper_once_when_the_reply_cites_several_of_its_chunks() -> None:
+    class TwoChunkRetrieveFlow(StubRetrieveFlow):
+        def retrieve(
+            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+        ) -> RetrievalBundle:
+            bundle = super().retrieve(query, limit, trace, query_type)
+            chunks = [
+                RetrievalHit(
+                    node_id=f"chk:pdf/jampacker:000{n}",
+                    score=0.9,
+                    title=f"JamPacker chunk {n}",
+                    excerpt="JamPacker uses planning and recovery modules for bin packing.",
+                )
+                for n in (1, 2)
+            ]
+            return bundle.model_copy(update={"hits": [*bundle.hits, *chunks]})
+
+    llm = StubLLMClient(
+        responses=[
+            "JamPacker plans placements [[chk:pdf/jampacker:0001]] and recovers from failures "
+            "[[chk:pdf/jampacker:0002]], with modules for bin packing [[src:pdf/jampacker]]."
+        ]
+    )
+    flow = GenerateFlow(retrieve_flow=TwoChunkRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("What modules does JamPacker use?")
+
+    assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
+    assert result.abstained is False
+
+
 def test_generate_answer_resolves_chunk_citation_to_parent_source_without_source_hit() -> None:
     class StubGraphStore:
         def get_node(self, node_id: str) -> Node | None:

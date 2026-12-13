@@ -512,7 +512,12 @@ Rules:
                     )
                 )
 
-        return citations
+        # Several chunks of one paper resolve to the same source: list the paper once, first
+        # citation kept (it sets the order and the proper-noun fallback's top source).
+        unique: dict[str, Citation] = {}
+        for citation in citations:
+            unique.setdefault(citation.source_id, citation)
+        return list(unique.values())
 
     def _normalize_loose_citation_markers(self, answer_text: str, bundle: RetrievalBundle) -> str:
         """Normalize model-emitted [src:...] markers when they point at retrieved evidence."""
