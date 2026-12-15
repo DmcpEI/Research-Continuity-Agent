@@ -59,16 +59,16 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 | Test split | Result | 95% interval |
 |---|---|---|
 | Answerable: answered, citing the expected paper | `26/28` (93%) | 77% to 98% |
-| Answerable: refused | `2/28` (7%) | 2% to 23% |
+| Answerable: refused | `1/28` (4%) | 1% to 18% |
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
-| When it answers: cites every expected paper | `26/26` (100%) | 87% to 100% |
-| Retrieval: expected paper in the top 5 | `27/28` (96%) | 82% to 99% |
-| Answer keyword hit rate (answerable, mean) | `0.584` | |
-| Time per question | mean `10.2 s`, median `9.9 s` | |
+| When it answers: cites every expected paper | `26/27` (96%) | 82% to 99% |
+| Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
+| Answer keyword hit rate (answerable, mean) | `0.605` | |
+| Time per question | mean `10.7 s`, median `10.0 s` | |
 
-Misses. Answerable refused: `cross-004`, `autobag-004`. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: `cross-004`.
+Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none.
 
-Run `20261213T115913Z`, commit `54de62c`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261215T151241Z`, commit `1aa6599`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Reading it:
@@ -78,15 +78,17 @@ Reading it:
   outcomes: there `jampacker-001` was refused and `review-002` and `autobag-004` were answered,
   and `pic2-009` was answered instead of `unverified`. So "answerable refused" is 2/28 or 3/28
   depending on the run, and a single-question change between runs is not evidence by itself.
-- **What changed since the previous scorecard** (run `20261119T171445Z`, commit `389fcad`): the
-  rerank gate moved from `-3.618` to `-7.0` (step 19, "The rerank gate after the facts check"
-  below). Same counts as before. Against the same library with the old gate in the same week (step
-  16's run 2), no answer changed and the cost is time: the 12 unanswerable questions took 8.3 s
-  on average instead of 4.6 s, because none of them is now refused before the model runs. The
-  gains are on the dev split and in a larger library. This run used Ollama 0.40.19.
-- **The misses:** `cross-004` names "the VLM survey", whose chunks do not reach the top 5 (an
-  aliasing gap, see Retrieval Ablations); it and `autobag-004` get a reply that hedges, the facts
-  check finds nothing in it that answers, and RCA declines.
+- **What changed since the previous scorecard** (run `20261213T115913Z`, commit `54de62c`): a
+  paper the question names now gets a place in the top 5 (step 20, "A paper named informally"
+  below). Only `cross-004` changed outcome: its survey is now retrieved (top 5: 27/28 → 28/28) and
+  it is answered instead of refused (answerable refused 2/28 → 1/28), but without the expected
+  SGVL citation, so "answered, citing the expected paper" stays 26/28 and "cites every expected
+  paper" goes 26/26 → 26/27. Mean time 10.2 → 10.7 s (one more answer written and checked). The
+  step 19 gate (`-3.618` → `-7.0`) is in both runs. This run used Ollama 0.40.19.
+- **The misses:** `autobag-004` gets a reply that hedges, the facts check finds nothing in it that
+  answers, and RCA declines. `cross-004` uses the survey correctly but describes the top-ranked
+  scene-graph paper (language-grounded dynamic scene graphs) as SGVL and cites that paper instead
+  of SGVL: two scene-graph papers confused. The refusal hid it before.
 - **Retrieval hit@5** comes from the same run (the top 5 of the final bundle), not from a
   separate ablation run; 33 of the 40 questions skip the rewrite as proper-noun queries.
 - **Not recorded as a fallback:** an empty model reply and a reply cut off at the token limit
@@ -227,7 +229,7 @@ Reserved new-source slot (#9). One paper's chunks often filled the whole top 5. 
 - What reaches the LLM: on captured candidate pools, every reserved hit also passes `GenerateFlow`'s context filter (`src:` node or fused score `> 0.55`), so context-level hit@5 equals bundle hit@5 and no context comes back empty.
 - Why a floor: without it, `55` of `83` single-source questions get an unrelated paper in slot 5 (median rerank score `-6.0`). The `-6.0` floor keeps both fixes (reserved hits at `-4.3` and `-1.0`) and cuts that to `25`; same-paper chunks in context average `3.82` (no reserve: `4.10`; no floor: `3.52`). The floor was picked on the same 90 questions with only two positives, so treat it as a heuristic. A floor at the abstention threshold (`-3.618`) loses `cross-008`.
 - Rejected alternatives: a per-paper cap of 2 on every query (same `89/90`, depth `2.48`); capping only "comparison" queries (a keyword detector had 7 false positives and 3 misses on the golden questions).
-- Remaining miss `cross-004` names "the VLM survey", whose first chunk ranks 17th of 27 candidates: an aliasing gap, not ranking.
+- Remaining miss `cross-004` names "the VLM survey", whose first chunk ranks 17th of 27 candidates: an aliasing gap, not ranking. (Retrieved since step 20, "A paper named informally".)
 - Not yet measured: effect on answer quality. Compare with `RCA_RETRIEVAL_RESERVE_NEW_SOURCE=false` in a full harness run. Dense-only rose from `76.7%` (April run) to `84.4%`; the cause has not been isolated (index rebuilt since).
 
 Interpretation guidance:
@@ -1078,10 +1080,63 @@ agree in direction at both sizes, and on test no question went the other way. Ru
 
 ---
 
+## A paper named informally (step 20)
+
+Issue #20. `cross-004` (test) asks about "the VLM survey", whose title is "Multimodal Fusion and
+Vision Language Models: A Survey for Robot Vision". It was the only test question whose expected
+papers were not all in the top 5.
+
+Why it missed: not aliasing in the first stage, as first thought. On the 25-paper library the
+survey's chunks are in the candidate pool (vector rank 4, lexical rank 14); the cross-encoder
+then ranks them 13th, and the reserved new-paper slot goes to a higher-scoring unrelated paper.
+Putting each passage's paper title in front of it for the reranker leaves the survey 11th and
+lifts every score by about 2 (which would move the gate's calibration), so it was not used.
+
+Change: retrieval reads `the <1-5 words> survey|review|paper|benchmark|study`, matches it to the
+one paper whose title holds every word or spells it as the initials of 3 to 5 consecutive title
+words (VLM = Vision Language Models), and gives that paper's best-ranked hit the last slot when
+the top 5 has none of it. Words that point without naming ("the other paper", "the new review")
+and two-letter initials ("the RL paper") name nothing; an ambiguous description ("the scene graph
+paper", five titles) changes nothing; the only hit is never replaced. No score changes, so the
+rerank gate reads the same maximum. Matching costs about 7 ms per question at 2,500 titles, and
+only questions with such a reference pay it.
+
+Retrieval, every expected paper in the top 5, the same cached query rewrites before and after
+(so only the code differs):
+
+| | 25 papers, before | 25 papers, after | 2,500 papers, before | 2,500 papers, after |
+|---|---|---|---|---|
+| test (28 answerable) | 27/28 | 28/28 | 27/28 | 27/28 |
+| dev (65 answerable) | 65/65 | 65/65 | 63/65 | 63/65 |
+| questions whose top 5 changed | | `cross-004` | | none |
+| questions whose highest rerank score changed | | none | | none |
+
+At 2,500 papers the matcher still names the survey, but the survey is not among the first 200
+vector or lexical candidates, so there is nothing to place. Ranking a named paper's own chunks by
+the rest of the question would reach it; it is the same idea as QASPER's "next idea" for the
+opening, and is left for its own step. Among 2,500 titles one unanswerable question names a
+distractor (`neg-022`, "the scene-graph reasoning paper" → SG-Tailor); it is not in the pool, so
+nothing changes.
+
+Test, end to end (run `20261215T151241Z`, commit `1aa6599`, the scorecard above): answerable
+refused 2/28 → 1/28, answered citing the expected paper 26/28 → 26/28, unanswerable refused
+12/12. `cross-004` is now answered from the survey but attributes another scene-graph paper's
+work to SGVL and does not cite SGVL (see the scorecard notes). An earlier run of the same change
+on an uncommitted tree gave the same outcome and expected-citation result on all 40 questions
+(15 reply texts differed, and 3 answers cited one extra or one fewer other paper).
+
+Three dev questions name a paper informally (`alias-001`–`003`: "the GCD paper", "the structured
+outputs benchmark", "the VL interpreter paper"). Their papers were already in the top 5 before
+the change at 25 papers, so they guard it rather than measure it; at 2,500 papers `alias-001`
+misses before and after (JSONSchemaBench is named but not in the pool). Runs and scripts:
+`eval/external/scale/` (git-ignored).
+
+---
+
 ## Current Status
 
 What is true today, independent of any single artifact:
-- the golden corpus is now `129` questions (`39` negative)
+- the golden corpus is now `132` questions (`39` negative)
 - the split files cover that full corpus exactly
 - the eval schema tests pass against the updated corpus and split files
 - abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19) only skips the model when retrieval found nothing related. An unanswerable question answered without any hedge passes both, so it is still the main open weakness
