@@ -89,6 +89,81 @@ def reserve_new_source(
     return [*head, hits[n - 1] if fresh is None else fresh]
 
 
+# "the VLM survey", "the freight packing review": 1 to 5 words (no "the") before a document kind.
+_DOCUMENT_REFERENCE = re.compile(
+    r"\bthe\s+((?:(?!the\b)[a-z0-9][\w'’-]*\s+){1,5}?)"
+    r"(surveys?|reviews?|papers?|benchmarks?|study|studies)\b",
+    re.IGNORECASE,
+)
+_TITLE_FILLER = frozenset(
+    {"a", "an", "and", "as", "by", "for", "in", "into", "of", "on", "the", "to", "using", "with"}
+)
+# Words that point at a paper without naming it ("the other paper", "the new review"): dropped
+# from a reference, so one made only of them names nothing.
+_NOT_A_NAME = frozenset(
+    "above aforementioned again all another cited current earlier final first following former "
+    "given its key landmark last later latter main more new next original other our present "
+    "previous prior proposed recent related relevant same second seminal such that their these "
+    "third this those whole one two three four five six seven eight nine ten".split()
+)
+
+
+def _content_words(text: str) -> list[str]:
+    words = TITLE_WORD_PATTERN.findall(text.lower())
+    # Fold a plural so "graph" matches "Graphs" and "RPC" matches "RPCs".
+    return [
+        w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if w not in _TITLE_FILLER
+    ]
+
+
+def _names_word(word: str, title_words: list[str]) -> bool:
+    """A title word, or the initials of 3 to 5 consecutive title words (VLM = Vision Language Models)."""
+    if word in title_words:
+        return True
+    n = len(word)  # 3 letters at least: two-letter initials (RL, AI) fit too many titles
+    return 3 <= n <= 5 and any(
+        "".join(w[0] for w in title_words[i : i + n]) == word
+        for i in range(len(title_words) - n + 1)
+    )
+
+
+def named_source(query: str, titles: dict[str, str]) -> str | None:
+    """The paper a question names by a short description ("the VLM survey"), when exactly one
+    title matches every word of it; with several, those whose title also holds the kind word."""
+    title_words = {source_id: _content_words(title) for source_id, title in titles.items()}
+    for description, kind in _DOCUMENT_REFERENCE.findall(query)[:3]:  # each scans every title
+        words = [
+            w
+            for w in _content_words(description)
+            if len(w) > 1 and w not in _NOT_A_NAME and not w.isdigit()
+        ]
+        matches = [s for s, tw in title_words.items() if all(_names_word(w, tw) for w in words)]
+        if len(matches) > 1:
+            kind_word = "study" if kind.lower().startswith("stud") else kind.lower().rstrip("s")
+            matches = [s for s in matches if kind_word in title_words[s]]
+        if words and len(matches) == 1:
+            return matches[0]
+    return None
+
+
+def keep_named_source(
+    hits: list[RetrievalHit], ranked: list[RetrievalHit], source_id: str | None
+) -> list[RetrievalHit]:
+    """Give the last slot to the named paper's best-ranked hit when none of hits is from it.
+
+    The named hit skips the reserve slot's rerank floor on purpose: the question asked for that
+    paper, and its best chunk can score low (the survey in cross-004: -9.98).
+
+    ponytail: only from the ranked pool; a named paper that retrieval never found stays out
+    (at 2,500 papers the survey is not in the first 200 candidates: rank its own chunks then).
+    """
+    # One slot is the best hit (and the rerank gate's score): never trade it for the named paper.
+    if source_id is None or len(hits) < 2 or any(_source_of(h.node_id) == source_id for h in hits):
+        return hits
+    named = next((hit for hit in ranked if _source_of(hit.node_id) == source_id), None)
+    return hits if named is None else [*hits[:-1], named]
+
+
 class RetrievalHit(BaseModel):
     node_id: str
     score: float
@@ -243,8 +318,16 @@ class RetrieveFlow:
             Settings.model_fields["retrieval_reserve_min_rerank_score"].default,
         )
 
+        list_titles = getattr(self.graph_store, "list_source_titles", None)
+        named = (
+            named_source(query, list_titles())
+            if list_titles is not None and _DOCUMENT_REFERENCE.search(query)
+            else None
+        )
+
         def truncate(hits: list[RetrievalHit], n: int) -> list[RetrievalHit]:
-            return reserve_new_source(hits, n, reserve_floor) if reserve else hits[:n]
+            top = reserve_new_source(hits, n, reserve_floor) if reserve else hits[:n]
+            return keep_named_source(top, hits, named)
 
         rerank_error: str | None = None
         if reranker is not None:

@@ -669,3 +669,123 @@ def test_retrieve_flow_builds_the_reranker_with_the_configured_input(tmp_path) -
 
     assert RetrieveFlow(settings=settings())._reranker.input_field == "excerpt"
     assert RetrieveFlow(settings=settings(reranker_input="text"))._reranker.input_field == "text"
+
+
+SURVEY = "src:pdf/multimodal_fusion_and_vision_language_models_a_survey_for_robot_vision"
+TITLES = {
+    SURVEY: "Multimodal_Fusion_and_Vision_Language_Models_A_Survey_for_Robot_Vision",
+    "src:pdf/sgvl": "Incorporating_Structured_Representations_into_Pretrained_Vision_&_Language_Models_Using_Scene_Graphs",
+    "src:pdf/sayplan": "SayPlan_Grounding_Large_Language_Models_using_3D_Scene_Graphs_for_Scalable_Robot_Task_Planning",
+    "src:pdf/automata": "Automata-based_constraints_for_language_model_decoding",
+    "src:pdf/review": "Comprehensive_Review_of_Robotized_Freight_Packing",
+}
+
+
+def test_named_source_resolves_an_acronym_and_the_kind_of_document() -> None:
+    from rca.flows.retrieve_flow import named_source
+
+    query = "How does SGVL relate to the scene-understanding needs identified in the VLM survey?"
+    assert named_source(query, TITLES) == SURVEY
+    assert (
+        named_source("What gap does the freight packing review fill?", TITLES) == "src:pdf/review"
+    )
+    # plural folded, and the reference starts at the last "the" before it
+    assert (
+        named_source(
+            "Which cloud hosted the experiments in the automata-based constraints paper?", TITLES
+        )
+        == "src:pdf/automata"
+    )
+
+
+def test_named_source_ignores_ambiguous_or_missing_references() -> None:
+    from rca.flows.retrieve_flow import named_source
+
+    assert named_source("What does the scene graph paper propose?", TITLES) is None  # two titles
+    assert named_source("What does the HM3D benchmark measure?", TITLES) is None  # no title
+    assert named_source("What does the paper 'ShelfGraph' propose?", TITLES) is None  # no words
+    assert named_source("How do VLMs help robots?", TITLES) is None  # no reference
+
+
+def test_named_source_ignores_words_that_do_not_name_a_paper() -> None:
+    from rca.flows.retrieve_flow import named_source
+
+    titles = {
+        **TITLES,
+        "src:pdf/other": "Other_Main_New_Results_A_Study_of_Robot_Learning",
+        "src:pdf/gpt2": "Learning_to_Reason_A_Case_Study_of_Finetuning_GPT-2_into_a_Robot_Language_Model",
+    }
+    for query in (
+        "What does the other paper add?",
+        "What does the main study claim?",
+        "What did the new review find?",
+        "Which result does the first paper report?",
+        "How does the RL paper train?",  # two letters: Robot Language, Robot Learning
+        "What do the three study authors argue?",
+    ):
+        assert named_source(query, titles) is None, query
+
+
+def test_named_source_reads_plural_kinds_and_possessives() -> None:
+    from rca.flows.retrieve_flow import named_source
+
+    assert named_source("What do the VLM surveys cover?", TITLES) == SURVEY
+    assert named_source("What is the VLM survey's main claim?", TITLES) == SURVEY
+    assert named_source("Which tasks does the freight packing review's author list?", TITLES) == (
+        "src:pdf/review"
+    )
+
+
+def test_keep_named_source_leaves_a_single_slot_alone() -> None:
+    from rca.flows.retrieve_flow import keep_named_source
+
+    best = RetrievalHit(node_id="chk:pdf/sgvl:0000", score=0.9, title="", excerpt="")
+    named = RetrievalHit(node_id=f"chk:{SURVEY[4:]}:0003", score=0.8, title="", excerpt="")
+
+    assert keep_named_source([best], [best, named], SURVEY) == [best]
+    assert keep_named_source([best, best], [best, best, named], SURVEY)[-1] == named
+
+
+def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
+    class StubVectorStore:
+        backend_warning = None
+
+        def query(self, query: str, limit: int = 10) -> list[VectorQueryResult]:
+            ids = [f"chk:pdf/sgvl:000{i}" for i in range(5)] + ["chk:pdf/other:0000"]
+            ids.append(f"chk:{SURVEY[4:]}:0003")
+            return [
+                VectorQueryResult(id=node_id, score=0.9 - 0.01 * rank, document="x", metadata={})
+                for rank, node_id in enumerate(ids)
+            ]
+
+    class StubGraphStore:
+        def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
+            return []
+
+        def get_node(self, node_id: str) -> Node | None:
+            return None
+
+        def list_edges(self, node_id: str) -> list[Edge]:
+            return []
+
+        def list_source_titles(self) -> dict[str, str]:
+            return TITLES
+
+    class ScoreOrderReranker:
+        def rerank(self, query, hits, top_k=None):
+            ordered = sorted(hits, key=lambda hit: hit.score, reverse=True)
+            return ordered if top_k is None else ordered[:top_k]
+
+    flow = object.__new__(RetrieveFlow)
+    flow.settings = SimpleNamespace(
+        retrieval_fetch_limit=20, reranker_top_k=10, retrieval_reserve_new_source=True
+    )
+    flow.graph_store = StubGraphStore()
+    flow.vector_store = StubVectorStore()
+    flow._reranker = ScoreOrderReranker()
+
+    named = [h.node_id for h in flow.retrieve("SGVL and the VLM survey?", limit=5).hits]
+    plain = [h.node_id for h in flow.retrieve("SGVL and scene graphs?", limit=5).hits]
+
+    assert named == [f"chk:pdf/sgvl:000{i}" for i in range(4)] + [f"chk:{SURVEY[4:]}:0003"]
+    assert plain == [f"chk:pdf/sgvl:000{i}" for i in range(4)] + ["chk:pdf/other:0000"]

@@ -4,7 +4,7 @@ RCA is evaluated at two layers:
 - retrieval quality: does the correct paper surface in the top-k bundle?
 - generation quality: does the final answer cite the correct source, use retrieved evidence, and abstain when the corpus does not support the question?
 
-This document reflects the current **129-question** evaluation corpus and the current eval scripts in the repo.
+This document reflects the current **132-question** evaluation corpus and the current eval scripts in the repo.
 
 ---
 
@@ -12,10 +12,13 @@ This document reflects the current **129-question** evaluation corpus and the cu
 
 The active golden set is [eval/golden.json](../eval/golden.json).
 
-- Total questions: `129`
-- Answerable: `90`
+- Total questions: `132`
+- Answerable: `93`
 - Negative / unanswerable: `39`
-- Difficulties: `15 easy`, `62 medium`, `52 hard`
+- Difficulties: `17 easy`, `62 medium`, `53 hard`
+- `alias-001`–`alias-003` (dev, added 2026-12-15 for #20) name a paper informally ("the GCD
+  paper", "the structured outputs benchmark", "the VL interpreter paper"). Their expected papers
+  were already in the top 5 before the step 20 change, so they guard it rather than measure it.
 
 Coverage includes:
 - single-paper factual lookup

@@ -243,3 +243,14 @@ def test_graph_store_replace_source_chunks_atomic_handles_empty_existing(tmp_pat
 
     assert old_ids == []
     assert store.list_source_chunk_ids(source_id) == [chunk_id]
+
+
+def test_list_source_titles_returns_sources_only(tmp_path) -> None:
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    source_id = make_source_id("pdf", "A Survey")
+    store.upsert_node(Node(id=source_id, kind=NodeKind.paper, title="A_Survey"))
+    store.upsert_node(
+        Node(id=make_chunk_id(source_id, 0), kind=NodeKind.chunk, title="A_Survey #1", text="x")
+    )
+
+    assert store.list_source_titles() == {source_id: "A_Survey"}

@@ -35,7 +35,7 @@ Measured separately, not part of the scorecard:
 | The rerank gate judged end to end, with the facts check behind it (2026-12-13) | moved from `-3.618` to `-7.0`, a floor for hopeless retrieval: dev answered with the expected citation 51 → 53 of 62 at 25 papers and 50 → 53 at 2,500; unanswerable refused unchanged at 25 papers (26/27), 25 → 23 at 2,500 (two hedged partial replies); refusals take about 3.7 s longer | [EVAL.md → The rerank gate after the facts check](docs/EVAL.md#the-rerank-gate-after-the-facts-check-step-19) |
 | Retrieval regression gate in CI | fails the build when any fixture question ranks worse | [EVAL.md → CI Retrieval Gate](docs/EVAL.md#ci-retrieval-gate) |
 
-Golden set: 129 questions, 39 of them unanswerable, split 89 dev (tuning) / 40 test (reported above). Known gaps: [Known Limitations](docs/EVAL.md#known-limitations).
+Golden set: 132 questions, 39 of them unanswerable, split 92 dev (tuning) / 40 test (reported above). Known gaps: [Known Limitations](docs/EVAL.md#known-limitations).
 
 ## Try the demo
 

@@ -1135,5 +1135,29 @@
     "category": "negative",
     "answerable": false,
     "negative_type": "off_domain"
+  },
+  {
+    "id": "alias-001",
+    "question": "How does the GCD paper's idea of input-dependent grammars relate to the constraint types tested in the structured outputs benchmark?",
+    "expected_keywords": ["input-dependent grammars", "JSON Schema", "constraint", "coverage", "constrained decoding"],
+    "expected_sources": ["src:pdf/grammar-constrained_decoding_for_structured_nlp_tasks_without_finetuning", "src:pdf/jsonschemabench_a_rigorous_benchmark_of_structured_outputs_for_language_models"],
+    "difficulty": "hard",
+    "category": "cross_paper"
+  },
+  {
+    "id": "alias-002",
+    "question": "On which three structured NLP tasks does the GCD paper evaluate grammar-constrained decoding?",
+    "expected_keywords": ["information extraction", "entity disambiguation", "constituency parsing"],
+    "expected_source": "src:pdf/grammar-constrained_decoding_for_structured_nlp_tasks_without_finetuning",
+    "difficulty": "easy",
+    "category": "evaluation"
+  },
+  {
+    "id": "alias-003",
+    "question": "What accuracy does the VL interpreter paper report for syntactically correct problem descriptions and for valid plans?",
+    "expected_keywords": ["99%", "58%", "ProDG"],
+    "expected_source": "src:pdf/vision-language_interpreter_for_robot_task_planning",
+    "difficulty": "easy",
+    "category": "results"
   }
 ]

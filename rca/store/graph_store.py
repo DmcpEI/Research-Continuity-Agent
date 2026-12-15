@@ -617,6 +617,14 @@ class GraphStore:
             ).fetchall()
         return self._rows_to_nodes(rows)
 
+    def list_source_titles(self) -> dict[str, str]:
+        """Title of every source (src: ID), for matching a paper a question names."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id, title FROM nodes WHERE id >= 'src:' AND id < 'src;'"
+            ).fetchall()
+        return {row["id"]: row["title"] for row in rows}
+
     def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
         tokens = self._tokenize_query(query)
         if not tokens:

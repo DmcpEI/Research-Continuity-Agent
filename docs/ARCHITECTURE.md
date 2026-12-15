@@ -22,7 +22,8 @@ RetrieveFlow
     ├── exact-word lexical rerank + dedup → ranked RetrievalBundle
     └── source expansion ← chunk → parent src: nodes
     ├── cross-encoder rerank ← reorder full merged candidate pool
-    └── reserve new-source slot ← last of top-k goes to an unseen paper
+    ├── reserve new-source slot ← last of top-k goes to an unseen paper
+    └── named paper ← "the VLM survey": its best hit takes the last slot if missing
     │
     ▼
 GenerateFlow
@@ -78,6 +79,7 @@ Hybrid retrieval over the dual-store. Called with a query string, returns a `Ret
 5. **Source expansion** — follows chunk → source edges and appends parent `src:` nodes
 6. **Cross-encoder rerank** — reranks the merged candidate set with `cross-encoder/ms-marco-MiniLM-L-6-v2`, preserving the original retrieval score scale for downstream context selection. The API loads the model at startup. If it cannot load or score, retrieval returns the hits unranked, `RetrievalBundle.rerank_error` is set, the answer carries the label `rerank_unavailable`, and `/status` warns that results are not reranked and the no-match gate is off; a failed load is retried at most once a minute, and the next successful rerank clears the warning
 6b. **Reserved new-source slot** — truncation to `limit` keeps the top `limit-1` hits as ranked and, when hit `limit` would repeat a paper already shown, gives the last slot to the best-ranked unseen paper with rerank score above `retrieval_reserve_min_rerank_score` (`-6.0`); otherwise plain truncation (`reserve_new_source()`, setting `retrieval_reserve_new_source`). The top hit is never replaced, so the rerank gate's `max rerank_score` is unchanged; the post-generation fused-score check can move up or down if the swapped-in or swapped-out hit holds the fused-score maximum (rare). With the reranker off or failing, hits carry no rerank score, so the floor does not apply, and the candidate pool is small enough that the slot rarely changes anything.
+6c. **Named paper** — when the question names one paper by a short description ("the VLM survey", "the freight packing review": `the <1-5 words> survey|review|paper|benchmark|study`), and exactly one title holds every word of it or spells it with the initials of 3 to 5 consecutive title words, that paper's best-ranked hit takes the last slot if the top `limit` has none of it (`named_source()`, `keep_named_source()`). Generic words ("the other paper", "the new review") name nothing; ties keep titles that hold the kind word; the slot skips the reserve floor (the question asked for that paper); it never replaces the only hit; a paper outside the reranked pool is not fetched. No score changes, so the rerank gate is unaffected.
 7. **Edge collection** — gathers related edges for the returned nodes
 
 **Ablation results** (hit@5 / hit@10, n=90 answerable pairs):
