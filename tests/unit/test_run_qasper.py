@@ -354,3 +354,18 @@ def test_select_context_mirrors_generate_flows_retrieval_half():
     assert calls[1][0] == "what data do they use? extra"
     assert named == (["chk:pdf/p:0003"], 1.5)
     assert plain[0] == ["chk:pdf/p:0003"]
+
+
+def test_checkpoint_name_separates_uncommitted_code_from_its_commit():
+    clean = {"commit": "1fb9d1f0e3a2c4d5", "dirty": False, "diff_sha256": None}
+    edited = {"commit": "1fb9d1f0e3a2c4d5", "dirty": True, "diff_sha256": "ab12cd34ef56ab78"}
+    other_edit = {**edited, "diff_sha256": "99887766554433aa"}
+
+    assert rq.checkpoint_name(clean, named=True) == "answers-1fb9d1f0e3a2-named.jsonl"
+    assert rq.checkpoint_name(clean, named=False) == "answers-1fb9d1f0e3a2.jsonl"
+    # answers from edited code never land in, or resume from, the commit's checkpoint
+    assert (
+        rq.checkpoint_name(edited, named=True) == "answers-1fb9d1f0e3a2-dirty-ab12cd34-named.jsonl"
+    )
+    assert rq.checkpoint_name(other_edit, named=True) != rq.checkpoint_name(edited, named=True)
+    assert rq.checkpoint_name({}, named=False) == "answers-unknown.jsonl"

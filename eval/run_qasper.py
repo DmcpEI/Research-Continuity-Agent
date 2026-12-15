@@ -372,6 +372,15 @@ def summarize(records: list[dict]) -> dict[str, Any]:
     }
 
 
+def checkpoint_name(code: dict, *, named: bool) -> str:
+    """One answer checkpoint per version of the code, so answers from different code are never
+    mixed: edited code gets its own, named by the hash of its diff."""
+    name = (code.get("commit") or "unknown")[:12]
+    if code.get("dirty"):
+        name += f"-dirty-{(code.get('diff_sha256') or 'unknown')[:8]}"
+    return f"answers-{name}{'-named' if named else ''}.jsonl"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, required=True, help="qasper-test-v0.3.json")
@@ -422,15 +431,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result["summary"], indent=2))
         print(f"-> {output}")
         return 0
-    commit = (provenance.get("code") or {}).get("commit") or "unknown"
-    # One checkpoint per commit, so answers from different code are never mixed.
-    form = "-named" if args.name_paper else ""
     records = ask(
         flow,
         paper_ids,
         data,
         manifest,
-        library / f"answers-{commit[:12]}{form}.jsonl",
+        library / checkpoint_name(provenance.get("code") or {}, named=args.name_paper),
         name_paper=args.name_paper,
     )
     summary = summarize(records)
