@@ -750,7 +750,9 @@ def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
     class StubVectorStore:
         backend_warning = None
 
-        def query(self, query: str, limit: int = 10) -> list[VectorQueryResult]:
+        def query(self, query: str, limit: int = 10, source_id=None) -> list[VectorQueryResult]:
+            if source_id is not None:
+                return []  # nothing found inside the paper: the pooled hit takes the slot
             ids = [f"chk:pdf/sgvl:000{i}" for i in range(5)] + ["chk:pdf/other:0000"]
             ids.append(f"chk:{SURVEY[4:]}:0003")
             return [
@@ -789,3 +791,184 @@ def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
 
     assert named == [f"chk:pdf/sgvl:000{i}" for i in range(4)] + [f"chk:{SURVEY[4:]}:0003"]
     assert plain == [f"chk:pdf/sgvl:000{i}" for i in range(4)] + ["chk:pdf/other:0000"]
+
+
+def test_named_reference_reads_a_quoted_title_and_returns_the_rest_of_the_question() -> None:
+    from rca.flows.retrieve_flow import named_reference
+
+    asked = 'In the paper "Multimodal Fusion and Vision Language Models: A Survey for Robot Vision": what tasks?'
+    assert named_reference(asked, TITLES) == (SURVEY, "In : what tasks?")
+    source_id, rest = named_reference("What does the VLM survey say about fusion?", TITLES)
+    assert (source_id, rest) == (SURVEY, "What does say about fusion?")
+    # a quoted phrase that is not a whole title names nothing
+    assert named_reference('What does "Vision Language Models" mean here?', TITLES) is None
+    assert named_reference("How do VLMs help robots?", TITLES) is None
+
+
+def _flow_for_named_paper(vector_ids, within_ids):
+    class StubVectorStore:
+        backend_warning = None
+
+        def __init__(self) -> None:
+            self.within_query: tuple[str, str] | None = None
+            self.vector_score = 0.9
+
+        def query(self, query, limit=10, source_id=None):
+            if source_id is not None:
+                self.within_query = (query, source_id)
+                return [
+                    VectorQueryResult(id=i, score=0.4, document="x", metadata={})
+                    for i in within_ids[:limit]
+                ]
+            return [
+                VectorQueryResult(
+                    id=i, score=self.vector_score - 0.01 * rank, document="x", metadata={}
+                )
+                for rank, i in enumerate(vector_ids)
+            ]
+
+    class StubGraphStore:
+        def search_nodes(self, query, limit=10):
+            return []
+
+        def get_node(self, node_id):
+            if node_id.startswith("src:"):
+                return None
+            return Node(id=node_id, kind=NodeKind.chunk, title=node_id, text=f"text of {node_id}")
+
+        def list_edges(self, node_id):
+            return []
+
+        def list_source_titles(self):
+            return TITLES
+
+    class ScoreOrderReranker:
+        fail_on_pool = False
+        placed_score = -9.0
+
+        def rerank(self, query, hits, top_k=None):
+            if self.fail_on_pool and len(hits) > 1:
+                raise RuntimeError("pool rerank failed")
+            scored = [
+                h.model_copy(
+                    update={
+                        "metadata": {
+                            **h.metadata,
+                            # passage 0042 matches the full question weakly, as a passage does
+                            "rerank_score": self.placed_score
+                            if h.node_id.endswith(":0042")
+                            else round(h.score, 2),
+                        }
+                    }
+                )
+                for h in hits
+            ]
+            ordered = sorted(scored, key=lambda h: h.score, reverse=True)
+            return ordered if top_k is None else ordered[:top_k]
+
+    flow = object.__new__(RetrieveFlow)
+    flow.settings = SimpleNamespace(
+        retrieval_fetch_limit=20, reranker_top_k=10, retrieval_reserve_new_source=True
+    )
+    flow.graph_store = StubGraphStore()
+    flow.vector_store = StubVectorStore()
+    flow._reranker = ScoreOrderReranker()
+    return flow
+
+
+def test_retrieve_fills_the_named_papers_slots_with_its_own_best_passages() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"{survey}:0000", "chk:pdf/sgvl:0001", f"{survey}:0001", "chk:pdf/sgvl:0002"]
+    within_ids = [f"{survey}:0042", f"{survey}:0007", f"{survey}:0000"]
+    flow = _flow_for_named_paper(vector_ids, within_ids)
+
+    hits = flow.retrieve("SGVL and the VLM survey on fusion?", limit=4).hits
+
+    # the survey keeps its two slots (1st and 3rd) but they hold its best passages for the rest
+    # of the question, in that order; SGVL's slots do not move
+    assert [h.node_id for h in hits] == [
+        f"{survey}:0042",
+        "chk:pdf/sgvl:0001",
+        f"{survey}:0007",
+        "chk:pdf/sgvl:0002",
+    ]
+    assert flow.vector_store.within_query == ("SGVL and on fusion?", SURVEY)
+    # a placed passage keeps the fused score of its slot and carries a rerank score
+    assert hits[0].score == 0.9 and "rerank_score" in hits[0].metadata
+    assert hits[0].text == f"text of {survey}:0042"
+
+
+def test_retrieve_places_a_named_paper_the_candidate_pool_missed() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"chk:pdf/sgvl:000{i}" for i in range(5)]
+    flow = _flow_for_named_paper(vector_ids, [f"{survey}:0042"])
+
+    hits = flow.retrieve("SGVL and the VLM survey?", limit=5).hits
+    alone = flow.retrieve("SGVL and the VLM survey?", limit=1).hits
+
+    assert [h.node_id for h in hits] == [f"chk:pdf/sgvl:000{i}" for i in range(4)] + [
+        f"{survey}:0042"
+    ]
+    assert [h.node_id for h in alone] == ["chk:pdf/sgvl:0000"]
+
+
+def test_the_bundle_keeps_the_pools_best_rerank_score_when_passages_replace_it() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"{survey}:0000", "chk:pdf/sgvl:0001"]
+    flow = _flow_for_named_paper(vector_ids, [f"{survey}:0042"])
+
+    bundle = flow.retrieve("SGVL and the VLM survey?", limit=2)
+
+    assert bundle.hits[0].node_id == f"{survey}:0042"
+    assert bundle.hits[0].metadata["rerank_score"] == -9.0
+    assert bundle.rerank_max == 0.9  # the replaced opening's score, not the placed passage's
+    assert bundle.top_rerank_score() == 0.9
+
+
+def test_the_gate_reads_a_placed_passage_that_scores_above_the_pool() -> None:
+    # the pool holds only weak SGVL hits; the named survey's passage, placed from outside the
+    # pool, matches well: retrieval found something, so the gate must see it
+    survey = f"chk:{SURVEY[4:]}"
+    flow = _flow_for_named_paper([f"chk:pdf/sgvl:000{i}" for i in range(5)], [f"{survey}:0042"])
+    flow._reranker.placed_score = 4.0
+
+    bundle = flow.retrieve("SGVL and the VLM survey?", limit=5)
+
+    assert bundle.hits[-1].node_id == f"{survey}:0042"
+    assert bundle.top_rerank_score() == 4.0
+
+
+def test_placed_passages_are_kept_by_the_context_filter_whatever_their_slot_scored() -> None:
+    from rca.flows.generate_flow import GenerateFlow
+
+    survey = f"chk:{SURVEY[4:]}"
+    flow = _flow_for_named_paper([f"chk:pdf/sgvl:000{i}" for i in range(5)], [f"{survey}:0042"])
+    flow.vector_store.vector_score = 0.3  # every pooled hit below the 0.55 context filter
+
+    bundle = flow.retrieve("SGVL and the VLM survey?", limit=5)
+
+    assert [h.node_id for h in GenerateFlow._select_context_hits(bundle)] == [f"{survey}:0042"]
+
+
+def test_a_failed_pool_rerank_leaves_the_placed_passages_unscored() -> None:
+    # with the pool unranked the gate cannot fire; a rerank of the placed passages alone must
+    # not hand it a score to fire on
+    survey = f"chk:{SURVEY[4:]}"
+    flow = _flow_for_named_paper([f"chk:pdf/sgvl:000{i}" for i in range(5)], [f"{survey}:0042"])
+    flow._reranker.fail_on_pool = True
+
+    bundle = flow.retrieve("SGVL and the VLM survey?", limit=5)
+
+    assert bundle.rerank_error is not None
+    assert bundle.hits[-1].node_id == f"{survey}:0042"
+    assert all("rerank_score" not in h.metadata for h in bundle.hits)
+    assert bundle.top_rerank_score() is None
+
+
+def test_a_question_that_is_only_the_reference_searches_the_paper_with_the_whole_question() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    flow = _flow_for_named_paper([f"{survey}:0000", "chk:pdf/sgvl:0001"], [f"{survey}:0042"])
+
+    flow.retrieve("The VLM survey?", limit=2)
+
+    assert flow.vector_store.within_query == ("The VLM survey?", SURVEY)

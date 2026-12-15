@@ -507,6 +507,25 @@ def test_generate_answer_rerank_gate_leaves_a_weak_but_related_match_to_the_mode
     assert llm.calls == 1
 
 
+def test_generate_answer_rerank_gate_reads_the_best_score_of_the_whole_pool() -> None:
+    # A named paper's passages can replace the hit that held the best score (step 21); the gate
+    # asks whether retrieval found anything related, so it reads the pool's best score.
+    class PassagesRetrieveFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None):
+            bundle = super().retrieve(query, limit, trace, query_type)
+            return bundle.model_copy(update={"rerank_max": 3.0})
+
+    llm = StubLLMClient(
+        responses=["JamPacker combines planning and recovery. [[src:pdf/jampacker]]"]
+    )
+    flow = GenerateFlow(retrieve_flow=PassagesRetrieveFlow(rerank_score=-8.0), llm_client=llm)
+
+    result = flow.generate_answer("What does JamPacker combine?")
+
+    assert result.abstained is False
+    assert llm.calls == 1
+
+
 def test_generate_answer_prompt_spells_out_citation_tag_and_reminder() -> None:
     llm = StubLLMClient()
     flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm)

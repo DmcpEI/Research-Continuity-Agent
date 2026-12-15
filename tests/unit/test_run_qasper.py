@@ -327,18 +327,31 @@ def test_ask_sends_the_named_question_and_records_it(tmp_path):
 
 
 def test_select_context_mirrors_generate_flows_retrieval_half():
+    from rca.flows.retrieve_flow import RetrievalBundle, RetrievalHit
     from rca.retrieval.query_classifier import QueryType
 
     calls: list[tuple] = []
     hits = [
-        SimpleNamespace(node_id="chk:pdf/p:0003", score=0.9, metadata={"rerank_score": 1.5}),
-        SimpleNamespace(node_id="chk:pdf/q:0001", score=0.4, metadata={"rerank_score": -2.0}),
+        RetrievalHit(
+            node_id="chk:pdf/p:0003",
+            score=0.9,
+            title="",
+            excerpt="",
+            metadata={"rerank_score": 1.5},
+        ),
+        RetrievalHit(
+            node_id="chk:pdf/q:0001",
+            score=0.4,
+            title="",
+            excerpt="",
+            metadata={"rerank_score": -2.0},
+        ),
     ]
 
     class Retrieve:
         def retrieve(self, query, limit, query_type):
             calls.append((query, limit, query_type))
-            return SimpleNamespace(hits=hits)
+            return RetrievalBundle(query=query, hits=hits)
 
     flow = SimpleNamespace(
         retrieve_flow=Retrieve(),

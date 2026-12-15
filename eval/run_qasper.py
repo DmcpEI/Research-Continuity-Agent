@@ -288,8 +288,7 @@ def select_context(flow, text: str) -> tuple[list[str], float | None]:
     if not context and query != text:
         bundle = flow.retrieve_flow.retrieve(text, limit=5, query_type=query_type)
         context = flow._select_context_hits(bundle)
-    scores = [hit.metadata["rerank_score"] for hit in bundle.hits if "rerank_score" in hit.metadata]
-    return [hit.node_id for hit in context], (max(scores) if scores else None)
+    return [hit.node_id for hit in context], bundle.top_rerank_score()
 
 
 def retrieval_only(flow, paper_ids, data, manifest, name_paper: bool) -> dict[str, Any]:

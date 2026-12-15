@@ -127,11 +127,29 @@ def _names_word(word: str, title_words: list[str]) -> bool:
     )
 
 
-def named_source(query: str, titles: dict[str, str]) -> str | None:
-    """The paper a question names by a short description ("the VLM survey"), when exactly one
-    title matches every word of it; with several, those whose title also holds the kind word."""
+# A quoted title, optionally after "the paper": 'In the paper "<title>": ...'.
+_QUOTED_TITLE = re.compile(
+    r"(?:\bthe\s+(?:paper|survey|review|benchmark|study)\s+)?[\"\u201c]([^\"\u201d]{3,300})[\"\u201d]",
+    re.IGNORECASE,
+)
+
+
+def _without(query: str, match: re.Match[str]) -> str:
+    return " ".join((query[: match.start()] + query[match.end() :]).split())
+
+
+def named_reference(query: str, titles: dict[str, str]) -> tuple[str, str] | None:
+    """The paper a question names, and the question without the name: a quoted title whose words
+    are exactly a stored title's, or a short description ("the VLM survey") that exactly one
+    title matches (with several, those whose title also holds the kind word)."""
     title_words = {source_id: _content_words(title) for source_id, title in titles.items()}
-    for description, kind in _DOCUMENT_REFERENCE.findall(query)[:3]:  # each scans every title
+    for match in list(_QUOTED_TITLE.finditer(query))[:3]:  # each scans every title
+        words = _content_words(match.group(1))
+        exact = [s for s, tw in title_words.items() if len(words) >= 2 and tw == words]
+        if len(exact) == 1:
+            return exact[0], _without(query, match)
+    for match in list(_DOCUMENT_REFERENCE.finditer(query))[:3]:
+        description, kind = match.group(1), match.group(2)
         words = [
             w
             for w in _content_words(description)
@@ -142,8 +160,14 @@ def named_source(query: str, titles: dict[str, str]) -> str | None:
             kind_word = "study" if kind.lower().startswith("stud") else kind.lower().rstrip("s")
             matches = [s for s in matches if kind_word in title_words[s]]
         if words and len(matches) == 1:
-            return matches[0]
+            return matches[0], _without(query, match)
     return None
+
+
+def named_source(query: str, titles: dict[str, str]) -> str | None:
+    """The paper a question names (see named_reference), without the rest of the question."""
+    reference = named_reference(query, titles)
+    return reference[0] if reference else None
 
 
 def keep_named_source(
@@ -154,8 +178,8 @@ def keep_named_source(
     The named hit skips the reserve slot's rerank floor on purpose: the question asked for that
     paper, and its best chunk can score low (the survey in cross-004: -9.98).
 
-    ponytail: only from the ranked pool; a named paper that retrieval never found stays out
-    (at 2,500 papers the survey is not in the first 200 candidates: rank its own chunks then).
+    Since step 21 RetrieveFlow fills the slot with the paper's own passages first; this is the
+    fallback when the search inside the paper finds nothing.
     """
     # One slot is the best hit (and the rerank gate's score): never trade it for the named paper.
     if source_id is None or len(hits) < 2 or any(_source_of(h.node_id) == source_id for h in hits):
@@ -182,6 +206,19 @@ class RetrievalBundle(BaseModel):
     trace: QueryTrace | None = None
     # Set when the reranker was enabled but failed: hits are unranked and carry no rerank score.
     rerank_error: str | None = None
+    # Best rerank score over the whole reranked pool. A named paper's passages can replace the
+    # hit that held it (step 21), so the hits alone can understate what retrieval found.
+    rerank_max: float | None = None
+
+    def top_rerank_score(self) -> float | None:
+        """What the rerank gate reads: the best score of the reranked pool and of the hits (a
+        named paper's passage can come from outside the pool)."""
+        scores = [
+            hit.metadata["rerank_score"] for hit in self.hits if "rerank_score" in hit.metadata
+        ]
+        if self.rerank_max is not None:
+            scores.append(self.rerank_max)
+        return max(scores, default=None)
 
 
 class RetrieveFlow:
@@ -319,21 +356,34 @@ class RetrieveFlow:
         )
 
         list_titles = getattr(self.graph_store, "list_source_titles", None)
-        named = (
-            named_source(query, list_titles())
-            if list_titles is not None and _DOCUMENT_REFERENCE.search(query)
+        reference = (
+            named_reference(query, list_titles())
+            if list_titles is not None
+            and (_DOCUMENT_REFERENCE.search(query) or _QUOTED_TITLE.search(query))
             else None
         )
 
+        rerank_error: str | None = None  # read by truncate: set if the pool rerank fails
+        rerank_max: float | None = None
+
         def truncate(hits: list[RetrievalHit], n: int) -> list[RetrievalHit]:
             top = reserve_new_source(hits, n, reserve_floor) if reserve else hits[:n]
-            return keep_named_source(top, hits, named)
+            if reference is None:
+                return top
+            # After a failed pool rerank no hit carries a score, so the gate cannot fire; scoring
+            # the placed passages alone would hand it one.
+            scorer = reranker if rerank_error is None else None
+            placed = self._fill_named_slots(top, *reference, query, scorer, hit_stages)
+            return keep_named_source(placed, hits, reference[0])
 
-        rerank_error: str | None = None
         if reranker is not None:
             try:
                 # Rerank the whole pool so the reserved slot can come from below the cut.
                 ranked = reranker.rerank(query, final_hits, top_k=None)
+                rerank_max = max(
+                    (h.metadata["rerank_score"] for h in ranked if "rerank_score" in h.metadata),
+                    default=None,
+                )
             except Exception as exc:
                 ranked = final_hits
                 rerank_error = f"{type(exc).__name__}: {exc}"
@@ -380,7 +430,66 @@ class RetrieveFlow:
             related_edges=related_edges,
             trace=trace,
             rerank_error=rerank_error,
+            rerank_max=rerank_max,
         )
+
+    def _fill_named_slots(
+        self,
+        top: list[RetrievalHit],
+        source_id: str,
+        rest: str,
+        query: str,
+        reranker: CrossEncoderReranker | None,
+        hit_stages: dict[str, str],
+    ) -> list[RetrievalHit]:
+        """The named paper's slots in top (the positions its hits hold, else the last) get its own
+        chunks, nearest to the rest of the question: the title in the question pulls the paper's
+        opening first, while the passage that answers rarely holds the title (step 21)."""
+        if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
+            return top
+        slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
+        slots = slots or [len(top) - 1]
+        search = rest if re.search(r"\w", rest) else query  # the question was only the name
+        found: list[RetrievalHit] = []
+        for result in self.vector_store.query(search, limit=len(slots), source_id=source_id):
+            node = self.graph_store.get_node(result.id)
+            if node is None:
+                continue
+            found.append(
+                RetrievalHit(
+                    node_id=node.id,
+                    score=0.0,  # set to the slot's fused score below: the context filter reads it
+                    title=node.title,
+                    excerpt=(node.text or "")[:240],
+                    text=node.text or "",
+                    # GenerateFlow's context filter keeps these whatever the slot scored: the
+                    # question asked for this paper (a src: slot scores below a chunk's)
+                    metadata={**node.metadata, "named_paper": True},
+                )
+            )
+            hit_stages[node.id] = "named_paper"
+        if not found:
+            return top
+        # Slots the search could not fill keep the paper's own hits, skipping any placed again.
+        placed_ids = {hit.node_id for hit in found}
+        leftovers = [top[i] for i in slots if top[i].node_id not in placed_ids]
+        fill = [*found, *leftovers]
+        placed = {
+            slot: (
+                hit.model_copy(update={"score": top[slot].score})
+                if hit.node_id in placed_ids
+                else hit
+            )
+            for slot, hit in zip(slots, fill, strict=False)
+        }
+        if reranker is not None:
+            try:
+                new_hits = [hit for hit in placed.values() if hit.node_id in placed_ids]
+                scored = {h.node_id: h for h in reranker.rerank(query, new_hits)}
+                placed = {slot: scored.get(hit.node_id, hit) for slot, hit in placed.items()}
+            except Exception:  # the pool's rerank already reported a failing reranker
+                pass
+        return [placed.get(i, hit) for i, hit in enumerate(top)]
 
     def _merge_vector_hit(
         self,

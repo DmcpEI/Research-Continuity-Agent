@@ -77,7 +77,7 @@ def collect_row(flow: GenerateFlow, pair: dict) -> dict:
         "score_gap": scores[0] - scores[1] if len(scores) > 1 else (scores[0] if scores else 0.0),
         "score_spread": max(scores) - min(scores) if scores else 0.0,
         "rerank_scores": ce,
-        "rerank_max": max(ce, default=None),
+        "rerank_max": bundle.top_rerank_score(),
         "rerank_mean": mean(ce) if ce else None,
         "rerank_gap": ce[0] - ce[1] if len(ce) > 1 else None,
         "hits_above_050": sum(s >= 0.50 for s in scores),

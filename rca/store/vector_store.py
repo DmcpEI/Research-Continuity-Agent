@@ -145,13 +145,20 @@ class VectorStore:
         with self._lock:
             self._upsert_fallback(ids, documents, metadatas)
 
-    def query(self, query_text: str, limit: int = 5) -> list[VectorQueryResult]:
+    def query(
+        self, query_text: str, limit: int = 5, source_id: str | None = None
+    ) -> list[VectorQueryResult]:
+        """Nearest chunks; with source_id, only that source's chunks."""
         if self._collection is not None:
             try:
+                kwargs: dict[str, Any] = (
+                    {} if source_id is None else {"where": {"source_id": source_id}}
+                )
                 result = self._collection.query(
                     query_texts=[query_text],
                     n_results=limit,
                     include=["documents", "metadatas", "distances"],
+                    **kwargs,
                 )
                 ids = result.get("ids", [[]])[0]
                 documents = result.get("documents", [[]])[0]
@@ -174,7 +181,7 @@ class VectorStore:
                 self._chroma_succeeded()
                 return results
 
-        return self._query_fallback(query_text, limit)
+        return self._query_fallback(query_text, limit, source_id)
 
     def delete_texts(self, ids: list[str]) -> None:
         if not ids:
@@ -219,10 +226,14 @@ class VectorStore:
                 json.dumps(self._documents, indent=2, sort_keys=True), encoding="utf-8"
             )
 
-    def _query_fallback(self, query_text: str, limit: int) -> list[VectorQueryResult]:
+    def _query_fallback(
+        self, query_text: str, limit: int, source_id: str | None = None
+    ) -> list[VectorQueryResult]:
         query_counter = Counter(self._tokenize(query_text))
         results: list[VectorQueryResult] = []
         for record_id, payload in self._documents.items():
+            if source_id is not None and payload["metadata"].get("source_id") != source_id:
+                continue
             document_counter = Counter(self._tokenize(payload["document"]))
             score = self._cosine_overlap(query_counter, document_counter)
             if score > 0:

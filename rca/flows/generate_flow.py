@@ -251,11 +251,9 @@ Rules:
             )
 
         # Step 2c: retrieval gate — skip generation when the reranker finds no strong match
-        rerank_scores = [
-            hit.metadata["rerank_score"] for hit in bundle.hits if "rerank_score" in hit.metadata
-        ]
-        if rerank_scores and max(rerank_scores) <= self._RERANK_ABSTENTION_THRESHOLD:
-            self._append_warning(trace, f"rerank gate: max rerank score {max(rerank_scores):.3f}")
+        top_rerank = bundle.top_rerank_score()
+        if top_rerank is not None and top_rerank <= self._RERANK_ABSTENTION_THRESHOLD:
+            self._append_warning(trace, f"rerank gate: max rerank score {top_rerank:.3f}")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
             return GeneratedAnswer(
                 query=query,
@@ -433,7 +431,11 @@ Rules:
 
     @staticmethod
     def _select_context_hits(bundle: RetrievalBundle) -> list:
-        return [hit for hit in bundle.hits if hit.node_id.startswith("src:") or hit.score > 0.55]
+        return [
+            hit
+            for hit in bundle.hits
+            if hit.node_id.startswith("src:") or hit.score > 0.55 or hit.metadata.get("named_paper")
+        ]
 
     # Matches the numeric chunk suffix, e.g. ":0009" at the end of an ID
     _CHUNK_SUFFIX = re.compile(r":\d+$")

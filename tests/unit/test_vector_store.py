@@ -324,3 +324,36 @@ def test_a_large_backlog_resyncs_a_batch_per_call_and_says_so(tmp_path) -> None:
     store.query("anything", limit=3)
     assert len(collection.records) == 130
     assert store.backend_warning is None
+
+
+def test_vector_store_query_can_stay_inside_one_source(tmp_path) -> None:
+    class RecordingCollection:
+        def __init__(self) -> None:
+            self.kwargs: dict = {}
+
+        def query(self, **kwargs):
+            self.kwargs = kwargs
+            return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
+
+    store = object.__new__(VectorStore)
+    store.persist_dir = tmp_path
+    store.collection_name = "test"
+    store._fallback_path = Path(tmp_path / "test.json")
+    store._documents = {
+        "chk:pdf/a:0000": {"document": "grammar decoding", "metadata": {"source_id": "src:pdf/a"}},
+        "chk:pdf/b:0000": {"document": "grammar decoding", "metadata": {"source_id": "src:pdf/b"}},
+    }
+    store._chroma_error = None
+
+    store._collection = None  # the fallback store filters itself
+    assert [r.id for r in store.query("grammar", limit=5, source_id="src:pdf/b")] == [
+        "chk:pdf/b:0000"
+    ]
+
+    collection = RecordingCollection()
+    store._collection = collection
+    store._documents = {}
+    store.query("grammar", limit=5, source_id="src:pdf/b")
+    assert collection.kwargs["where"] == {"source_id": "src:pdf/b"}
+    store.query("grammar", limit=5)
+    assert "where" not in collection.kwargs
