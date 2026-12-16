@@ -16,12 +16,14 @@ describe('Answer outcome badge', () => {
   });
 
   it('shows a cited reply that says part is missing as noting a gap, not as fully cited', () => {
-    renderBubble({ outcome: 'partial', grounded: true });
-    const badge = screen.getByText('◐ Cited, gap noted');
-    expect(badge).toHaveAttribute(
-      'title',
-      'The answer cites your papers and says part of what you asked is not in them.',
-    );
+    const { container } = renderBubble({ outcome: 'partial', grounded: true });
+    const badge = container.querySelector('.grounded-badge');
+    expect(badge).toHaveTextContent('Cited, gap noted');
+    // the explanation is in the page for keyboard, touch and screen-reader users, not only a tooltip
+    expect(
+      screen.getByText('The answer cites your papers and says part of what you asked is not in them.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('◐')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByText('✓ Cited')).not.toBeInTheDocument();
   });
 

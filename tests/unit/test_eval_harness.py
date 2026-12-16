@@ -267,3 +267,18 @@ def test_harness_refuses_split_with_external_file(tmp_path: Path, capsys) -> Non
     else:
         raise AssertionError("--split with --external-golden-path was accepted")
     assert "cannot be used with an external file" in capsys.readouterr().err
+
+
+def test_run_config_lists_the_answer_outcomes_this_code_can_produce() -> None:
+    # the scorecard reads it to tell "no partial replies" from "a run older than partial"
+    from types import SimpleNamespace
+
+    from eval.harness import build_run_config
+    from rca.config.settings import Settings
+    from rca.flows.generate_flow import AnswerOutcome
+
+    flow = SimpleNamespace(llm=SimpleNamespace(model="m"), rewrite_llm=SimpleNamespace(model="m"))
+    config = build_run_config(Settings(), flow, "golden")
+
+    assert config["answer_outcomes"] == [outcome.value for outcome in AnswerOutcome]
+    assert "partial" in config["answer_outcomes"]

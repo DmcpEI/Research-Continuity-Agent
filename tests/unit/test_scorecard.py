@@ -76,7 +76,11 @@ def _run() -> dict:
         "golden_sha256": hashlib.sha256(GOLDEN_BYTES).hexdigest(),
         "question_ids": [r["id"] for r in results],
         "cases": len(results),
-        "run_config": {"resolved_model": "qwen3.5:4b", "resolved_rewrite_model": "qwen3.5:4b"},
+        "run_config": {
+            "resolved_model": "qwen3.5:4b",
+            "resolved_rewrite_model": "qwen3.5:4b",
+            "answer_outcomes": ["answered", "partial", "unverified", "not_found", "conversational"],
+        },
         "provenance": {
             "corpus": {"corpus_version": "abcd1234abcd1234"},
             "index_start": {"backend": "chroma"},
@@ -107,8 +111,9 @@ def test_build_scorecard_counts_each_metric_and_names_the_misses() -> None:
         return m[key]["hits"], m[key]["n"]
 
     assert counts("answered_with_expected_citation") == (2, 4)
-    # of those, a4's reply says part of what was asked is missing
+    # of those, a4's reply says part of what was asked is missing (not a miss: listed apart)
     assert counts("answered_noting_a_gap") == (1, 4)
+    assert card["gap_noted"] == ["a4"]
     assert counts("answerable_refused") == (1, 4)
     assert counts("unanswerable_refused") == (1, 2)
     assert counts("citation_precision") == (2, 3)
@@ -121,7 +126,6 @@ def test_build_scorecard_counts_each_metric_and_names_the_misses() -> None:
         "answered_without_expected_citation": ["a3"],
         "unanswerable_answered": ["n2"],
         "retrieval_not_in_top5": ["a2", "a4"],
-        "answered_noting_a_gap": ["a4"],
     }
     assert card["model_digest"] == "digest1" and card["facts_check_enabled"] is True
 
@@ -293,10 +297,22 @@ def test_render_shows_answers_whose_reply_notes_a_gap_and_reads_older_cards() ->
     card = sc.build_scorecard(_run())
 
     block = sc.render(card)
-    assert "| of which the reply says part is missing | `1/4`" in block
-    assert "Answered, but the reply says part is missing: `a4`." in block
+    assert "| Answerable: cited answer whose reply says part is missing | `1/4`" in block
+    assert "Cited answers whose reply says part is missing: `a4`." in block
 
     # a scorecard written before step 22 still renders, without the row
-    del card["metrics"]["answered_noting_a_gap"], card["misses"]["answered_noting_a_gap"]
+    del card["metrics"]["answered_noting_a_gap"], card["gap_noted"]
     older = sc.render(card)
     assert "part is missing" not in older and "Expected paper not in the top 5" in older
+
+
+def test_a_run_older_than_the_partial_outcome_gets_no_gap_metric() -> None:
+    # it could not produce "partial", so 0/N would be a false count
+    run = _run()
+    del run["run_config"]["answer_outcomes"]
+    for result in run["results"]:
+        result["outcome"] = "not_found" if result["abstained"] else "answered"
+
+    card = _load().build_scorecard(run)
+
+    assert "answered_noting_a_gap" not in card["metrics"] and "gap_noted" not in card

@@ -140,7 +140,7 @@ def build_scorecard(run: dict[str, Any]) -> dict[str, Any]:
     latencies = [r["latency_ms"] / 1000.0 for r in results]
     provenance = run["provenance"]
     model = run["run_config"]["resolved_model"]
-    return {
+    card = {
         "run": run["timestamp"],
         "split": run["split"],
         "questions": len(results),
@@ -164,11 +164,6 @@ def build_scorecard(run: dict[str, Any]) -> dict[str, Any]:
                 sum(r["source_correct"] for r in answered), len(answered)
             ),
             "retrieval_hit_at_5": proportion(sum(in_top5.values()), len(answerable)),
-            # of the answered-with-citation ones, the reply says part is missing (step 22)
-            "answered_noting_a_gap": proportion(
-                sum(r["source_correct"] and r.get("outcome") == "partial" for r in answerable),
-                len(answerable),
-            ),
             "keyword_hit_rate": round(
                 statistics.fmean(r["keyword_hits"] for r in answerable) if answerable else 0.0, 3
             ),
@@ -182,11 +177,15 @@ def build_scorecard(run: dict[str, Any]) -> dict[str, Any]:
             ],
             "unanswerable_answered": [r["id"] for r in negatives if not r["abstained"]],
             "retrieval_not_in_top5": [rid for rid, hit in in_top5.items() if not hit],
-            "answered_noting_a_gap": [
-                r["id"] for r in answerable if r["source_correct"] and r.get("outcome") == "partial"
-            ],
         },
     }
+    # Step 22: a cited answer whose reply says part is missing. Only for runs whose code could
+    # produce "partial"; for an older run 0/N would be a false count.
+    if "partial" in run["run_config"].get("answer_outcomes", []):
+        gap = [r["id"] for r in answerable if r["source_correct"] and r.get("outcome") == "partial"]
+        card["metrics"]["answered_noting_a_gap"] = proportion(len(gap), len(answerable))
+        card["gap_noted"] = gap
+    return card
 
 
 def _row(label: str, value: dict[str, Any]) -> str:
@@ -217,7 +216,12 @@ def render(card: dict[str, Any]) -> str:
         ),
         # scorecards written before step 22 have no such row
         *(
-            [_row("of which the reply says part is missing", m["answered_noting_a_gap"])]
+            [
+                _row(
+                    "Answerable: cited answer whose reply says part is missing",
+                    m["answered_noting_a_gap"],
+                )
+            ]
             if "answered_noting_a_gap" in m
             else []
         ),
@@ -234,8 +238,10 @@ def render(card: dict[str, Any]) -> str:
         f"answered: {ids('unanswerable_answered')}. Expected paper not in the top 5: "
         f"{ids('retrieval_not_in_top5')}."
         + (
-            f" Answered, but the reply says part is missing: {ids('answered_noting_a_gap')}."
-            if "answered_noting_a_gap" in misses
+            " Cited answers whose reply says part is missing: "
+            + (", ".join(f"`{i}`" for i in card["gap_noted"]) or "none")
+            + "."
+            if "gap_noted" in card
             else ""
         ),
         "",

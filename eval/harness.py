@@ -17,7 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from rca.config.settings import Settings
-from rca.flows.generate_flow import GenerateFlow
+from rca.flows.generate_flow import AnswerOutcome, GenerateFlow
 from rca.llm.client import ChatMessage
 from rca.llm.factory import get_llm_client
 from rca.telemetry.provenance import collect_provenance, finish_provenance
@@ -545,6 +545,8 @@ def build_run_config(
         "graph_db_path": str(settings.graph_db_path),
         "vector_dir": str(settings.vector_dir),
         "facts_check_enabled": settings.facts_check_enabled,
+        # what this code can answer with: the scorecard counts "partial" only when it could occur
+        "answer_outcomes": [outcome.value for outcome in AnswerOutcome],
     }
 
 

@@ -1021,3 +1021,19 @@ def test_a_hedged_reply_without_a_checked_citation_stays_unverified() -> None:
 
     assert result.outcome == "unverified"
     assert result.grounded is False
+
+
+def test_a_hedged_reply_the_facts_check_finds_complete_stays_answered() -> None:
+    # The hedge rule also matches plain descriptions ("documents that do not contain a label");
+    # when the facts check finds what was asked and no stated gap, the badge must not claim one.
+    reply = (
+        "JamPacker's planner filters out documents that do not contain a box label, then the "
+        "recovery module re-plans. [[src:pdf/jampacker]]"
+    )
+    no_gap = '{"facts": ["JamPacker plans then recovers"], "gap_stated": false, "premise_corrected": false}'
+    flow, llm = _facts_flow(reply, no_gap)
+
+    result = flow.generate_answer(_CONCEPTUAL)
+
+    assert len(llm.json_calls) == 1  # the reply was hedged, so the check ran
+    assert result.outcome == "answered"

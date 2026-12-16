@@ -209,7 +209,7 @@ shape, so the pending block shows stages instead.
    because of it.
 5. **Reading column and alignment rules** from section 3. 16 px answers, 68ch, one left edge.
 6. **Outcome language everywhere.** The badge words and colours from `AnswerOutcome` are the only
-   status vocabulary: the same four states in chat, in the trace, in the eval views if they come
+   status vocabulary: the same states in chat (five since step 22 added `partial`, "Cited, gap noted"), in the trace, in the eval views if they come
    to React. "Grounded" becomes "Cited" (plan decision 5). A refusal is neutral, never amber.
 7. **Trace as a timing bar.** One row per stage: name, a bar proportional to its share, ms. Query
    variants and hit lists behind a disclosure. It shows the project's "measured" character in the

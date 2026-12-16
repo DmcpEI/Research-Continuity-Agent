@@ -7,15 +7,18 @@ import { QueryTrace } from './QueryTrace';
 
 type BubbleOutcome = AnswerOutcome | 'error' | 'stopped';
 
-type Badge = { label: string; className: string; title?: string };
+// `icon` is decorative (hidden from screen readers); `detail` is the explanation, shown as a
+// tooltip and kept in the page for keyboard, touch and screen-reader users.
+type Badge = { label: string; className: string; icon?: string; detail?: string };
 
 const BADGES: Record<BubbleOutcome, Badge | null> = {
   answered: { label: '✓ Cited', className: 'is-grounded' },
   // Says what the reply says (it notes a gap), not that a reader would judge it incomplete.
   partial: {
-    label: '◐ Cited, gap noted',
+    icon: '◐',
+    label: 'Cited, gap noted',
     className: 'is-partial',
-    title: 'The answer cites your papers and says part of what you asked is not in them.',
+    detail: 'The answer cites your papers and says part of what you asked is not in them.',
   },
   unverified: { label: '⚠ Unverified', className: 'is-unverified' },
   not_found: { label: 'No evidence found', className: 'is-not-found' },
@@ -87,8 +90,11 @@ export const AnswerBubble = memo(function AnswerBubble({
     <article className="answer-bubble">
       {badge ? (
         <header>
-          <span className={`grounded-badge ${badge.className}`} title={badge.title}>
+          <span className={`grounded-badge ${badge.className}`} title={badge.detail}>
+            {/* a no-break space: a plain one collapses at the end of a flex item */}
+            {badge.icon ? <span aria-hidden="true">{`${badge.icon}\u00a0`}</span> : null}
             {badge.label}
+            {badge.detail ? <span className="visually-hidden">{badge.detail}</span> : null}
           </span>
         </header>
       ) : null}
