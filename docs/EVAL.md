@@ -58,17 +58,18 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 
 | Test split | Result | 95% interval |
 |---|---|---|
-| Answerable: answered, citing the expected paper | `25/28` (89%) | 73% to 96% |
+| Answerable: answered, citing the expected paper | `26/28` (93%) | 77% to 98% |
+| Answerable: cited answer whose reply says part is missing | `1/28` (4%) | 1% to 18% |
 | Answerable: refused | `1/28` (4%) | 1% to 18% |
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
-| When it answers: cites every expected paper | `25/27` (93%) | 77% to 98% |
+| When it answers: cites every expected paper | `26/27` (96%) | 82% to 99% |
 | Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
-| Answer keyword hit rate (answerable, mean) | `0.632` | |
-| Time per question | mean `10.0 s`, median `9.4 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.644` | |
+| Time per question | mean `10.6 s`, median `9.6 s` | |
 
-Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `review-002`, `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none.
+Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none. Cited answers whose reply says part is missing: `cross-008`.
 
-Run `20261215T181654Z`, commit `6ae39dc`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261216T110021Z`, commit `6196296`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Reading it:
@@ -78,18 +79,19 @@ Reading it:
   outcomes: there `jampacker-001` was refused and `review-002` and `autobag-004` were answered,
   and `pic2-009` was answered instead of `unverified`. So "answerable refused" is 2/28 or 3/28
   depending on the run, and a single-question change between runs is not evidence by itself.
-- **What changed since the previous scorecard** (run `20261215T151241Z`, commit `1aa6599`): a
-  paper the question names now gets its own passages nearest the rest of the question (step 21,
-  "Passages of a named paper" below). Retrieval hit@5 is unchanged (28/28). This run is one
-  question lower on "answered, citing the expected paper" (26/28 → 25/28): `review-002` gets a
-  correct reply from the review's passages but without a citation marker, so it counts as
-  unverified. Four test runs of each version on the same afternoon and morning gave 26, 27, 26, 26
-  (step 20) and 26, 25, 26, 26 (step 21, this run is the 25), so this is run-to-run variation,
-  not the change; the other step 21 runs cited `review-002`. Mean time 10.7 → 10.0 s.
+- **What changed since the previous scorecard** (run `20261215T181654Z`, commit `6ae39dc`): a
+  cited answer whose reply says part of what was asked is not in the papers now has its own
+  outcome, `partial`, and the row "cited answer whose reply says part is missing" (step 22, "A
+  reply that says part is missing" below). It is a subset of "answered, citing the expected
+  paper", which keeps its meaning. Nothing is refused or kept differently; 26/28 is back at the
+  value six of eight step 20 and step 21 runs gave (the previous run's `review-002` miss was a
+  reply without its citation marker, cited here).
 - **The misses:** `autobag-004` gets a reply that hedges, the facts check finds nothing in it that
-  answers, and RCA declines (in one of the eight runs it was answered). `cross-004` uses the
-  survey, now from its own passages, but cites the language-grounded dynamic scene graph paper
-  and the survey, not SGVL, in seven of the eight runs. `review-002` is described above.
+  answers, and RCA declines. `cross-004` uses the survey, from its own passages, but cites the
+  language-grounded dynamic scene graph paper and the survey, not SGVL, as in seven of the eight
+  step 20 and 21 runs. `cross-008` (not a miss; shown as "gap noted") gives the grocery bagging
+  paper's YOLO and VLM inputs and says the context does not detail AutoBag's inputs or how the
+  two papers' object identification differs.
 - **Retrieval hit@5** comes from the same run (the top 5 of the final bundle), not from a
   separate ablation run; 33 of the 40 questions skip the rewrite as proper-noun queries.
 - **Not recorded as a fallback:** an empty model reply and a reply cut off at the token limit
@@ -1198,6 +1200,66 @@ What moved, and what did not:
   `cross-002` lost its citation markers with the same papers in context.
 - Cost: one restricted vector search plus one cross-encoder call on at most 5 passages, only for
   questions that name a paper; QASPER median 9.2 → 9.7 s per question.
+
+---
+
+## A reply that says part is missing (step 22)
+
+Question: a hedged reply ("the context does not state X") that the facts check keeps, because it
+still gives something the question asks for, was shown as `✓ Cited` and counted as a plain
+answer. How often, and can RCA say so honestly? In the step 21 runs: 8 of 57 dev answers, 4 of 26
+test answers and 26 of 103 QASPER answers (2 of them to unanswerable questions).
+
+Step 3 left a `partial` outcome out because the facts check's own "gap stated" field found only 2
+of 6 test partials. What it did not score is the hedge rule itself on the replies the check keeps.
+On the 2026-11-09 hand labels (kept replies only):
+
+| among kept replies | dev (51) | test (26) |
+|---|---|---|
+| hedged, labelled `partial` | 4 | 4 |
+| hedged, labelled `not_found` (a refusal let through) | 1 | 0 |
+| hedged, labelled `answered` | 1 of 43 | 1 of 21 |
+| labelled `partial` but not hedged | 2 | 1 |
+| facts check "partial" instead: flagged / right | 4 / 3 | 3 / 2 |
+
+The test numbers were seen while exploring, so the held-out check is a hand check of the 38
+hedged kept replies in the step 21 runs (12 golden, 26 QASPER), set at 80% before reading them:
+31 of 38 (82%) are not a full answer. Three calls were borderline. The 7 full answers all answer
+and then hedge about detail nobody asked for ("does not provide details about the CALVIN
+benchmark"). The checker is the same assistant that wrote the rule.
+
+Two rules were compared on those 38 replies, with the facts check's verdict for each (run twice;
+both runs and the saved traces agree):
+
+| rule | badge shown | of which full answers | gap-noting replies left at "✓ Cited" |
+|---|---|---|---|
+| every hedged reply the check keeps | 38 | 7 | 0 |
+| the same, unless the facts check found what was asked and no stated gap | 18 | 1 | 14 |
+
+The first rule shipped in `191274c`; the break-it review showed the hedge rule also matches plain
+descriptions ("filters out documents that do not contain a box label"), so a complete answer
+could read "gap noted". A wrong badge costs more than a missing one, so the second rule ships
+(`6196296`): `partial` when the reply hedges and the facts check found a stated gap, or, with the
+check off or failed, when the hedge rule alone kept it. On the old hand labels it flags 7 kept
+replies (5 `partial`, 1 `not_found`, 1 `answered`).
+
+Change: such replies get outcome `partial` and the badge "◐ Cited, gap noted", with the
+explanation "The answer cites your papers and says part of what you asked is not in them" as a
+tooltip and as text for screen readers. The badge states what the reply says, not that it is
+incomplete. `grounded` stays true and `abstained` false, so every count in the scorecard keeps
+its meaning; nothing is refused or kept differently, and the reply text and citations are
+unchanged. The scorecard adds "cited answer whose reply says part is missing" and lists those IDs,
+only for runs whose code can produce `partial` (harness runs record `answer_outcomes`);
+`eval/run_qasper.py` reports `answerable_noting_a_gap`.
+
+Checked live on a copy of the library: "How do SayPlan and MoMa-LLM use scene graphs differently
+...?" got the SayPlan side and "the context does not contain information regarding MoMa-LLM",
+facts check `partial`, shown as "◐ Cited, gap noted"; `robotlm-001`'s question got a full answer
+with a needless hedge, facts check `answered`, shown as `✓ Cited`.
+
+What it does not fix: the badge does not judge completeness. Replies that note a gap but that the
+facts check calls complete (14 of 38 here), and partial answers that do not hedge (3 of 77 kept
+labelled replies), still read `✓ Cited`. Telling those apart needs a classifier that earns it.
 
 ---
 
