@@ -756,6 +756,12 @@ input {
   background: var(--ok-soft);
 }
 
+.grounded-badge.is-partial {
+  border: 1px solid var(--ok-line);
+  color: var(--text-2);
+  background: transparent;
+}
+
 .grounded-badge.is-unverified {
   border: 1px solid var(--warn-line);
   color: var(--warn);

@@ -124,7 +124,7 @@ uv run python eval/harness.py --model llama3.1:8b
 ```
 
 The harness runs [GenerateFlow.generate_answer()](../rca/flows/generate_flow.py) over all `129` questions and records:
-- `outcome` (`answered`, `unverified`, `not_found`, `conversational`, or `error` when the question raised; `grounded` and `abstained` are derived from it)
+- `outcome` (`answered`, `partial`, `unverified`, `not_found`, `conversational`, or `error` when the question raised; `grounded` and `abstained` are derived from it; `partial` since step 22)
 - `grounded`
 - `abstained`
 - `citations`

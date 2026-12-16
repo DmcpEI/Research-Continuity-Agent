@@ -5,7 +5,12 @@ export type ApiCitation = {
 };
 
 // Mirrors AnswerOutcome in rca/flows/generate_flow.py.
-export type AnswerOutcome = 'answered' | 'unverified' | 'not_found' | 'conversational';
+export type AnswerOutcome =
+  | 'answered'
+  | 'partial'
+  | 'unverified'
+  | 'not_found'
+  | 'conversational';
 
 export type ApiChatResponse = {
   answer: string;

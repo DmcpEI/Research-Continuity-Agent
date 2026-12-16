@@ -7,8 +7,16 @@ import { QueryTrace } from './QueryTrace';
 
 type BubbleOutcome = AnswerOutcome | 'error' | 'stopped';
 
-const BADGES: Record<BubbleOutcome, { label: string; className: string } | null> = {
+type Badge = { label: string; className: string; title?: string };
+
+const BADGES: Record<BubbleOutcome, Badge | null> = {
   answered: { label: '✓ Cited', className: 'is-grounded' },
+  // Says what the reply says (it notes a gap), not that a reader would judge it incomplete.
+  partial: {
+    label: '◐ Cited, gap noted',
+    className: 'is-partial',
+    title: 'The answer cites your papers and says part of what you asked is not in them.',
+  },
   unverified: { label: '⚠ Unverified', className: 'is-unverified' },
   not_found: { label: 'No evidence found', className: 'is-not-found' },
   conversational: null,
@@ -79,7 +87,9 @@ export const AnswerBubble = memo(function AnswerBubble({
     <article className="answer-bubble">
       {badge ? (
         <header>
-          <span className={`grounded-badge ${badge.className}`}>{badge.label}</span>
+          <span className={`grounded-badge ${badge.className}`} title={badge.title}>
+            {badge.label}
+          </span>
         </header>
       ) : null}
 

@@ -164,6 +164,11 @@ def build_scorecard(run: dict[str, Any]) -> dict[str, Any]:
                 sum(r["source_correct"] for r in answered), len(answered)
             ),
             "retrieval_hit_at_5": proportion(sum(in_top5.values()), len(answerable)),
+            # of the answered-with-citation ones, the reply says part is missing (step 22)
+            "answered_noting_a_gap": proportion(
+                sum(r["source_correct"] and r.get("outcome") == "partial" for r in answerable),
+                len(answerable),
+            ),
             "keyword_hit_rate": round(
                 statistics.fmean(r["keyword_hits"] for r in answerable) if answerable else 0.0, 3
             ),
@@ -177,6 +182,9 @@ def build_scorecard(run: dict[str, Any]) -> dict[str, Any]:
             ],
             "unanswerable_answered": [r["id"] for r in negatives if not r["abstained"]],
             "retrieval_not_in_top5": [rid for rid, hit in in_top5.items() if not hit],
+            "answered_noting_a_gap": [
+                r["id"] for r in answerable if r["source_correct"] and r.get("outcome") == "partial"
+            ],
         },
     }
 
@@ -207,6 +215,12 @@ def render(card: dict[str, Any]) -> str:
         _row(
             "Answerable: answered, citing the expected paper", m["answered_with_expected_citation"]
         ),
+        # scorecards written before step 22 have no such row
+        *(
+            [_row("of which the reply says part is missing", m["answered_noting_a_gap"])]
+            if "answered_noting_a_gap" in m
+            else []
+        ),
         _row("Answerable: refused", m["answerable_refused"]),
         _row('Unanswerable: refused ("not in your papers")', m["unanswerable_refused"]),
         _row("When it answers: cites every expected paper", m["citation_precision"]),
@@ -218,7 +232,12 @@ def render(card: dict[str, Any]) -> str:
         f"Misses. Answerable refused: {ids('answerable_refused')}. Answered without the "
         f"expected citation: {ids('answered_without_expected_citation')}. Unanswerable "
         f"answered: {ids('unanswerable_answered')}. Expected paper not in the top 5: "
-        f"{ids('retrieval_not_in_top5')}.",
+        f"{ids('retrieval_not_in_top5')}."
+        + (
+            f" Answered, but the reply says part is missing: {ids('answered_noting_a_gap')}."
+            if "answered_noting_a_gap" in misses
+            else ""
+        ),
         "",
         f"Run `{card['run']}`, commit `{card['commit'][:7]}`, corpus `{card['corpus_version']}`. "
         "Reproduce: `uv run python eval/harness.py --split test`, then "

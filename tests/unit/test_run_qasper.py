@@ -165,11 +165,20 @@ def test_summarize_counts_each_group():
             "answer_f1": 0.5,
             "seconds": 9,
         },
+        {
+            "kind": "answerable",
+            "outcome": "partial",  # cited its paper, and says part of what was asked is missing
+            "own_paper_cited": True,
+            "evidence_hit": None,  # no text evidence: left out of the evidence counts
+            "model_ran": True,
+            "answer_f1": 0.25,
+            "seconds": 10,
+        },
     ]
 
     summary = rq.summarize(records)
 
-    assert summary["questions"] == 5 and summary["errors"] == 1 and summary["mixed"] == 1
+    assert summary["questions"] == 6 and summary["errors"] == 1 and summary["mixed"] == 1
     assert summary["evidence_in_selected_context"]["hits"] == 2
     assert summary["evidence_reached_model"] | {"lower": 0, "upper": 0} == {
         "hits": 1,
@@ -177,14 +186,17 @@ def test_summarize_counts_each_group():
         "lower": 0,
         "upper": 0,
     }
-    assert summary["answerable_answered_citing_its_paper"]["hits"] == 1
-    assert summary["answerable_answered_citing_its_paper"]["n"] == 2  # the errored one is out
+    assert summary["answerable_answered_citing_its_paper"]["hits"] == 2  # partial counts
+    assert summary["answerable_answered_citing_its_paper"]["n"] == 3  # the errored one is out
+    assert summary["answerable_noting_a_gap"]["hits"] == 1
     assert summary["answerable_refused"]["hits"] == 1
     assert summary["unanswerable_refused"]["hits"] == 1
-    assert summary["answer_f1_answerable_mean"] == 0.25
+    assert summary["answer_f1_answerable_mean"] == pytest.approx(0.75 / 3)
     # Official-style: every question, an error scores 0, mixed included.
-    assert summary["answer_f1_all_questions_mean"] == pytest.approx((0.5 + 0 + 0 + 1.0 + 0.5) / 5)
-    assert summary["median_seconds"] == 5.5
+    assert summary["answer_f1_all_questions_mean"] == pytest.approx(
+        (0.5 + 0 + 0 + 1.0 + 0.5 + 0.25) / 6
+    )
+    assert summary["median_seconds"] == 8
 
 
 def test_token_f1_ignores_citation_markers():

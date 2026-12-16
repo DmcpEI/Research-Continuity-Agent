@@ -171,6 +171,7 @@ def test_generate_answer_does_not_abstain_when_hedged_response_includes_citation
 
     assert result.abstained is False
     assert result.grounded is True
+    assert result.outcome == "partial"  # the reply says part of what was asked is missing
     assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
     assert result.answer.endswith("[[src:pdf/jampacker]]")
 
@@ -778,12 +779,14 @@ def test_hedged_reply_with_nothing_asked_for_is_a_refusal_even_when_its_citation
     assert stages["facts_check"].hit_count == stages["llm_generate"].hit_count > 0
 
 
-def test_hedged_reply_that_gives_part_of_the_answer_stays_an_answer() -> None:
+def test_hedged_reply_that_gives_part_of_the_answer_is_shown_as_noting_a_gap() -> None:
     flow, _ = _facts_flow(_HEDGED_NEARBY, _SOME_FACTS)
 
     result = flow.generate_answer(_CONCEPTUAL)
 
-    assert result.outcome == "answered"
+    # kept, cited and grounded like an answer, but the reply itself says part is missing
+    assert result.outcome == "partial"
+    assert result.grounded is True and result.abstained is False
     assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
 
 
@@ -798,7 +801,7 @@ def test_failed_facts_check_falls_back_to_the_hedge_rule_and_says_so(facts_reply
     result = flow.generate_answer(_CONCEPTUAL)
 
     # The old rule keeps a hedged reply whose citation checks out with good retrieval.
-    assert result.outcome == "answered"
+    assert result.outcome == "partial"
     assert "facts_check_failed" in result.failure_labels
 
 
@@ -818,7 +821,7 @@ def test_facts_check_can_be_turned_off() -> None:
 
     result = flow.generate_answer(_CONCEPTUAL)
 
-    assert result.outcome == "answered"
+    assert result.outcome == "partial"
     assert llm.json_calls == []
     assert "facts_check_failed" not in result.failure_labels
 
@@ -1006,3 +1009,15 @@ def test_generate_flow_retrieves_from_the_library_its_settings_name(tmp_path) ->
 
     assert flow.retrieve_flow.settings is settings
     assert flow.retrieve_flow.graph_store.db_path == library / "graph.sqlite3"
+
+
+def test_a_hedged_reply_without_a_checked_citation_stays_unverified() -> None:
+    # "partial" is only for replies whose citations check out; an uncited hedge is unverified
+    flow, _ = _facts_flow(
+        "The context does not specify the metric, but JamPacker packs boxes.", _SOME_FACTS
+    )
+
+    result = flow.generate_answer(_CONCEPTUAL)
+
+    assert result.outcome == "unverified"
+    assert result.grounded is False

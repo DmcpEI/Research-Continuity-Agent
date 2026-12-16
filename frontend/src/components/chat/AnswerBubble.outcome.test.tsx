@@ -15,6 +15,16 @@ describe('Answer outcome badge', () => {
     expect(screen.getByText('✓ Cited')).toBeInTheDocument();
   });
 
+  it('shows a cited reply that says part is missing as noting a gap, not as fully cited', () => {
+    renderBubble({ outcome: 'partial', grounded: true });
+    const badge = screen.getByText('◐ Cited, gap noted');
+    expect(badge).toHaveAttribute(
+      'title',
+      'The answer cites your papers and says part of what you asked is not in them.',
+    );
+    expect(screen.queryByText('✓ Cited')).not.toBeInTheDocument();
+  });
+
   it('shows an uncited answer as unverified', () => {
     renderBubble({ outcome: 'unverified' });
     expect(screen.getByText('⚠ Unverified')).toBeInTheDocument();

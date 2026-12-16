@@ -330,6 +330,9 @@ def retrieval_only(flow, paper_ids, data, manifest, name_paper: bool) -> dict[st
     }
 
 
+ANSWERED = ("answered", "partial")  # a partial reply is an answer that notes a gap
+
+
 def summarize(records: list[dict]) -> dict[str, Any]:
     def share(hits: int, n: int) -> dict[str, Any]:
         low, high = wilson_interval(hits, n) if n else (None, None)
@@ -349,7 +352,12 @@ def summarize(records: list[dict]) -> dict[str, Any]:
         ),
         "evidence_reached_model": share(sum(r["evidence_hit"] for r in read), len(read)),
         "answerable_answered_citing_its_paper": share(
-            sum(r["outcome"] == "answered" and r["own_paper_cited"] for r in answerable),
+            sum(r["outcome"] in ANSWERED and r["own_paper_cited"] for r in answerable),
+            len(answerable),
+        ),
+        # of those, replies that say part of what was asked is not in the paper (step 22)
+        "answerable_noting_a_gap": share(
+            sum(r["outcome"] == "partial" and r["own_paper_cited"] for r in answerable),
             len(answerable),
         ),
         "answerable_refused": share(

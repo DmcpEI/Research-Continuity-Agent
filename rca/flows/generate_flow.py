@@ -38,6 +38,9 @@ class AnswerOutcome(StrEnum):
     """What kind of reply this is. Exactly one holds; failure_labels say why."""
 
     answered = "answered"  # cites retrieved context and the citation check passed
+    # as answered, but the reply itself says part of what was asked is not in the papers (a
+    # hedged reply the facts check kept); says what the reply says, not that it is incomplete
+    partial = "partial"
     unverified = "unverified"  # shown to the user, but no citation that checks out
     not_found = "not_found"  # RCA declined: no usable evidence for the question
     conversational = "conversational"  # a question about the chat itself; retrieval skipped
@@ -55,7 +58,7 @@ class GeneratedAnswer(BaseModel):
     @computed_field
     @property
     def grounded(self) -> bool:
-        return self.outcome is AnswerOutcome.answered
+        return self.outcome in (AnswerOutcome.answered, AnswerOutcome.partial)
 
     @computed_field
     @property
@@ -316,6 +319,10 @@ Rules:
             )
 
         grounded = grounding.valid
+        if not grounded:
+            outcome = AnswerOutcome.unverified
+        else:
+            outcome = AnswerOutcome.partial if hedged else AnswerOutcome.answered
         trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
 
         if not self._strip_citation_markers(answer_text) and bundle.hits:
@@ -345,7 +352,7 @@ Rules:
         return GeneratedAnswer(
             query=query,
             answer=answer_text,
-            outcome=AnswerOutcome.answered if grounded else AnswerOutcome.unverified,
+            outcome=outcome,
             citations=citations,
             failure_labels=grounding.failure_labels
             + (["facts_check_failed"] if facts_failed else [])
