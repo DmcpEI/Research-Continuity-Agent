@@ -58,17 +58,17 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 
 | Test split | Result | 95% interval |
 |---|---|---|
-| Answerable: answered, citing the expected paper | `26/28` (93%) | 77% to 98% |
+| Answerable: answered, citing the expected paper | `25/28` (89%) | 73% to 96% |
 | Answerable: refused | `1/28` (4%) | 1% to 18% |
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
-| When it answers: cites every expected paper | `26/27` (96%) | 82% to 99% |
+| When it answers: cites every expected paper | `25/27` (93%) | 77% to 98% |
 | Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
-| Answer keyword hit rate (answerable, mean) | `0.605` | |
-| Time per question | mean `10.7 s`, median `10.0 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.632` | |
+| Time per question | mean `10.0 s`, median `9.4 s` | |
 
-Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none.
+Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `review-002`, `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none.
 
-Run `20261215T151241Z`, commit `1aa6599`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261215T181654Z`, commit `6ae39dc`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Reading it:
@@ -78,17 +78,18 @@ Reading it:
   outcomes: there `jampacker-001` was refused and `review-002` and `autobag-004` were answered,
   and `pic2-009` was answered instead of `unverified`. So "answerable refused" is 2/28 or 3/28
   depending on the run, and a single-question change between runs is not evidence by itself.
-- **What changed since the previous scorecard** (run `20261213T115913Z`, commit `54de62c`): a
-  paper the question names now gets a place in the top 5 (step 20, "A paper named informally"
-  below). Only `cross-004` changed outcome: its survey is now retrieved (top 5: 27/28 → 28/28) and
-  it is answered instead of refused (answerable refused 2/28 → 1/28), but without the expected
-  SGVL citation, so "answered, citing the expected paper" stays 26/28 and "cites every expected
-  paper" goes 26/26 → 26/27. Mean time 10.2 → 10.7 s (one more answer written and checked). The
-  step 19 gate (`-3.618` → `-7.0`) is in both runs. This run used Ollama 0.40.19.
+- **What changed since the previous scorecard** (run `20261215T151241Z`, commit `1aa6599`): a
+  paper the question names now gets its own passages nearest the rest of the question (step 21,
+  "Passages of a named paper" below). Retrieval hit@5 is unchanged (28/28). This run is one
+  question lower on "answered, citing the expected paper" (26/28 → 25/28): `review-002` gets a
+  correct reply from the review's passages but without a citation marker, so it counts as
+  unverified. Four test runs of each version on the same afternoon and morning gave 26, 27, 26, 26
+  (step 20) and 26, 25, 26, 26 (step 21, this run is the 25), so this is run-to-run variation,
+  not the change; the other step 21 runs cited `review-002`. Mean time 10.7 → 10.0 s.
 - **The misses:** `autobag-004` gets a reply that hedges, the facts check finds nothing in it that
-  answers, and RCA declines. `cross-004` uses the survey correctly but describes the top-ranked
-  scene-graph paper (language-grounded dynamic scene graphs) as SGVL and cites that paper instead
-  of SGVL: two scene-graph papers confused. The refusal hid it before.
+  answers, and RCA declines (in one of the eight runs it was answered). `cross-004` uses the
+  survey, now from its own passages, but cites the language-grounded dynamic scene graph paper
+  and the survey, not SGVL, in seven of the eight runs. `review-002` is described above.
 - **Retrieval hit@5** comes from the same run (the top 5 of the final bundle), not from a
   separate ablation run; 33 of the 40 questions skip the rewrite as proper-noun queries.
 - **Not recorded as a fallback:** an empty model reply and a reply cut off at the token limit
@@ -814,7 +815,8 @@ Reading it:
   noise). The ablation's `select_context` skips the conversational shortcut and the rerank gate;
   143 of 147 QASPER questions are proper-noun queries and one is gated in both configurations,
   so this did not change the comparison. Next idea for the opening: use a named paper to
-  choose the source and rank its chunks by the rest of the question.
+  choose the source and rank its chunks by the rest of the question (done in step 21, "Passages
+  of a named paper" below: evidence in context 30 → 51 of 109).
 - **Refusals follow.** With the right passage missing, the model often says the context does not
   answer (41% of answerable questions refused with the paper named, 31% after the fix below). The 12 unanswerable questions are too few to read
   much into the refusal rate.
@@ -1114,7 +1116,7 @@ Retrieval, every expected paper in the top 5, the same cached query rewrites bef
 At 2,500 papers the matcher still names the survey, but the survey is not among the first 200
 vector or lexical candidates, so there is nothing to place. Ranking a named paper's own chunks by
 the rest of the question would reach it; it is the same idea as QASPER's "next idea" for the
-opening, and is left for its own step. Among 2,500 titles one unanswerable question names a
+opening, and is step 21 ("Passages of a named paper" below), which does reach it. Among 2,500 titles one unanswerable question names a
 distractor (`neg-022`, "the scene-graph reasoning paper" → SG-Tailor); it is not in the pool, so
 nothing changes.
 
@@ -1133,6 +1135,72 @@ misses before and after (JSONSchemaBench is named but not in the pool). Runs and
 
 ---
 
+## Passages of a named paper (step 21)
+
+Question: when a question names its paper, does the passage that answers reach the model? On
+QASPER asked as `In the paper "<title>": <question>` (40 unseen papers), 86% of the selected
+context came from the right paper, but the answering paragraph was in it for only 30 of 109
+answerable questions: the title in the question matches the paper's title block, so the opening
+chunk ranked first for 92 of 117. And step 20 left `cross-004` unanswered at 2,500 papers, where
+the named survey is not among the first 200 candidates.
+
+Measured before choosing (retrieval only, the question alone without the title):
+
+| ranking inside the named paper | answering paragraph in its top 5 | opening first | time |
+|---|---|---|---|
+| vector search restricted to the paper | 56/109 | 5/109 | 23 ms |
+| that search's top 20 reranked by the cross-encoder | 50/109 | 7/109 | 94 ms |
+| every chunk of the paper reranked by the cross-encoder | 50/109 | 7/109 | 118 ms |
+
+The cross-encoder ranks the answering paragraph lower than the vector search here, so it does
+not choose within the paper. Change: a paper named by a quoted title whose words are exactly a
+stored title's (38 of the 40 QASPER titles; the other 2 were renamed on arXiv), or by step 20's
+description, gets its slots in the top 5 (the positions its hits hold, else the last) filled
+from a vector search restricted to it, asked with the question minus the name. Other papers keep
+their slots, so a cross-paper question keeps its second paper. The rerank gate now reads the
+best score of the reranked pool and of the returned hits (`RetrievalBundle.top_rerank_score()`):
+reading only the hits, as before, would have refused 8 QASPER questions and `neg-033` before the
+model, because the placed passages score lower on the full question than the opening did.
+
+Results, one run per side, the step 20 code (commit `1fb9d1f`) run the same afternoon from a
+separate checkout (runs in `eval/external/scale/runs/s21_*`, git-ignored):
+
+| | step 20 | step 21 |
+|---|---|---|
+| QASPER named: answering paragraph in the context | 30/109 | 51/109 |
+| QASPER named: answerable answered citing its paper | 76/117 | 87/117 |
+| QASPER named: answerable refused | 36/117 | 21/117 |
+| QASPER named: unanswerable refused | 8/12 | 6/12 |
+| QASPER named: answer F1, answerable / all questions | 0.075 / 0.187 | 0.095 / 0.182 |
+| golden, every expected paper in the top 5, 25 papers (dev / test) | 65/65, 28/28 | 65/65, 28/28 |
+| the same at 2,500 papers | 63/65, 27/28 | 64/65, 28/28 |
+| dev, 25 papers: answered with the expected citation | 55/65 | 55/65 |
+| test, 25 papers: answered with the expected citation (four runs each) | 26, 27, 26, 26 | 26, 25, 26, 26 |
+| test, 2,500 papers: answered with the expected citation / answerable refused | 25/28, 3/28 | 26/28, 0/28 |
+| questions whose gate decision changed (dev, test, QASPER) | | none |
+
+What moved, and what did not:
+
+- 31 QASPER questions gained the answering paragraph and 10 lost it. All 10 lost an early,
+  non-opening chunk (`0004` in 6) that the old ranking happened to keep. Keeping one of the
+  paper's pooled hits and filling the rest from the search scored worse in simulation (46 vs 54).
+- QASPER unanswerable refused 8 → 6 of 12: two replies that open "the context does not state ..."
+  and then give a partial answer now pass the facts check, the known "hedged but answering" case.
+  Twelve questions are too few to read more into it.
+- Test at 25 papers: four runs of each version give 26/28 in six of eight runs. `cross-004`
+  misses in seven of the eight (the reply cites the survey and another scene-graph paper, not
+  SGVL); step 21's scorecard run also drops `review-002`, a correct reply without its citation
+  marker, which the other three step 21 runs cited.
+- At 2,500 papers `cross-004` now has the survey in its context, but the reply hedges without a
+  citation; `review-002` and `review-006` ("the review") are answered from the right passages
+  instead of refused.
+- Dev: `alias-001` is now answered (its reply opens with a hedge the facts check passed),
+  `cross-002` lost its citation markers with the same papers in context.
+- Cost: one restricted vector search plus one cross-encoder call on at most 5 passages, only for
+  questions that name a paper; QASPER median 9.2 → 9.7 s per question.
+
+---
+
 ## Current Status
 
 What is true today, independent of any single artifact:
@@ -1140,7 +1208,7 @@ What is true today, independent of any single artifact:
 - the split files cover that full corpus exactly
 - the eval schema tests pass against the updated corpus and split files
 - abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19) only skips the model when retrieval found nothing related. An unanswerable question answered without any hedge passes both, so it is still the main open weakness
-- on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 64% of answerable questions when the paper is named (26% when it is not), and the passage that answers is in the context for 28%: the opening of a named paper still ranks first, because the title in the question matches it; with fewer refusals overall, 7 of 12 unanswerable QASPER questions are refused
+- on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 74% of answerable questions when the paper is named (87/117, step 21; 26% when it is not named, measured before step 21), and the passage that answers is in the context for 47% (51/109): a named paper's slots now hold its passages nearest the rest of the question instead of its opening; 6 of 12 unanswerable QASPER questions are refused (two hedged partial replies pass the facts check)
 - citation support is measured but not checked at answer time: on test, 22 of 79 cited sentences are not fully backed by their block; the best per-sentence check caught 77% of not-supported cited sentences (natural and swapped) at 4.1 s per answer, below the bar for a "Supported" badge
 - a human-authored external subset would still be stronger for bias reduction than self-authored or model-authored additions
 
