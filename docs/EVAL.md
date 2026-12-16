@@ -1263,6 +1263,84 @@ labelled replies), still read `✓ Cited`. Telling those apart needs a classifie
 
 ---
 
+## The passage inside the right paper (step 23)
+
+Measured, not shipped: no retrieval change tried here brings the passage that answers into the
+context clearly more often. The rerankers on the whole chunk win a few questions and lose nearly as
+many (net −1 to +3 of 79); bigger pools on 240 characters and the embedding prefixes only lose;
+neighbour chunks gain a few for a much longer prompt. Retrieval only
+(no answer generation), the 25-paper library, the questions as rewritten in the step 21 dev run
+(`s21_e2e/new_dev25`) and the step 22 test run (`s22_commit2`), 2026-12-16, commit `8c5f5cd`.
+
+The problem. On dev, 7 of 65 answerable questions are refused (`pic2-006`, `pic2-007`,
+`densepack-004`, `moma-004`, `para-006`, `moo-002`, `cross-007`); on test, `autobag-004`. Each
+reply says the context does not contain the answer and the facts check agrees. The expected paper
+is in the context for all of them; the passage that answers is not, except for `cross-007`.
+
+How it was measured. The evidence chunk of a question is the expected paper's chunk that holds the
+most of its expected keywords (at least 2); 79 dev and test questions have 1 to 3 such chunks.
+Four of the refused ones were read by hand and the chunk does answer; `moo-002`'s label rests on 2
+of 4 keywords. The probe runs the production path (`generate_answer`'s retrieval: limit 5, the
+context filter, the raw-question retry) and reproduces the runs: evidence chunk in the context
+for 42 of 79, as in the runs' own traces. Labels are automatic and each row is one run, so a
+difference of a few questions is not evidence; the gained and lost columns show how much moves.
+
+| Change (otherwise production) | Evidence chunk in the context, of 79 | gained / lost vs today | Refusals above whose chunk enters | Retrieval per question (reranker on CPU) |
+|---|---|---|---|---|
+| today: MiniLM-L6 on the first 240 characters, pool 20 | `42` | | | 0.16 s |
+| the same reranker on the whole chunk | `41` | +3 / −4 | `moma-004` | 0.36 s |
+| the same on 240 characters, pool 50 / 100 | `35`, `34` | +0 / −7, +0 / −8 | | 0.27 s, 0.48 s |
+| L6 on the whole chunk, pool 50 / 100 | `42`, `41` | +4 / −4, +4 / −5 | `moo-002` | 0.81 s, 1.61 s |
+| MiniLM-L12 on the whole chunk, pool 20 / 50 | `42`, `43` | +5 / −5, +7 / −6 | `moma-004`, `autobag-004` (+ `moo-002` at 50) | 0.65 s, 1.57 s |
+| bge-reranker-base on the whole chunk, pool 20 / 50 | `44`, `45` | +6 / −4, +8 / −5 | `densepack-004`, plus `moma-004` (20) or `moo-002` (50) | 1.70 s, 4.21 s |
+| nomic-embed-text task prefixes, library re-embedded, L6 on 240 characters / whole chunk / whole chunk pool 50 | `38`, `38`, `39` | +0 / −4, +2 / −6, +4 / −7 | – / – / `moo-002` | 0.16 s, 0.37 s, 0.85 s |
+| today, plus the neighbours of the top 1 / 2 / 5 context chunks | `44`, `46`, `50` | +2, +4, +8 / 0 | | context +34% / +66% / +168% |
+
+The refusal column lists only entries. `cross-007`, whose chunk is in the context today, drops out
+of it with L6 on the whole chunk (every pool) and on 240 characters at pool 50 and 100. Neighbours
+on top of the better rerankers reach 52 (bge, pool 20, context +162%).
+
+What the numbers say:
+- **On the whole chunk the rerankers usually find the passage inside its paper; on 240 characters
+  they often do not.** Ranking every chunk of the expected paper, the evidence chunk is in the paper's top 5
+  for 39 of 79 with today's reranker and input, 50 with the same model on the whole chunk, 57 with
+  MiniLM-L12 and 58 with bge-reranker-base on the whole chunk (36 and 35 for those two on 240
+  characters). For the 37 questions whose chunk misses the context today: 6, 12, 19 and 22.
+- **The candidate pool loses most of it, the five context slots the rest.** Vector search has the
+  evidence chunk in its top 20 for only 14 of those 37 (28 in its top 100; the keyword half of
+  the pool was not measured), so for at least 23 it is never ranked at all. A bigger pool brings
+  in other chunks that outrank it: on 240 characters, pool 50 or 100 loses 7 or 8 questions and
+  gains none. Better rerankers move a handful each way within the five slots.
+- **The task prefixes nomic-embed-text was trained with are not used.** With the library
+  re-embedded they help the vector search over the whole library (median evidence rank 14 → 7; in
+  the top 20 for 44 → 55 of 79), but end to end the context holds the evidence chunk for 38, not
+  42.
+
+What is left, for a later step:
+- The model not using an answering chunk it has: `cross-007` among the refusals; of the 42
+  questions whose chunk is in the context, 6 end refused, unverified, hedged or without the
+  expected citation.
+- Two papers lost the spaces between words at PDF extraction ("Accuracyforbooleanpacking"): 65
+  chunks of 1,856 have a run of 25 or more lowercase letters, 63 of them in those two (restock 45,
+  grocery bagging 18, one each in two more). `pic2-006`'s chunk has the same damage (the example
+  above is from it) but no run that long, so the count understates it. That chunk ranks 3rd and
+  5th in its paper with MiniLM-L12 and bge on the whole chunk, but never reaches the pool (vector
+  rank 75 in the library), so the missing spaces are not shown to be the cause.
+- A whole-chunk rerank would shift the scores and need the rerank gate (`-7.0`, step 19)
+  recalibrated; the QASPER ablation (section "QASPER", 2026-11-19) left the 240-character input
+  for the same reason.
+- Memory: a whole-chunk rerank in batches of 32 ran out of GPU memory (MPS) on this 18 GB laptop
+  while Ollama held its models; the probes ran the reranker on the CPU.
+
+Probes and per-question results: `eval/external/scale/s23/` (git-ignored): `labels.json` (evidence
+chunks, rewritten questions, the runs' contexts), `pipe5.py` and `p5/` (production retrieval per
+change, one file each, neighbours included), `grid.py` and `grid.json` (reranker × input inside
+the paper), `prefix.py` and `prefix.json` (vector ranks with and without prefixes),
+`docs_prefixed.npy` and `vectors25p/` (the re-embedded copy of the index that the prefixed `p5/`
+runs read).
+
+---
+
 ## Current Status
 
 What is true today, independent of any single artifact:
