@@ -22,6 +22,9 @@ GATE_ANSWERS = frozenset(
     {
         "No relevant context found in your knowledge base.",
         "I couldn't find evidence for this in your knowledge base.",
+        # Since step 27 a refusal after generation also gets a fixed text, not model output.
+        "The passages I found don't support an answer, so I'm not showing the one I drafted. "
+        "Try asking more specifically.",
     }
 )
 

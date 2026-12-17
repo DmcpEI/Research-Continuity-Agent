@@ -648,13 +648,14 @@ Rules:
         if "missing_citation" in labels and "low_retrieval_confidence" in labels:
             should_abstain = True
 
-        # A refusal shows the model's own words only when the model declined and no claim in
-        # them was rejected; otherwise the claims the check refused would appear as the answer.
-        # A rejected hedge ("The context does not say ...") gets the plain refusal: its wording
-        # alone fails the support check, so saying an answer was drafted would be wrong.
+        # A refusal shows the model's own words only when the model declined and they passed the
+        # citation check: refusals often add what the papers do say, and uncited or rejected text
+        # would appear unchecked under "No evidence found". A hedge that failed ("The context
+        # does not say ...", whose wording alone can fail the support check) gets the plain
+        # refusal, since saying an answer was drafted would be wrong.
         answer = None
         if should_abstain:
-            if hedged and not rejected:
+            if hedged and grounding.valid:
                 answer = self._strip_citation_markers(answer_text)
             elif rejected and not hedged and self._strip_citation_markers(answer_text):
                 answer = self.UNSUPPORTED_ANSWER

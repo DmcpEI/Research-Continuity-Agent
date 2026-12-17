@@ -152,8 +152,8 @@ def test_generate_answer_abstains_on_missing_information_signal() -> None:
     assert result.abstained is True
     assert result.grounded is False
     assert result.citations == []
-    assert "[[" not in result.answer
-    assert "does not contain information" in result.answer
+    # An uncited refusal is unchecked, so the plain refusal is shown (step 27).
+    assert result.answer == GenerateFlow.NO_EVIDENCE_ANSWER
 
 
 def test_generate_answer_does_not_abstain_when_hedged_response_includes_citation() -> None:
@@ -1187,9 +1187,7 @@ def test_a_reply_refused_by_the_citation_check_is_not_shown(retrieve_flow, reply
 
 
 def test_a_hedged_reply_with_a_rejected_claim_is_not_shown_either() -> None:
-    reply = (
-        f"The context does not say how recovery works, but {_REJECTED_CLAIM} [[chk:pdf/other:0007]]"
-    )
+    reply = f"The context does not specify how recovery works, but {_REJECTED_CLAIM} [[chk:pdf/other:0007]]"
     flow = GenerateFlow(
         retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=StubLLMClient(responses=[reply])
     )
@@ -1197,7 +1195,7 @@ def test_a_hedged_reply_with_a_rejected_claim_is_not_shown_either() -> None:
     result = flow.generate_answer("How does JamPacker handle recovery?")
 
     assert result.outcome == "not_found" and "invalid_citation" in result.failure_labels
-    assert "Oslo" not in result.answer
+    assert result.answer == GenerateFlow.NO_EVIDENCE_ANSWER
 
 
 def test_an_uncited_reply_on_weak_evidence_is_not_shown() -> None:
@@ -1211,3 +1209,24 @@ def test_an_uncited_reply_on_weak_evidence_is_not_shown() -> None:
     assert result.outcome == "not_found"
     assert {"missing_citation", "low_retrieval_confidence"} <= set(result.failure_labels)
     assert result.answer == GenerateFlow.NO_EVIDENCE_ANSWER
+
+
+def test_an_uncited_hedge_with_a_claim_on_weak_evidence_is_not_shown() -> None:
+    # A hedge phrase anywhere made the reply a refusal shown verbatim, claim included, while the
+    # same claim without the hedge was hidden.
+    reply = f"The context does not specify the recovery module, but {_REJECTED_CLAIM}"
+    flow = GenerateFlow(
+        retrieve_flow=StubRetrieveFlow(score=0.40),
+        llm_client=StubLLMClient(responses=[_REWRITE, reply]),
+    )
+
+    result = flow.generate_answer(_CONCEPTUAL)
+
+    assert result.outcome == "not_found" and "missing_citation" in result.failure_labels
+    assert result.answer == GenerateFlow.NO_EVIDENCE_ANSWER
+
+
+def test_label_sampling_skips_every_fixed_refusal_text() -> None:
+    from eval.sample_answer_labels import GATE_ANSWERS
+
+    assert {GenerateFlow.NO_EVIDENCE_ANSWER, GenerateFlow.UNSUPPORTED_ANSWER} <= GATE_ANSWERS
