@@ -141,7 +141,11 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
     }
     const source = sources.find((item) => item.id === contextMenu.sourceId);
     const label = source?.title || source?.id || 'this source';
-    const confirmed = window.confirm(`Delete ${label}? This cannot be undone.`);
+    // The server deletes only RCA's own copy of an uploaded or fetched PDF (step 26).
+    const confirmed = window.confirm(
+      `Remove ${label} from your library? Files you added from disk stay where they are; ` +
+        'the copy RCA stored of an uploaded or fetched PDF is deleted.',
+    );
     if (!confirmed) {
       closeContextMenu();
       return;
@@ -297,7 +301,7 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
             onClick={handleDeleteSource}
             disabled={deleteMutation.isPending}
           >
-            Delete
+            Remove from library
           </button>
         </div>
       ) : null}

@@ -188,7 +188,7 @@ export async function getSource(id: string): Promise<ApiSourceDetail> {
   return parseJson<ApiSourceDetail>(response);
 }
 
-export async function deleteSource(id: string): Promise<{ deleted: string }> {
+export async function deleteSource(id: string): Promise<{ deleted: string; file_deleted?: boolean }> {
   const response = await fetch(`/api/sources/${id}`, {
     method: 'DELETE',
   });
