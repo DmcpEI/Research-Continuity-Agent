@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from rca.agent.loop import AgentLoop
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
+from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
@@ -612,7 +613,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="Only .pdf files are supported")
         try:
             return store_and_ingest(file.file.read, original_name).model_dump(mode="json")
-        except EmptyDocumentError as exc:
+        except (EmptyDocumentError, UnreadablePDFError) as exc:
             raise HTTPException(status_code=422, detail=exc.for_file(original_name)) from exc
 
     @router.post("/sources/fetch")
@@ -623,7 +624,7 @@ def create_app(
             raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
         try:
             result = store_and_ingest(io.BytesIO(paper.pdf).read, paper.file_name)
-        except EmptyDocumentError as exc:
+        except (EmptyDocumentError, UnreadablePDFError) as exc:
             raise HTTPException(status_code=422, detail=exc.for_file(paper.file_name)) from exc
         # After the ingest, so it is recorded even when the file was already in the library.
         store.set_metadata_field(result.source_id, "origin", paper.origin)

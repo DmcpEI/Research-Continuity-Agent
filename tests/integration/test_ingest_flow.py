@@ -409,7 +409,10 @@ def test_an_experiment_file_with_an_escaped_lone_surrogate_is_ingested(tmp_path)
     assert not any("\ud800" <= ch <= "\udfff" for ch in node.title + (node.text or ""))
 
 
-def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(tmp_path) -> None:
+@pytest.mark.parametrize("old_extractor", [None, "pypdf"])
+def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(
+    tmp_path, old_extractor
+) -> None:
     # Libraries ingested before step 24 hold pypdf's text (words run together); the same file
     # matched by its hash was skipped as unchanged, so adding it again could not fix it.
     from types import SimpleNamespace
@@ -425,7 +428,8 @@ def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(tmp_path
         "content": "Thisensuredconsistentperformance",
         "metadata": {
             key: value for key, value in old["metadata"].items() if key != "text_extractor"
-        },
+        }
+        | ({"text_extractor": old_extractor} if old_extractor else {}),
     }
     settings = _settings_for(tmp_path)
     first = IngestFlow(

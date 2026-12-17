@@ -22,6 +22,21 @@ _HYPHEN_MARKERS = re.compile(r"[\ufffe\x02]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
+class UnreadablePDFError(ValueError):
+    """PDFium could not load the file: not a PDF, damaged, no pages, or a broken page tree."""
+
+    def __init__(self, file_name: str) -> None:
+        super().__init__(self.for_file(file_name))
+
+    @staticmethod
+    def for_file(file_name: str) -> str:
+        """The message, naming the file as the user knows it (an upload is stored renamed)."""
+        return (
+            f"{file_name} could not be read as a PDF: it may be damaged, have no pages, "
+            "or not be a PDF."
+        )
+
+
 def clean_page_text(text: str) -> str:
     """One page of PDFium text as plain text: newline line ends, no layout control characters."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -51,8 +66,16 @@ class PDFExtractor:
 
         pages: list[str] = []
         sections: list[dict[str, Any]] = []
+        # Read by Python, not opened by PDFium: given a path, PDFium kept the file open when
+        # loading failed after parsing (a bad page tree), one handle per such upload.
+        data = pdf_path.read_bytes()
         with _PDFIUM_LOCK:
-            document = pdfium.PdfDocument(str(pdf_path))
+            try:
+                document = pdfium.PdfDocument(data)
+            except pdfium.PdfiumError as exc:
+                # Its text ("PDFium: Success", "Data format error") comes from a process-wide last
+                # error that some failures do not reset, so it does not tell the cases apart.
+                raise UnreadablePDFError(pdf_path.name) from exc
             try:
                 page_count = len(document)
                 for index in range(page_count):

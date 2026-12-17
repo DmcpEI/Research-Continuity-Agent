@@ -572,6 +572,29 @@ def test_uploading_a_pdf_with_no_text_says_why_and_keeps_nothing(tmp_path: Path)
     assert [s["id"] for s in client.get("/sources").json()] == ["src:pdf/real"]
 
 
+def test_uploading_a_file_that_cannot_be_read_as_a_pdf_says_so_and_keeps_nothing(
+    tmp_path: Path,
+) -> None:
+    # pypdf raised its own error here and the upload got a 500; PDFium refuses the same files.
+    from rca.flows.ingest_flow import IngestFlow
+    from tests.pdf_fixtures import make_pdf
+
+    settings = _settings_for(tmp_path)
+    store = GraphStore(settings.graph_db_path)
+    vectors = VectorStore(settings.vector_dir, settings.default_collection)
+    flow = IngestFlow(settings, graph_store=store, vector_store=vectors)
+    client = TestClient(
+        create_app(settings=settings, graph_store=store, vector_store=vectors, ingest_flow=flow)
+    )
+
+    for name, data in (("header.pdf", b"%PDF-1.4\n%minimal\n"), ("empty.pdf", make_pdf([]))):
+        response = client.post("/sources/ingest", files={"file": (name, data, "application/pdf")})
+        assert response.status_code == 422
+        assert f"{name} could not be read as a PDF" in response.json()["detail"]
+    assert [p for p in (tmp_path / ".rca" / "uploads").iterdir() if p.is_file()] == []
+    assert client.get("/sources").json() == []
+
+
 def test_sources_report_pages_without_text(tmp_path: Path) -> None:
     from rca.flows.ingest_flow import IngestFlow
     from tests.pdf_fixtures import make_pdf

@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 
+from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow
 
 
@@ -19,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         result = IngestFlow().ingest_path(args.path)
-    except EmptyDocumentError as exc:
+    except (EmptyDocumentError, UnreadablePDFError) as exc:
         print(exc, file=sys.stderr)
         return 1
     print(json.dumps(result.model_dump(mode="json"), indent=2))

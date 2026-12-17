@@ -1,3 +1,5 @@
+import pytest
+
 from rca.extractors.pdf_extractor import PDFExtractor
 from tests.pdf_fixtures import make_pdf, make_pdf_with_word_gaps
 
@@ -53,7 +55,8 @@ def test_several_threads_extract_the_same_text_as_one(tmp_path) -> None:
     paths = []
     for index in range(8):
         path = tmp_path / f"paper{index}.pdf"
-        path.write_bytes(make_pdf([f"Page {index} of a paper.", "Second page."]))
+        # 40 pages each: with fewer, a missing lock failed only now and then
+        path.write_bytes(make_pdf([f"Page {page} of paper {index}." for page in range(40)]))
         paths.append(path)
     serial = [PDFExtractor().extract(path)["content"] for path in paths]
 
@@ -61,6 +64,38 @@ def test_several_threads_extract_the_same_text_as_one(tmp_path) -> None:
         parallel = list(pool.map(lambda p: PDFExtractor().extract(p)["content"], paths * 4))
 
     assert parallel == serial * 4
+
+
+def _open_files() -> int:
+    import os
+
+    return len(os.listdir("/dev/fd"))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        make_pdf([]),  # no pages: pypdf read it as 0 pages, PDFium refuses to load it
+        make_pdf(["Hello."]).replace(b"/Pages 2 0 R", b"/Pages 9 0 R"),  # broken page tree
+        b"%PDF-1.4\n%minimal\n",  # a header and nothing else
+    ],
+    ids=["no_pages", "broken_page_tree", "header_only"],
+)
+def test_a_pdf_that_cannot_be_loaded_says_so_and_leaves_no_file_open(tmp_path, data) -> None:
+    # Opened by path, PDFium kept the file open when loading failed after parsing: one handle
+    # left per such upload in a long-running server. Its error text comes from a process-wide
+    # "last error" that such a failure does not reset, so it is not used to tell cases apart.
+    from rca.extractors.pdf_extractor import UnreadablePDFError
+
+    path = tmp_path / "bad.pdf"
+    path.write_bytes(data)
+    before = _open_files()
+
+    for _ in range(10):
+        with pytest.raises(UnreadablePDFError, match="bad.pdf"):
+            PDFExtractor().extract(path)
+
+    assert _open_files() == before
 
 
 def test_a_hyphen_at_a_line_end_is_kept_before_a_capital_or_a_digit() -> None:
