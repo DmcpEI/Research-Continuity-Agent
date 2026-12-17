@@ -407,3 +407,38 @@ def test_an_experiment_file_with_an_escaped_lone_surrogate_is_ingested(tmp_path)
     node = flow.graph_store.get_node(result.source_id)
     assert result.ingest_status == "created"
     assert not any("\ud800" <= ch <= "\udfff" for ch in node.title + (node.text or ""))
+
+
+def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(tmp_path) -> None:
+    # Libraries ingested before step 24 hold pypdf's text (words run together); the same file
+    # matched by its hash was skipped as unchanged, so adding it again could not fix it.
+    from types import SimpleNamespace
+
+    from rca.extractors.pdf_extractor import PDFExtractor
+    from tests.pdf_fixtures import make_pdf_with_word_gaps
+
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(make_pdf_with_word_gaps("This ensured consistent performance".split()))
+    real = PDFExtractor()
+    old = real.extract(path)
+    old_payload = old | {
+        "content": "Thisensuredconsistentperformance",
+        "metadata": {
+            key: value for key, value in old["metadata"].items() if key != "text_extractor"
+        },
+    }
+    settings = _settings_for(tmp_path)
+    first = IngestFlow(
+        settings=settings, pdf_extractor=SimpleNamespace(extract=lambda p: old_payload)
+    )
+    created = first.ingest_path(path)
+
+    flow = IngestFlow(settings=settings, pdf_extractor=real)
+    again = flow.ingest_path(path)
+
+    assert created.ingest_status == "created"
+    assert again.ingest_status == "updated" and again.source_id == created.source_id
+    stored = " ".join(flow.graph_store.get_node(i).text for i in again.chunk_ids)
+    assert "This ensured consistent performance" in stored
+    # read by the same extractor, the file is unchanged again
+    assert flow.ingest_path(path).ingest_status == "unchanged"

@@ -122,6 +122,7 @@ class IngestFlow:
             ingest_name=ingest_name,
             file_sha256=file_sha256,
             content_sha256=content_sha256,
+            text_extractor=payload["metadata"].get("text_extractor"),
         )
         if resolution.ingest_status is IngestStatus.unchanged and (
             self.graph_store.source_is_incomplete(resolution.source_id)
@@ -319,10 +320,25 @@ class IngestFlow:
         ingest_name: str,
         file_sha256: str | None,
         content_sha256: str,
+        text_extractor: str | None = None,
     ) -> ResolvedSource:
         source_path_str = str(source_path)
 
         file_match = self.graph_store.find_revision_by_file_hash(file_sha256)
+        if (
+            file_match is not None
+            and text_extractor is not None
+            and file_match.metadata.get("text_extractor") != text_extractor
+        ):
+            # The same file, read by another extractor (every PDF before step 24, whose words
+            # could run together): read it again rather than keep the old text.
+            return ResolvedSource(
+                source_id=file_match.source_id,
+                ingest_status=IngestStatus.updated,
+                matched_by="file_hash",
+                matched_revision=file_match,
+                record_revision=True,
+            )
         if file_match is not None:
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
