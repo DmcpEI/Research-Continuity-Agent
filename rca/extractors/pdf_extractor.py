@@ -15,8 +15,17 @@ _PDFIUM_LOCK = threading.Lock()
 # real one ("Hodgkin-|Huxley"). Before a capital or a digit it is real and stays a hyphen; otherwise
 # the halves join. A real hyphen before a lower-case word ("self-|supervised") is joined too: the
 # rarer case, and pypdf's "self- supervised" did not match either.
-_REAL_HYPHEN = re.compile(r"[\ufffe\x02](?=[A-Z0-9])")
-_HYPHEN_MARKERS = re.compile(r"[\ufffe\x02]")
+# A capital in any script ("Schrödinger-|Équation"); a word split in CamelCase ("Tensor-|Flow")
+# keeps its hyphen too, the price of the rule.
+_HYPHEN_MARKER = re.compile(r"[\ufffe\x02](?=(.?))", re.DOTALL)
+
+
+def _hyphen(match: re.Match[str]) -> str:
+    following = match.group(1)
+    real = following.isupper() or following.isdigit()
+    return "-" if real else ""
+
+
 # Other control characters stand for glyphs with no text, mostly TeX delimiters in maths: a space
 # keeps the words around them apart.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -44,8 +53,7 @@ class UnreadablePDFError(ValueError):
 def clean_page_text(text: str) -> str:
     """One page of PDFium text as plain text: newline line ends, no layout control characters."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = _REAL_HYPHEN.sub("-", text)
-    text = _HYPHEN_MARKERS.sub("", text)
+    text = _HYPHEN_MARKER.sub(_hyphen, text)
     return _CONTROL.sub(" ", text)
 
 

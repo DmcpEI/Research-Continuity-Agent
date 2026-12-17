@@ -103,8 +103,14 @@ def test_a_hyphen_at_a_line_end_is_kept_before_a_capital_or_a_digit() -> None:
     # "Hodgkin-|Huxley" (a real hyphen). Before a capital or a digit it is a real one.
     from rca.extractors.pdf_extractor import clean_page_text
 
-    assert clean_page_text("the Hodgkin￾Huxley model") == "the Hodgkin-Huxley model"
-    assert clean_page_text("GPT￾4 and fea￾tures") == "GPT-4 and features"
+    assert clean_page_text("the Hodgkin\ufffeHuxley model") == "the Hodgkin-Huxley model"
+    assert clean_page_text("GPT\ufffe4 and fea\ufffetures") == "GPT-4 and features"
+    # Capitals outside ASCII too
+    assert (
+        clean_page_text("Schr\u00f6dinger\ufffe\u00c9quation") == "Schr\u00f6dinger-\u00c9quation"
+    )
+    assert clean_page_text("model \u03b1\ufffe\u0394") == "model \u03b1-\u0394"
+    assert clean_page_text("fea\ufffe\ufffetures\ufffe") == "features"
 
 
 @pytest.mark.parametrize(
