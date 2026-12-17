@@ -33,3 +33,44 @@ def make_pdf(pages: list[str | None]) -> bytes:
     out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(body) + 1, xref)
     return out
+
+
+def make_pdf_with_word_gaps(words: list[str], gap: int = -225, width_at_space: int = 600) -> bytes:
+    """One page whose words sit in a single TJ array, apart only by a kerning gap (no space
+    character), in a font whose /Widths entry at code 32 is wide. pdfTeX writes text this way, and
+    subset fonts often put a wide glyph at code 32 (STIX Two Text: 512)."""
+    stream = (
+        "BT /F1 10 Tf 40 700 Td [" + f" {gap} ".join(f"({w})" for w in words) + "] TJ ET"
+    ).encode()
+    widths = " ".join([str(width_at_space)] + ["500"] * 90)
+    font = f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 122 /Widths [{widths}] >>"
+    pdf = make_pdf(["X"])
+    pdf = pdf.replace(b"BT /F1 10 Tf 40 700 Td (X) Tj ET", stream)
+    pdf = pdf.replace(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", font.encode())
+    old_length = len(b"BT /F1 10 Tf 40 700 Td (X) Tj ET")
+    pdf = pdf.replace(b"<< /Length %d >>" % old_length, b"<< /Length %d >>" % len(stream))
+    return _with_xref(pdf)
+
+
+def _with_xref(pdf: bytes) -> bytes:
+    """Rebuild the xref table and startxref after objects changed length."""
+    body = pdf[: pdf.index(b"xref\n")]
+    offsets = []
+    position = body.index(b"1 0 obj")
+    number = 1
+    while True:
+        marker = b"%d 0 obj" % number
+        position = body.find(marker)
+        if position < 0:
+            break
+        offsets.append(position)
+        number += 1
+    out = body
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(offsets) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(offsets) + 1,
+        xref,
+    )
+    return out

@@ -52,7 +52,7 @@ Grounded chat is handled directly via `RetrieveFlow` and `GenerateFlow`. Multi-t
 
 Entry point for adding documents to the knowledge base. Accepts a PDF path or folder.
 
-1. **Parse** — extracts text and metadata from PDF
+1. **Parse** — extracts text and metadata from PDF with PDFium (`pypdfium2`, `rca/extractors/pdf_extractor.py`), one page at a time under a process-wide lock (PDFium serves one thread at a time); line ends, the hyphenation marker and layout control characters are cleaned per page (`clean_page_text`). pypdf was replaced in step 24: it dropped the spaces between words when a subset font had a wide glyph at code 32 (docs/EVAL.md, "Words run together in PDF text")
 2. **Chunk** — splits into overlapping text windows (`chunk_size`, `chunk_overlap` from settings)
 3. **Embed** — sends chunks through the configured embedding backend for dense vector embeddings
 4. **Store (vector)** — writes embeddings to ChromaDB with chunk ID as document ID
