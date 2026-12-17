@@ -61,3 +61,12 @@ def test_several_threads_extract_the_same_text_as_one(tmp_path) -> None:
         parallel = list(pool.map(lambda p: PDFExtractor().extract(p)["content"], paths * 4))
 
     assert parallel == serial * 4
+
+
+def test_a_hyphen_at_a_line_end_is_kept_before_a_capital_or_a_digit() -> None:
+    # PDFium marks every line-final hyphen the same way: "fea-|tures" (a word split) and
+    # "Hodgkin-|Huxley" (a real hyphen). Before a capital or a digit it is a real one.
+    from rca.extractors.pdf_extractor import clean_page_text
+
+    assert clean_page_text("the Hodgkin￾Huxley model") == "the Hodgkin-Huxley model"
+    assert clean_page_text("GPT￾4 and fea￾tures") == "GPT-4 and features"
