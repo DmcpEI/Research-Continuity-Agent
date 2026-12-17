@@ -1341,6 +1341,113 @@ runs read).
 
 ---
 
+## Words run together in PDF text (step 24)
+
+Shipped: PDF text is read with PDFium (pypdfium2) instead of pypdf, and adding a PDF that is already
+in the library reads it again when another extractor read it. In a copy of the 25-paper library
+with its PDFs added again, the chunks with run-together words go from 65 to 19 (all left are in the
+one paper not on disk). The end-to-end results stay within run noise. On QASPER, the context holds
+the evidence for 57 of 109 questions, up from 51. 2026-12-17, measured at commit `74bd0b3`. The
+three fixes after it (`6752530`, `0b96627`, `7e9349b`) change no text in the 64 measured papers.
+
+The problem. Some PDFs came out of extraction as whole sentences without spaces
+("Thisensuredconsistentperformanceacross"). The count used is chunks with a run of 25 or more
+lowercase letters, which understates the damage (step 23's "Accuracyforbooleanpacking" has 24):
+
+| Library | Chunks with a 25-letter run |
+|---|---|
+| 25 papers | 65/1,856 in 4 papers (restock 45 of 50, grocery bagging 18) |
+| QASPER library | 4/1,418 |
+| 2,492-paper library | 2,599/144,318; 246 papers with any, 78 with 20% or more of their chunks |
+
+The cause is pypdf's space rule. A gap between glyphs becomes a space only if it is at least
+0.95 × half the font's space width, and pypdf reads that width at character code 32. Subset fonts
+can put a wide glyph there: the worst paper's STIX Two Text has 512 at code 32, so its word gaps of
+−225 are dropped. A hand-built PDF reproduces it (`tests/pdf_fixtures.py`,
+`make_pdf_with_word_gaps`). The PDFs hold the spaces: poppler's `pdftotext` finds them, and pypdf's
+`space_width` setting and layout mode do not fix it (layout mode is worse on clean papers).
+
+Extractors compared on four sets of papers: the 78 damaged papers, 100 clean ones from the 2,492,
+the 24 of the 25 on disk, and the 40 QASPER papers. Bigram agreement is the share of `pdftotext`'s
+word pairs that the extractor also produces:
+
+| Extractor | Damaged papers: run share, papers above 5% | Bigram agreement: damaged / clean / 25 papers / QASPER | Per page |
+|---|---|---|---|
+| pypdf 6.9.1 (before) | 5.20%, 21 | 0.858 / 0.928 / 0.927 / 0.913 | 9–13 ms |
+| **pypdfium2 5.15.2 (shipped)** | 0.01%, 0 | 0.943 / 0.932 / 0.946 / 0.926 | 2 ms |
+| pdfminer.six 20260107 | 0.11%, 0 | 0.937 / 0.927 / 0.906 (one paper 0.114) / 0.921 | 28–39 ms |
+
+PDFium also returns plain letters for ligatures. pypdf left 858 ligature characters in the 25
+papers and 2,446 in QASPER.
+
+PDFium's text needs some cleaning:
+- **Line ends:** `\r\n` becomes `\n`.
+- **Control characters:** those PDFium emits for TeX delimiter glyphs become spaces.
+- **Line-end hyphens:** PDFium marks every hyphen at a line end with U+FFFE, whether it splits a
+  word ("fea-/tures") or belongs to it ("Hodgkin-/Huxley"). Before a capital or a digit the hyphen
+  stays; otherwise the halves join. That holds for capitals in any script ("Schrödinger-Équation"),
+  and a CamelCase word split across lines keeps the hyphen too ("Tensor-Flow"). In the 24 papers that keeps 120 of 3,130 marked hyphens
+  ("Beurer-Kellner", "GPT-4"). A real hyphen before a lower-case word is joined too
+  ("self-/supervised" reads "selfsupervised"; pypdf gave "self- supervised").
+
+PDFium is not thread-safe, so one lock covers each document. The two break-it reviews found four
+problems, all fixed with a test each:
+- **Open file left behind:** given a path, PDFium kept the file open when loading failed after
+  parsing. The extractor now reads the bytes itself.
+- **Unreadable file:** a file PDFium cannot load is refused with a message (422 from upload, exit
+  code 1 from `rca-ingest`) where it used to be a server error.
+- **Password-protected file:** it now says so.
+- **One bad page:** a page PDFium cannot load (the page tree promises more pages than the file
+  holds) counts as a page without text, and the other pages are read, as with pypdf.
+
+Getting a library onto the new text. Text already in a library keeps the old extraction until the
+PDF is added again. A file matched by its hash used to be skipped as unchanged, so each revision
+now records its `text_extractor`. A PDF whose latest revision names another extractor, or none, is
+re-read. Adding the 24 PDFs again took 50 s: all 24 `updated`, 1,856 → 1,868 chunks. A second add
+reports `unchanged`.
+
+Results, all on the 25-paper library copy with the PDFs added again (`lib25x`):
+
+| Measure | Old text | New text |
+|---|---|---|
+| Test split, answerable answered citing the expected paper (one run each; old = step 22 run `20261216T110021Z`) | `26/28` | `25/28` |
+| Dev split, answered (same code, old library vs copy, one run each) | `52/65` | `53/65` |
+| Dev split: hedged (`partial`) / refused | 6 / 32 | 3 / 34 |
+| Retrieval only, same rewritten queries: every expected paper in the context, dev / test | `65/65`, `28/28` | `64/65`, `26/28` |
+| QASPER library re-read, retrieval only, paper named: evidence in the context | `51/109` | `57/109` (+12 / −6) |
+| Chunks with a 25-letter run | 65 | 19 (18 grocery bagging, not on disk; 1 is a URL) |
+
+What the numbers say:
+- **End to end, the change is within run noise.** On test, `autobag-004` is now answered and three
+  questions are refused: `cross-004`, `cross-008` (hedged before) and `jampacker-001`. Dev moves
+  11 questions each way with one more answered. The design's bar was no split worse by more than
+  one question; test is worse by exactly one.
+- **Retrieval loses three expected papers, all from papers that were clean before.** These are
+  `jampacker-001`, `cross-008` (AutoBag) and `cross-006` (SayPlan). With the same rewritten
+  queries the old text had every expected paper in the context (93/93), so any change could only
+  lose. The new chunks start at different places, and the reranker reads only the first 240
+  characters of each, so the five context slots reshuffle (step 23). `jampacker-001` was found
+  before through a chunk that opens with the publisher's download line.
+- **On QASPER the clean text helps.** Evidence in the context rises from 51 to 57 of 109. The
+  gain is not an artefact of the quote match: with ligatures expanded and line-end hyphens joined
+  in the old text, the old count stays 51.
+- **The damaged paper is fixed in the app.** Uploading the restock PDF into a copy of the library
+  in the running app re-read it (45 of 50 run-together chunks → 0 of 51). A question about it
+  ("why does the retail industry need robots?") was answered and cited from the passage that was
+  run-together before. A PDF with a broken page tree and a header-only file each got the 422
+  message, nothing was stored, and the server held no PDF open afterwards.
+
+Not measured: the 2,492-paper library was not re-read (the extractor comparison covers its damaged
+and clean papers). The published scorecard stays the step 22 run, on the library as the user had
+it. The re-read run above (`25/28`, run `20261217T191545Z`) is a valid test run of this commit on
+the re-read copy.
+
+Probes and runs (git-ignored): `eval/external/scale/lib25x` (the re-read copy),
+`eval/external/scale/runs/s24_*` (harness runs and the QASPER retrieval runs),
+`eval/external/qasper/libraryx` (the re-read QASPER copy).
+
+---
+
 ## Current Status
 
 What is true today, independent of any single artifact:
