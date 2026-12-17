@@ -142,3 +142,19 @@ describe('A reply full of unclosed single-bracket markers', () => {
     expect(shown).not.toContain('[src:pdf/a_b]');
   });
 });
+
+describe('The streamed draft of a reply that cites passages by number (step 25)', () => {
+  it.each([
+    ['Packing works [[1, 3]] well.', 'Packing works  well.'],
+    ['Packing works [[2]][[1,2]].', 'Packing works .'],
+    ['Packing works [[1', 'Packing works'],
+    ['Packing works [[1, ', 'Packing works'],
+    ['Packing works [[12]', 'Packing works'],
+  ])('hides the markers in %j', (draft, shown) => {
+    expect(stripCitationMarkers(draft)).toBe(shown);
+  });
+
+  it.each(['As shown in [1', 'See [12] and [3'])('keeps a paper reference in %j', (draft) => {
+    expect(stripCitationMarkers(draft)).toBe(draft);
+  });
+});
