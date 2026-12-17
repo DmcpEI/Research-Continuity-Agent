@@ -1578,3 +1578,74 @@ def test_chat_stream_stops_the_model_while_tokens_are_flowing(tmp_path: Path) ->
     assert outcome == ["_ChatStopped"]
     assert len(sent) < 2000
     assert not any("final" in chunk for chunk in chunks)
+
+
+def _client_with_ingest(tmp_path: Path):
+    from rca.flows.ingest_flow import IngestFlow
+
+    settings = _settings_for(tmp_path)
+    store = GraphStore(settings.graph_db_path)
+    vectors = VectorStore(settings.vector_dir, settings.default_collection)
+    flow = IngestFlow(settings, graph_store=store, vector_store=vectors)
+    app = create_app(settings=settings, graph_store=store, vector_store=vectors, ingest_flow=flow)
+    return TestClient(app, raise_server_exceptions=False), flow
+
+
+def test_removing_a_source_added_from_disk_keeps_the_file(tmp_path: Path) -> None:
+    # The endpoint unlinked any latest_path under filesystem_root: removing a note or a PDF added
+    # with rca-ingest deleted the user's own file.
+    from tests.pdf_fixtures import make_pdf
+
+    client, flow = _client_with_ingest(tmp_path)
+    note = tmp_path / "notes" / "idea.md"
+    note.parent.mkdir()
+    note.write_text("# Idea\nPacking with suction cups.\n")
+    pdf = tmp_path / "papers" / "paper.pdf"
+    pdf.parent.mkdir()
+    pdf.write_bytes(make_pdf(["Packing with suction cups."]))
+
+    for path in (note, pdf):
+        source_id = flow.ingest_path(path).source_id
+        response = client.delete(f"/sources/{source_id}")
+        assert response.status_code == 200
+        assert response.json() == {"deleted": source_id, "file_deleted": False}
+        assert path.exists()
+        assert client.get(f"/sources/{source_id}").status_code == 404
+
+
+def test_removing_a_repository_removes_it_from_the_library(tmp_path: Path) -> None:
+    # Unlinking the repository folder failed (500) and the source stayed.
+    import subprocess
+
+    client, flow = _client_with_ingest(tmp_path)
+    repo = tmp_path / "code"
+    repo.mkdir()
+    (repo / "a.py").write_text("x = 1\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git = ["git", "-C", str(repo), "-c", "user.name=User A", "-c", "user.email=a@example.invalid"]
+    subprocess.run([*git, "add", "a.py"], check=True)
+    subprocess.run([*git, "commit", "-qm", "init"], check=True)
+    source_id = flow.ingest_path(repo).source_id
+
+    response = client.delete(f"/sources/{source_id}")
+
+    assert response.status_code == 200 and response.json()["file_deleted"] is False
+    assert (repo / "a.py").exists()
+    assert client.get(f"/sources/{source_id}").status_code == 404
+
+
+def test_removing_an_uploaded_pdf_deletes_rca_s_stored_copy(tmp_path: Path) -> None:
+    from tests.pdf_fixtures import make_pdf
+
+    client, _ = _client_with_ingest(tmp_path)
+    source_id = client.post(
+        "/sources/ingest",
+        files={"file": ("upload.pdf", make_pdf(["Uploaded."]), "application/pdf")},
+    ).json()["source_id"]
+    stored = tmp_path / ".rca" / "uploads" / "upload.pdf"
+    assert stored.exists()
+
+    response = client.delete(f"/sources/{source_id}")
+
+    assert response.json() == {"deleted": source_id, "file_deleted": True}
+    assert not stored.exists()

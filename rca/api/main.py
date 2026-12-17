@@ -126,6 +126,9 @@ def create_app(
     app.state.load_rerankers = load_rerankers
     app.state.agent_tool_capability_cache = {}
     router = APIRouter()
+    # The only files RCA stores itself: uploads and papers added by identifier. Removing a source
+    # deletes its file only here; anything added from disk belongs to the user.
+    upload_dir = cfg.filesystem_root / ".rca" / "uploads"
 
     @router.get("/health")
     def health() -> dict[str, str]:
@@ -251,18 +254,20 @@ def create_app(
         if node is None:
             raise HTTPException(status_code=404, detail="Source not found")
 
-        latest_path = node.metadata.get("latest_path")
-        if isinstance(latest_path, str) and latest_path:
-            path_candidate = Path(latest_path).expanduser().resolve()
-            root = cfg.filesystem_root.resolve()
-            if path_candidate.is_relative_to(root) and path_candidate.exists():
-                path_candidate.unlink(missing_ok=True)
-
+        # Removed from the library first: if that fails, the file is still there to re-add.
         chunk_ids = store.delete_source(source_id)
         if chunk_ids:
             vectors.delete_texts(chunk_ids)
 
-        return {"deleted": source_id}
+        file_deleted = False
+        latest_path = node.metadata.get("latest_path")
+        if isinstance(latest_path, str) and latest_path:
+            stored = Path(latest_path).expanduser().resolve()
+            if stored.parent == upload_dir.resolve() and stored.is_file():
+                stored.unlink(missing_ok=True)
+                file_deleted = True
+
+        return {"deleted": source_id, "file_deleted": file_deleted}
 
     def chat_flow(payload: ChatRequest) -> tuple[Any, str]:
         """The flow and model for one chat request; a different model is request-scoped."""
@@ -544,7 +549,6 @@ def create_app(
     def store_and_ingest(read: Callable[[int], bytes], original_name: str) -> IngestResult:
         """Store a PDF in the uploads folder and ingest it; shared by upload and fetch."""
         suffix = Path(original_name).suffix.lower()
-        upload_dir = cfg.filesystem_root / ".rca" / "uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
 
         # Hash the upload before it gets a name, so the same file is never stored twice.
