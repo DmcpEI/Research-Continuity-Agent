@@ -535,7 +535,7 @@ def test_generate_answer_prompt_spells_out_citation_tag_and_reminder() -> None:
 
     assert llm.last_messages is not None
     prompt = llm.last_messages[-1].content
-    assert "[src:pdf/jampacker] JamPacker (cite as [[src:pdf/jampacker]])" in prompt
+    assert "[1] JamPacker (cite as [[1]])" in prompt
     # The reminder comes after the question, as the last thing the model reads.
     assert prompt.index("Question: How does JamPacker handle recovery?") < prompt.index(
         GenerateFlow.CITATION_REMINDER
@@ -1037,3 +1037,73 @@ def test_a_hedged_reply_the_facts_check_finds_complete_stays_answered() -> None:
 
     assert len(llm.json_calls) == 1  # the reply was hedged, so the check ran
     assert result.outcome == "answered"
+
+
+class _ThreeBlockRetrieveFlow(StubRetrieveFlow):
+    """The paper's source node and two of its chunks: context blocks 1, 2 and 3."""
+
+    def retrieve(
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+    ) -> RetrievalBundle:
+        bundle = super().retrieve(query, limit, trace, query_type)
+        chunks = [
+            RetrievalHit(
+                node_id=f"chk:pdf/jampacker:000{n}",
+                score=0.9,
+                title=f"JamPacker chunk {n}",
+                excerpt="JamPacker uses planning and recovery modules for robotic bin packing.",
+            )
+            for n in (1, 2)
+        ]
+        return bundle.model_copy(update={"hits": [*bundle.hits, *chunks]})
+
+
+def test_context_blocks_are_numbered_so_the_model_cites_a_short_label() -> None:
+    # Copying ids like [[chk:pdf/<long title>:0003]] was 35% of the tokens the model wrote, about
+    # 2.6 s of each answer (step 25). The prompt shows a number per block instead.
+    llm = StubLLMClient(responses=["JamPacker plans placements. [[2]]"])
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    flow.generate_answer("How does JamPacker handle recovery?")
+
+    prompt = llm.last_messages[-1].content
+    assert "[1] JamPacker (cite as [[1]])" in prompt
+    assert "[3] JamPacker chunk 2 (cite as [[3]])" in prompt
+    assert "chk:pdf/jampacker" not in prompt and "src:pdf/jampacker" not in prompt
+
+
+def test_a_numbered_citation_becomes_the_id_of_its_block() -> None:
+    llm = StubLLMClient(
+        responses=[
+            "JamPacker uses planning modules [[2]] and recovery modules for robotic bin "
+            "packing [[3, 1]], as its authors note in their reference [12]."
+        ]
+    )
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert "[[chk:pdf/jampacker:0001]]" in result.answer
+    assert "[[chk:pdf/jampacker:0002]][[src:pdf/jampacker]]" in result.answer
+    # A single-bracket number is the paper's own reference list, not a citation.
+    assert "reference [12]." in result.answer
+    assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
+    assert result.grounded
+
+
+def test_a_number_with_no_block_is_dropped_not_shown() -> None:
+    llm = StubLLMClient(responses=["JamPacker plans placements [[2]] and recovers [[7]]."])
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert "[[7]]" not in result.answer and "[[chk:pdf/jampacker:0001]]" in result.answer
+
+
+def test_a_full_id_the_model_still_writes_keeps_working() -> None:
+    llm = StubLLMClient(responses=["JamPacker plans placements. [[chk:pdf/jampacker:0002]]"])
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]

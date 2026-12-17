@@ -84,8 +84,8 @@ class GenerateFlow:
     SYSTEM_PROMPT = """You are a research assistant with access to a personal knowledge base.
 Your job is to answer questions using ONLY the context provided below.
 Rules:
-- If the context contains enough information to answer, every factual claim MUST be followed immediately by [[source_id]] where source_id is the EXACT ID shown in square brackets at the start of the relevant context block
-- Use the full ID as written, e.g. [[src:pdf/paper_name]] or [[chk:pdf/paper_name:0012]]
+- If the context contains enough information to answer, every factual claim MUST be followed immediately by [[n]] where n is the number shown in square brackets at the start of the relevant context block
+- Cite each block by its own number, e.g. [[1]] or [[3]]; for two blocks write [[1]][[3]]
 - If the context does not contain enough information, say so clearly and do not include any [[...]] citations
 - Never invent facts, authors, or results not present in the context
 - Use clean markdown formatting with readable structure.
@@ -102,12 +102,15 @@ Rules:
     # citation rule far better when it is the last thing they read (docs/EVAL.md).
     CITATION_REMINDER = (
         "Answer using only the context above. End every sentence that states a fact "
-        "with the [[id]] of the block it came from, copied exactly. If the context does not "
+        "with the [[n]] of the block it came from. If the context does not "
         "answer the question, say so and use no [[...]]."
     )
     # No "[" inside (here and in the loose pattern): an unclosed "[[src:" ends at the next marker,
     # so it cannot swallow that marker's citation, and each scan stops there (linear time).
     _CITATION_PATTERN = re.compile(r"\[\[((?:src|chk):[^[\]]+)\]\]")
+    # The model cites a context block by its number (step 25): copying full ids was a third of
+    # what it wrote. Single brackets are left alone: paper text is full of "[12]" references.
+    _NUMBERED_CITATION = re.compile(r"(\s*)\[\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]\]")
     _ABSTENTION_SCORE_THRESHOLD = 0.50
     # A floor for "retrieval found nothing related" on cross-encoder/ms-marco-MiniLM-L-6-v2
     # logits, not an unanswerable detector: the facts check refuses those end to end, and the
@@ -292,7 +295,9 @@ Rules:
 
         # Step 4: extract citations from response
         answer_text = canonical_citation_markers(
-            self._normalize_loose_citation_markers(response.text, bundle)
+            self._normalize_loose_citation_markers(
+                self._expand_numbered_citations(response.text, context_hits), bundle
+            )
         )
         citations = self._extract_citations(answer_text, bundle)
         grounding = self._verify_grounding(answer_text, citations, bundle)
@@ -405,16 +410,28 @@ Rules:
     def _build_context(self, hits: list) -> str:
         """Format retrieved hits into a context block for the prompt.
 
-        Each header spells out the exact citation tag so the model copies it instead of
-        writing uncited prose. The body is the full node text, not the 240-character
+        Each header gives the block a number and spells out its citation tag, so the model cites
+        instead of writing uncited prose; the number is mapped back to the hit's id afterwards. The body is the full node text, not the 240-character
         excerpt: answers often sit past that cut.
         """
         lines = []
-        for hit in hits:
-            lines.append(f"[{hit.node_id}] {hit.title} (cite as [[{hit.node_id}]])")
+        for number, hit in enumerate(hits, start=1):
+            lines.append(f"[{number}] {hit.title} (cite as [[{number}]])")
             lines.append(self._hit_text(hit))
             lines.append("")
         return "\n".join(lines)
+
+    @classmethod
+    def _expand_numbered_citations(cls, answer_text: str, hits: list) -> str:
+        """[[n]] (or [[n, m]]) becomes the id of context block n; a number with no block is
+        dropped, so it is never shown raw."""
+
+        def replace(match: re.Match[str]) -> str:
+            numbers = [int(part) for part in match.group(2).split(",")]
+            ids = [hits[n - 1].node_id for n in numbers if 1 <= n <= len(hits)]
+            return match.group(1) + "".join(f"[[{node_id}]]" for node_id in ids) if ids else ""
+
+        return cls._NUMBERED_CITATION.sub(replace, answer_text)
 
     @staticmethod
     def _hit_text(hit) -> str:
