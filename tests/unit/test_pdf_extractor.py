@@ -123,3 +123,24 @@ def test_a_page_that_cannot_be_loaded_counts_as_a_page_without_text(tmp_path, da
 
     assert payload["content"].startswith("Hello.")
     assert payload["metadata"]["pages_without_text"] >= 1
+
+
+def test_a_password_protected_pdf_says_so(tmp_path) -> None:
+    # A user password PDFium cannot open: "may be damaged ... or not be a PDF" sent the user looking
+    # for the wrong problem. The trailer's /Encrypt is checked, not PDFium's last error (stale).
+    from rca.extractors.pdf_extractor import UnreadablePDFError
+
+    data = make_pdf(["Secret."])
+    encrypt = (
+        b"/Encrypt << /Filter /Standard /V 1 /R 2 /O <"
+        + b"00" * 32
+        + b"> /U <"
+        + b"11" * 32
+        + b"> /P -4 >> /ID [<0123456789abcdef0123456789abcdef> <0123456789abcdef0123456789abcdef>] "
+    )
+    at = data.index(b"<<", data.index(b"trailer")) + 2
+    path = tmp_path / "locked.pdf"
+    path.write_bytes(data[:at] + b" " + encrypt + data[at:])
+
+    with pytest.raises(UnreadablePDFError, match="locked.pdf is password-protected"):
+        PDFExtractor().extract(path)

@@ -23,14 +23,18 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class UnreadablePDFError(ValueError):
-    """PDFium could not load the file: not a PDF, damaged, no pages, or a broken page tree."""
+    """PDFium could not load the file: password-protected, not a PDF, damaged, or no pages."""
 
-    def __init__(self, file_name: str) -> None:
+    def __init__(self, file_name: str, encrypted: bool = False) -> None:
+        self.encrypted = encrypted
         super().__init__(self.for_file(file_name))
 
-    @staticmethod
-    def for_file(file_name: str) -> str:
+    def for_file(self, file_name: str) -> str:
         """The message, naming the file as the user knows it (an upload is stored renamed)."""
+        if self.encrypted:
+            return (
+                f"{file_name} is password-protected: save a copy without the password and add that."
+            )
         return (
             f"{file_name} could not be read as a PDF: it may be damaged, have no pages, "
             "or not be a PDF."
@@ -75,7 +79,9 @@ class PDFExtractor:
             except pdfium.PdfiumError as exc:
                 # Its text ("PDFium: Success", "Data format error") comes from a process-wide last
                 # error that some failures do not reset, so it does not tell the cases apart.
-                raise UnreadablePDFError(pdf_path.name) from exc
+                # An /Encrypt entry that failed to load means a user password (an owner password
+                # alone loads).
+                raise UnreadablePDFError(pdf_path.name, encrypted=b"/Encrypt" in data) from exc
             try:
                 page_count = len(document)
                 for index in range(page_count):
