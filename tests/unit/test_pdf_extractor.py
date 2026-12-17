@@ -105,3 +105,21 @@ def test_a_hyphen_at_a_line_end_is_kept_before_a_capital_or_a_digit() -> None:
 
     assert clean_page_text("the Hodgkin￾Huxley model") == "the Hodgkin-Huxley model"
     assert clean_page_text("GPT￾4 and fea￾tures") == "GPT-4 and features"
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [(b"/Count 2", b"/Count 3"), (b"[3 0 R 5 0 R]", b"[3 0 R 50 0 R]")],
+    ids=["count_too_high", "missing_page_object"],
+)
+def test_a_page_that_cannot_be_loaded_counts_as_a_page_without_text(tmp_path, damage) -> None:
+    # pypdf read the pages it could; PDFium raised "Failed to load page." and the upload got a 500.
+    data = make_pdf(["Hello.", "World."])
+    assert damage[0] in data
+    path = tmp_path / "damaged.pdf"
+    path.write_bytes(data.replace(*damage))
+
+    payload = PDFExtractor().extract(path)
+
+    assert payload["content"].startswith("Hello.")
+    assert payload["metadata"]["pages_without_text"] >= 1

@@ -79,7 +79,13 @@ class PDFExtractor:
             try:
                 page_count = len(document)
                 for index in range(page_count):
-                    page = document[index]
+                    try:
+                        page = document[index]
+                    except pdfium.PdfiumError:
+                        # A page the page tree promises but PDFium cannot load (a /Count too high,
+                        # a missing page object): counted as a page without text, as pypdf read
+                        # the pages it could.
+                        continue
                     try:
                         text_page = page.get_textpage()
                         try:
