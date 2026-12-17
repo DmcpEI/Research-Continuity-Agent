@@ -192,8 +192,10 @@ def test_generate_answer_abstains_on_hedged_citation_when_retrieval_confidence_i
     assert result.abstained is True
     assert result.grounded is False
     assert result.citations == []
-    assert "[[" not in result.answer
-    assert "does not contain information" in result.answer
+    # The cited hedge fails the support check (its words are not in the passage), so it may hide
+    # a rejected claim: the plain refusal is shown instead of the model's words (step 27).
+    assert "unsupported_claim" in result.failure_labels
+    assert result.answer == GenerateFlow.NO_EVIDENCE_ANSWER
 
 
 def test_generate_answer_marks_uncited_supported_answer_as_ungrounded() -> None:
@@ -1156,3 +1158,56 @@ def test_numbered_markers_after_a_long_run_of_whitespace_take_linear_time() -> N
     started = time.perf_counter()
     GenerateFlow._expand_numbered_citations(text, [])
     assert time.perf_counter() - started < 0.2
+
+
+# Step 27: a refused answer never shows the claims that were rejected.
+_REJECTED_CLAIM = "JamPacker was built by a team in Oslo in 2019."
+
+
+@pytest.mark.parametrize(
+    ("retrieve_flow", "reply"),
+    [
+        (
+            LongTextRetrieveFlow,
+            "A quadruped base maps terrain using lidar sweeps. [[src:pdf/jampacker]]",
+        ),
+        (_ThreeBlockRetrieveFlow, f"{_REJECTED_CLAIM} [[chk:pdf/other:0007]]"),
+        (_ThreeBlockRetrieveFlow, f"{_REJECTED_CLAIM} [[7]]"),
+    ],
+    ids=["unsupported_claim", "made_up_id", "no_such_number"],
+)
+def test_a_reply_refused_by_the_citation_check_is_not_shown(retrieve_flow, reply) -> None:
+    flow = GenerateFlow(retrieve_flow=retrieve_flow(), llm_client=StubLLMClient(responses=[reply]))
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.outcome == "not_found" and result.citations == []
+    assert result.answer == GenerateFlow.UNSUPPORTED_ANSWER
+    assert "Oslo" not in result.answer and "lidar" not in result.answer
+
+
+def test_a_hedged_reply_with_a_rejected_claim_is_not_shown_either() -> None:
+    reply = (
+        f"The context does not say how recovery works, but {_REJECTED_CLAIM} [[chk:pdf/other:0007]]"
+    )
+    flow = GenerateFlow(
+        retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=StubLLMClient(responses=[reply])
+    )
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.outcome == "not_found" and "invalid_citation" in result.failure_labels
+    assert "Oslo" not in result.answer
+
+
+def test_an_uncited_reply_on_weak_evidence_is_not_shown() -> None:
+    flow = GenerateFlow(
+        retrieve_flow=StubRetrieveFlow(score=0.40),
+        llm_client=StubLLMClient(responses=[_REWRITE, _REJECTED_CLAIM]),
+    )
+
+    result = flow.generate_answer(_CONCEPTUAL)
+
+    assert result.outcome == "not_found"
+    assert {"missing_citation", "low_retrieval_confidence"} <= set(result.failure_labels)
+    assert result.answer == GenerateFlow.NO_EVIDENCE_ANSWER

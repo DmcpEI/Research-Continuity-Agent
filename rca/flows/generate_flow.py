@@ -127,6 +127,10 @@ Rules:
     # question (step 19, docs/EVAL.md). Recalibrate if the reranker model changes.
     _RERANK_ABSTENTION_THRESHOLD = -7.0
     NO_EVIDENCE_ANSWER = "I couldn't find evidence for this in your knowledge base."
+    UNSUPPORTED_ANSWER = (
+        "The passages I found don't support an answer, so I'm not showing the one I drafted. "
+        "Try asking more specifically."
+    )
     _CONTENT_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9+_.-]*")
     _LOOSE_CITATION_PATTERN = re.compile(r"(?<!\[)\[((?:src|chk):[^[\]\s]+)\](?!\])")
     _REWRITE_PROMPT_TEMPLATE = (
@@ -638,16 +642,23 @@ Rules:
         elif hedged and (not grounding.valid or low_confidence):
             # Check off or failed: a hedge declines when the citation or retrieval is weak.
             should_abstain = True
-        if "invalid_citation" in labels or "unsupported_claim" in labels:
+        rejected = "invalid_citation" in labels or "unsupported_claim" in labels
+        if rejected:
             should_abstain = True
         if "missing_citation" in labels and "low_retrieval_confidence" in labels:
             should_abstain = True
 
-        return AbstentionDecision(
-            abstain=should_abstain,
-            answer=self._strip_citation_markers(answer_text) if should_abstain else None,
-            failure_labels=labels,
-        )
+        # A refusal shows the model's own words only when the model declined and no claim in
+        # them was rejected; otherwise the claims the check refused would appear as the answer.
+        # A rejected hedge ("The context does not say ...") gets the plain refusal: its wording
+        # alone fails the support check, so saying an answer was drafted would be wrong.
+        answer = None
+        if should_abstain:
+            if hedged and not rejected:
+                answer = self._strip_citation_markers(answer_text)
+            elif rejected and not hedged and self._strip_citation_markers(answer_text):
+                answer = self.UNSUPPORTED_ANSWER
+        return AbstentionDecision(abstain=should_abstain, answer=answer, failure_labels=labels)
 
     def _answer_supported_by_cited_evidence(
         self,

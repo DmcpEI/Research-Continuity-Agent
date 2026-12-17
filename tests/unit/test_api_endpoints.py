@@ -1119,7 +1119,9 @@ def test_chat_model_is_per_request_and_changes_nothing_shared(tmp_path: Path, mo
             self.model = model
 
         def chat(self, messages):
-            return ChatResponse(text=f"Answer from {self.model} [[src:pdf/jampacker]]", raw={})
+            # Supported by the hit, so the answer is shown rather than refused.
+            text = f"Answer from {self.model}: JamPacker packs items. [[src:pdf/jampacker]]"
+            return ChatResponse(text=text, raw={})
 
         def embed(self, texts, dimensions=32):
             raise NotImplementedError
