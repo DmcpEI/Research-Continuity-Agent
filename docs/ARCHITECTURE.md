@@ -103,9 +103,9 @@ Grounded answer generation with citation enforcement.
 1. **Classify + rewrite query** — a lightweight classifier can skip rewrite for proper-noun queries; conceptual and hybrid queries still derive a dense keyword query before retrieval
 2. **Retrieve** — calls `RetrieveFlow.retrieve()`
 3. **Assemble context** — formats retrieved hits into the prompt context block. Each block carries the hit's full node text (`RetrievalHit.text`, up to one chunk); the 240-character `excerpt` is only for display and for the cross-encoder, whose rerank-gate threshold was calibrated on it. The post-generation support check reads the same full text.
-4. **Prompt** — system prompt enforces citation format `[[src:paper_name]]` or `[[chk:paper:NNNN]]`
+4. **Prompt** — context blocks are numbered (`[n] Title (cite as [[n]])`) and the system prompt asks for `[[n]]` after every factual claim; copying full ids was about a third of the tokens the model wrote (step 25)
 5. **Generate** — calls the configured generation backend
-6. **Extract citations** — parses inline citation markers from generated text
+6. **Extract citations** — `[[n]]` becomes the id of block n (a number with no block becomes an id that matches nothing, so the grounding check refuses a reply citing only such numbers; it is never shown), then parses inline citation markers from the text
 7. **Resolve source IDs** — strips `:NNNN` suffix and resolves chunk IDs to parent `src:` nodes unconditionally
 8. **Abstention gates** — before generation, a cross-encoder score floor abstains when retrieval found nothing related (`RetrievalBundle.top_rerank_score()`, the best rerank score of the reranked pool and the returned hits, <= -7.0; a named paper's passages can replace the hit that held the pool's best, label `low_rerank_score`; since step 19 it is not an unanswerable detector, the facts check is); after generation, a reply that hedges ("the context does not contain ...", `rca/flows/facts_check.is_hedged`) goes to the facts check: a second call with the chat model lists the statements in it that give what the question asks for, and none means RCA declines (`facts_check_no_answer`). If the check is off (`RCA_FACTS_CHECK_ENABLED=false`) or fails (`facts_check_failed`), a hedged reply declines only when its citation fails or retrieval is weak. Independently, an invalid or unsupported citation, or a missing citation with weak retrieval, also declines. Prompt and measurements: docs/EVAL.md, "Answer classifiers"
 9. **Outcome** — every reply carries exactly one `AnswerOutcome`; `failure_labels` say why:
@@ -176,8 +176,9 @@ User query
     │
     ├─ GenerateFlow.generate_answer(query)
     │       ├─ format context from bundle.hits
-    │       ├─ LLM(system_prompt + context + query) → raw_answer
-    │       ├─ _extract_citations(raw_answer, bundle) → citations
+    │       ├─ LLM(system_prompt + numbered context + query) → raw_answer
+    │       ├─ _expand_numbered_citations(raw_answer, context_hits) → answer with ids
+    │       ├─ _extract_citations(answer, bundle) → citations
     │       ├─ abstention gate → optional no-answer result
     │       └─ GeneratedAnswer(answer, citations, outcome)
     │

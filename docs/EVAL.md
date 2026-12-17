@@ -1448,6 +1448,82 @@ Probes and runs (git-ignored): `eval/external/scale/lib25x` (the re-read copy),
 
 ---
 
+## Answer speed: citing passages by number (step 25)
+
+Shipped. The answer model now cites a context passage by its number (`[[2]]`) instead of copying
+its id. The median time per question went from 9.7 to 7.8 s on dev and from 10.0 to 7.4 s on test,
+and answers stayed within run noise. 2026-12-17, commits `15cbb22`, `b9fe993` and `9a1e263`, on the
+re-read 25-paper library (`lib25x`) against step 24's runs on the same library.
+
+Where the time went. Of about 10 s per question, the answer call took 9.0 s (median). Retrieval
+took 0.2 s, the query rewrite 0.5 s on 24% of questions, and the facts check 1.35 s on 42%.
+Ollama's own timing on 12 test questions:
+
+| Part of the answer call | Tokens | Time | Rate |
+|---|---|---|---|
+| Model load | | 0 s | |
+| Reading the prompt | 1,935 | 2.8 s | 690 tokens/s |
+| Writing the answer | 199 | 5.9 s | 34 tokens/s |
+
+Of the tokens the model wrote, 35% were citation ids copied letter by letter
+(`[[chk:pdf/restockandstraighteningsystem...:0003]]`): 1,333 of 3,824 in 15 dev answers, about
+88 per answer. The context headers also repeated each id twice.
+
+The change:
+- **Numbered blocks:** each context block is labelled `[n] Title (cite as [[n]])`, and the prompt
+  asks for `[[n]]`.
+- **Mapped back at once:** right after generation, `[[n]]` (and `[[n, m]]`) becomes the block's id,
+  so citation extraction, grounding, the facts check, stored answers and the UI see full ids as
+  before.
+- **Paper references stay text:** a single-bracket `[12]` is left alone, since papers are full of
+  them.
+
+The break-it review found four problems, all fixed with a test each:
+- **Made-up numbers:** dropping a number with no block turned a fabricated citation into a shown
+  "unverified" answer, where a made-up id is refused. Such a number now stands in as an id that
+  matches nothing, so the grounding check refuses as before, and it is never shown.
+- **Long whitespace:** the marker pattern was quadratic on long runs of whitespace (2.7 s on 32k
+  spaces).
+- **Cut-off replies:** a reply cut off inside a marker (`It [[1`) kept the unfinished marker.
+- **Streamed draft:** while an answer streamed, the draft showed `[[1, 3]]` and a half-written
+  `[[1`.
+
+Results, one run each:
+
+| Measure | Step 24 (ids) | Step 25 (numbers) |
+|---|---|---|
+| Dev: median / mean time per question | 9.7 s / 10.2 s | **7.8 s / 8.2 s** |
+| Test: median / mean time per question | 10.0 s / 13.3 s | **7.4 s / 7.9 s** |
+| Answer call, median (dev / test) | 9.0 s / 9.1 s | 6.8 s / 6.6 s |
+| Tokens written, median (dev / test) | 210 / 199 | 153 / 157 |
+| Dev: answerable answered citing the expected paper | 53/65 | 56/65 |
+| Test: answerable answered citing the expected paper | 25/28 | 24/28 |
+| Unverified (dev / test) | 2 / 0 | 1 / 1 |
+| Unanswerable refused (dev / test) | 26/27, 12/12 | 25/27, 11/12 |
+| Answers that hit the 512-token limit (dev) | 3 | 0 |
+
+What the numbers say:
+- **About 2 s faster per question, from writing fewer tokens.** The answer call is 2.2 to 2.5 s
+  shorter, close to the 2.6 s the citation tokens predicted.
+- **No answer was cut off.** Three dev answers had hit the 512-token limit with ids.
+- **Answers within run noise.** Dev gains three answered questions (`moma-004`, `para-006`,
+  `sgvl-005`). Test loses one: `review-002` is now unverified; `cross-008` is answered but cites
+  only one of its two papers.
+- **The two unanswerable questions no longer refused are premise corrections.** `neg-025` and
+  `neg-026` each say the context does not hold what was asked, then cite what it does hold, and
+  the facts check now marks them `partial` ("gap noted"). In step 24 the same replies were
+  refused, so this is the facts check's verdict varying between runs. `neg-025`'s reply also
+  wrongly attributes RoboFlamingo's Franka arm to ViLaIn.
+- **Live check:** in the running app a streamed answer showed no marker at any point, and the
+  final answer had its citation chips. A browser that had kept the old `index.html` served the
+  old bundle; `index.html` is sent without `Cache-Control`, a separate issue noted for later.
+
+Not changed: agent mode keeps its own `cite_as` tags. The published scorecard stays the step 22
+run. Runs: `eval/external/scale/runs/s25_dev`, `s25_test`; probes `eval/external/scale/s25/`
+(git-ignored).
+
+---
+
 ## Current Status
 
 What is true today, independent of any single artifact:
