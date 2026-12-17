@@ -1107,3 +1107,52 @@ def test_a_full_id_the_model_still_writes_keeps_working() -> None:
     result = flow.generate_answer("How does JamPacker handle recovery?")
 
     assert [citation.source_id for citation in result.citations] == ["src:pdf/jampacker"]
+
+
+def test_a_reply_citing_only_numbers_with_no_block_is_refused_like_a_made_up_id() -> None:
+    # Citing a block that does not exist is the same fabrication signal as citing an id that does
+    # not exist ([[chk:pdf/other:0007]] declines as invalid_citation); dropping the marker made it
+    # an uncited answer that was shown as "unverified".
+    llm = StubLLMClient(
+        responses=["JamPacker uses planning and recovery modules for robotic bin packing. [[7]]"]
+    )
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.abstained and "invalid_citation" in result.failure_labels
+    assert "no-such-block" not in result.answer and "[[7]]" not in result.answer
+
+
+def test_a_shown_answer_keeps_no_trace_of_a_number_with_no_block() -> None:
+    llm = StubLLMClient(
+        responses=[
+            "JamPacker uses planning and recovery modules for robotic bin packing [[2]][[7]]."
+        ]
+    )
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert not result.abstained
+    assert result.answer.endswith("bin packing [[chk:pdf/jampacker:0001]].")
+
+
+def test_a_reply_cut_off_inside_a_numbered_marker_drops_the_unfinished_marker() -> None:
+    llm = StubLLMClient(
+        responses=[
+            "JamPacker uses planning and recovery modules for robotic bin packing [[2]]. It [[1"
+        ]
+    )
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.answer.endswith("[[chk:pdf/jampacker:0001]]. It")
+
+
+def test_numbered_markers_after_a_long_run_of_whitespace_take_linear_time() -> None:
+    text = " " * 40_000 + "x"
+    started = time.perf_counter()
+    GenerateFlow._expand_numbered_citations(text, [])
+    assert time.perf_counter() - started < 0.2

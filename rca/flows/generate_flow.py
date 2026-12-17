@@ -110,7 +110,15 @@ Rules:
     _CITATION_PATTERN = re.compile(r"\[\[((?:src|chk):[^[\]]+)\]\]")
     # The model cites a context block by its number (step 25): copying full ids was a third of
     # what it wrote. Single brackets are left alone: paper text is full of "[12]" references.
-    _NUMBERED_CITATION = re.compile(r"(\s*)\[\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]\]")
+    # The lookbehind starts a match only at the first space of a run, so a long run is scanned once.
+    _NUMBERED_CITATION = re.compile(r"(?<!\s)(\s*)\[\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]\]")
+    # A reply cut off by the length limit inside a marker ("... It [[1").
+    _UNFINISHED_NUMBERED = re.compile(r"(?<!\s)\s*\[\[[\d\s,]*\]?\s*$")
+    # A number with no block stands in as an id that matches nothing, so the grounding check
+    # refuses a reply citing only such numbers, as it refuses a made-up id; it is removed from
+    # whatever answer is shown.
+    _NO_BLOCK = "chk:no-such-block/"
+    _NO_BLOCK_MARKER = re.compile(r"(?<!\s)\s*\[\[chk:no-such-block/\d+\]\]")
     _ABSTENTION_SCORE_THRESHOLD = 0.50
     # A floor for "retrieval found nothing related" on cross-encoder/ms-marco-MiniLM-L-6-v2
     # logits, not an unanswerable detector: the facts check refuses those end to end, and the
@@ -362,7 +370,7 @@ Rules:
 
         return GeneratedAnswer(
             query=query,
-            answer=answer_text,
+            answer=self._NO_BLOCK_MARKER.sub("", answer_text),
             outcome=outcome,
             citations=citations,
             failure_labels=grounding.failure_labels
@@ -423,15 +431,19 @@ Rules:
 
     @classmethod
     def _expand_numbered_citations(cls, answer_text: str, hits: list) -> str:
-        """[[n]] (or [[n, m]]) becomes the id of context block n; a number with no block is
-        dropped, so it is never shown raw."""
+        """[[n]] (or [[n, m]]) becomes the id of context block n; a number with no block becomes
+        a placeholder id (_NO_BLOCK) that matches nothing and is never shown."""
 
         def replace(match: re.Match[str]) -> str:
             numbers = [int(part) for part in match.group(2).split(",")]
-            ids = [hits[n - 1].node_id for n in numbers if 1 <= n <= len(hits)]
-            return match.group(1) + "".join(f"[[{node_id}]]" for node_id in ids) if ids else ""
+            ids = [
+                hits[n - 1].node_id if 1 <= n <= len(hits) else f"{cls._NO_BLOCK}{n}"
+                for n in numbers
+            ]
+            return match.group(1) + "".join(f"[[{node_id}]]" for node_id in ids)
 
-        return cls._NUMBERED_CITATION.sub(replace, answer_text)
+        expanded = cls._NUMBERED_CITATION.sub(replace, answer_text)
+        return cls._UNFINISHED_NUMBERED.sub("", expanded)
 
     @staticmethod
     def _hit_text(hit) -> str:
