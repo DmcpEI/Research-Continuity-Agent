@@ -1623,6 +1623,7 @@ def test_removing_a_repository_removes_it_from_the_library(tmp_path: Path) -> No
     (repo / "a.py").write_text("x = 1\n")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     git = ["git", "-C", str(repo), "-c", "user.name=User A", "-c", "user.email=a@example.invalid"]
+    git += ["-c", "commit.gpgsign=false"]
     subprocess.run([*git, "add", "a.py"], check=True)
     subprocess.run([*git, "commit", "-qm", "init"], check=True)
     source_id = flow.ingest_path(repo).source_id
@@ -1649,3 +1650,44 @@ def test_removing_an_uploaded_pdf_deletes_rca_s_stored_copy(tmp_path: Path) -> N
 
     assert response.json() == {"deleted": source_id, "file_deleted": True}
     assert not stored.exists()
+
+
+def test_removing_a_source_deletes_every_upload_its_revisions_stored(tmp_path: Path) -> None:
+    # Upload paper.pdf, then add a paper.pdf from disk: the source's latest file is the disk one,
+    # and checking only it left RCA's uploaded copy behind for good.
+    from tests.pdf_fixtures import make_pdf
+
+    client, flow = _client_with_ingest(tmp_path)
+    source_id = client.post(
+        "/sources/ingest", files={"file": ("paper.pdf", make_pdf(["First."]), "application/pdf")}
+    ).json()["source_id"]
+    disk = tmp_path / "papers" / "paper.pdf"
+    disk.parent.mkdir()
+    disk.write_bytes(make_pdf(["Second version."]))
+    assert flow.ingest_path(disk).source_id == source_id
+
+    response = client.delete(f"/sources/{source_id}")
+
+    assert response.json()["file_deleted"] is True
+    assert not (tmp_path / ".rca" / "uploads" / "paper.pdf").exists()
+    assert disk.exists()
+
+
+def test_a_link_in_the_uploads_folder_to_a_user_file_never_deletes_that_file(
+    tmp_path: Path,
+) -> None:
+    # Only real files RCA stored are deleted: a link is not followed, wherever it points.
+    client, flow = _client_with_ingest(tmp_path)
+    user_file = tmp_path / "notes" / "keep.md"
+    user_file.parent.mkdir()
+    user_file.write_text("# Keep\nMine.\n")
+    uploads = tmp_path / ".rca" / "uploads"
+    uploads.mkdir(parents=True)
+    link = uploads / "keep.md"
+    link.symlink_to(user_file)
+    source_id = flow.ingest_path(link).source_id
+
+    response = client.delete(f"/sources/{source_id}")
+
+    assert response.json()["file_deleted"] is False
+    assert user_file.read_text() == "# Keep\nMine.\n" and link.is_symlink()

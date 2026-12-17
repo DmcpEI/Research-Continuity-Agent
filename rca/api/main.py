@@ -254,16 +254,30 @@ def create_app(
         if node is None:
             raise HTTPException(status_code=404, detail="Source not found")
 
-        # Removed from the library first: if that fails, the file is still there to re-add.
+        # Every file the source was read from, not only the latest: an upload followed by the same
+        # paper added from disk leaves the upload in an older revision.
+        paths = {revision.path for revision in store.list_source_revisions(source_id)}
+        latest_path = node.metadata.get("latest_path")
+        if isinstance(latest_path, str) and latest_path:
+            paths.add(latest_path)
+
+        # Removed from the library first: if the graph step fails, nothing is gone.
         chunk_ids = store.delete_source(source_id)
         if chunk_ids:
             vectors.delete_texts(chunk_ids)
 
+        uploads = upload_dir.resolve()
         file_deleted = False
-        latest_path = node.metadata.get("latest_path")
-        if isinstance(latest_path, str) and latest_path:
-            stored = Path(latest_path).expanduser().resolve()
-            if stored.parent == upload_dir.resolve() and stored.is_file():
+        for path in sorted(paths):
+            stored = Path(path).expanduser().absolute()
+            # A real file directly in the uploads folder, which no other source was read from;
+            # a link is never followed, wherever it points.
+            if (
+                stored.parent.resolve() == uploads
+                and stored.is_file()
+                and not stored.is_symlink()
+                and store.find_revision_by_path(path) is None
+            ):
                 stored.unlink(missing_ok=True)
                 file_deleted = True
 
