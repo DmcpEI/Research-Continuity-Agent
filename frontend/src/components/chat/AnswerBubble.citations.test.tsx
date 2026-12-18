@@ -157,4 +157,28 @@ describe('The streamed draft of a reply that cites passages by number (step 25)'
   it.each(['As shown in [1', 'See [12] and [3'])('keeps a paper reference in %j', (draft) => {
     expect(stripCitationMarkers(draft)).toBe(draft);
   });
+
+  it('CIT-010: shows the passages a citation kept, under the chips', () => {
+    render(
+      <AnswerBubble
+        content="Grounded answer"
+        citations={[
+          {
+            source_id: 'src:pdf/paper_a',
+            title: 'Paper A',
+            excerpt: 'x',
+            passages: [
+              { node_id: 'chk:pdf/paper_a:0002', text: 'The cited passage.', text_sha256: 'a'.repeat(64), page_start: 2, page_end: 2 },
+            ],
+          },
+        ]}
+        grounded={true}
+        trace={null}
+      />,
+    );
+
+    expect(screen.getByText('Cited passages (1)')).toBeInTheDocument();
+    expect(screen.getByText('The cited passage.')).toBeInTheDocument();
+    expect(screen.getByText('Paper A · p. 2')).toBeInTheDocument();
+  });
 });

@@ -853,6 +853,46 @@ input {
   padding: 0 var(--s-1);
 }
 
+.cited-passages {
+  margin-top: var(--s-1);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.cited-passages summary {
+  cursor: pointer;
+  color: var(--text-3);
+}
+
+.cited-passages ol {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.cited-passage-source {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.cited-passage-text {
+  margin: var(--s-1) 0 0;
+  padding-left: var(--s-2);
+  border-left: 2px solid var(--border);
+  max-height: 12rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.cited-passage-status {
+  margin: var(--s-1) 0 0;
+  color: var(--warn);
+  font-size: var(--fs-xs);
+}
+
 .citations-row {
   display: flex;
   flex-wrap: wrap;

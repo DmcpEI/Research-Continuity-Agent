@@ -1,8 +1,22 @@
+// A passage the answer cited, as the model read it (step 29). Saved with the answer, so it
+// still shows after the paper is read again or removed.
+export type ApiCitedPassage = {
+  node_id: string;
+  text: string;
+  text_sha256: string;
+  page_start?: number | null;
+  page_end?: number | null;
+  revision_id?: string | null;
+};
+
 export type ApiCitation = {
   source_id: string;
   title: string;
   excerpt: string;
+  passages?: ApiCitedPassage[]; // absent from answers saved before step 29
 };
+
+export type PassageStatus = 'same' | 'changed' | 'removed';
 
 // Mirrors AnswerOutcome in rca/flows/generate_flow.py.
 export type AnswerOutcome =
@@ -349,6 +363,18 @@ export async function fetchPaper(identifier: string): Promise<ApiFetchResult> {
     body: JSON.stringify({ identifier }),
   });
   return parseJson<ApiFetchResult>(response);
+}
+
+// Whether each saved passage still reads as it did when the answer cited it.
+export async function checkPassages(
+  passages: { node_id: string; text_sha256: string }[],
+): Promise<{ node_id: string; status: PassageStatus }[]> {
+  const response = await fetch('/api/passages/check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passages }),
+  });
+  return (await parseJson<{ results: { node_id: string; status: PassageStatus }[] }>(response)).results;
 }
 
 export function getPdfUrl(sourceId: string): string {

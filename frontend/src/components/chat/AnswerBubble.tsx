@@ -3,6 +3,7 @@ import { type AnswerOutcome, type ApiCitation } from '../../api/client';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CitationChip } from './CitationChip';
+import { CitedPassages } from './CitedPassages';
 import { QueryTrace } from './QueryTrace';
 
 type BubbleOutcome = AnswerOutcome | 'error' | 'stopped';
@@ -121,6 +122,8 @@ export const AnswerBubble = memo(function AnswerBubble({
           ))}
         </div>
       ) : null}
+
+      <CitedPassages citations={citations} />
 
       {onRetry ? (
         <button className="answer-retry" type="button" onClick={onRetry}>
