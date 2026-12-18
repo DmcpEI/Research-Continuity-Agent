@@ -10,13 +10,16 @@ const STATUS_TEXT: Partial<Record<PassageStatus, string>> = {
   removed: 'This passage is no longer in your library.',
 };
 
-// Saved answers come back from browser storage, so check the shape before trusting it.
+// Saved answers come back from browser storage, so check the shape before trusting it. The
+// limits match POST /passages/check: one passage it refuses would fail the check for all.
 function isPassage(value: unknown): value is ApiCitedPassage {
   const passage = value as ApiCitedPassage | null;
   return (
     typeof passage?.node_id === 'string' &&
+    passage.node_id.length <= 300 &&
     typeof passage.text === 'string' &&
-    typeof passage.text_sha256 === 'string'
+    typeof passage.text_sha256 === 'string' &&
+    /^[0-9a-f]{64}$/.test(passage.text_sha256)
   );
 }
 

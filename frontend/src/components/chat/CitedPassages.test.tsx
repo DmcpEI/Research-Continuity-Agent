@@ -117,4 +117,33 @@ describe('Cited passages', () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('leaves out a saved passage the server would refuse, so the others are still checked', async () => {
+    // One bad hash made the server refuse the whole request: every passage said "Could not check".
+    const fetchSpy = respond([{ node_id: 'chk:pdf/grippers:0001', status: 'changed' }]);
+    const user = userEvent.setup();
+    render(
+      <CitedPassages
+        citations={[
+          {
+            source_id: 'src:pdf/grippers',
+            title: 'Grippers',
+            excerpt: 'x',
+            passages: [
+              passage('chk:pdf/grippers:0001', 'Suction grippers hold boxes.', [3, 4]),
+              { ...passage('chk:pdf/grippers:0002', 'Edited by hand.', null), text_sha256: 'bad' },
+              passage(`chk:pdf/${'x'.repeat(400)}:0001`, 'Too long an id.', null),
+            ],
+          },
+        ]}
+      />,
+    );
+
+    await user.click(screen.getByText('Cited passages (1)'));
+
+    expect(await screen.findByText(/has changed since this answer/)).toBeInTheDocument();
+    expect(screen.queryByText('Edited by hand.')).not.toBeInTheDocument();
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(body.passages.map((p: { node_id: string }) => p.node_id)).toEqual(['chk:pdf/grippers:0001']);
+  });
 });
