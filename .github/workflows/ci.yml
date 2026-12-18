@@ -6,10 +6,21 @@ on:
   pull_request:
     branches: ["main"]
 
+# Read the code, nothing else: no job writes to the repository.
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its older run. Pushes to a branch are never cancelled:
+# every commit on main is pushed directly and keeps its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint-and-test:
     name: Lint & Test (Python 3.11)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -22,9 +33,15 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
+        with:
+          # Pinned: uv sync --locked must not start failing because a new uv reads the lock differently.
+          version: "0.11.32"
 
-      - name: Install dependencies
-        run: uv sync --extra dev
+      - name: Install ripgrep (the filesystem search tool and its security test need it)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
+
+      - name: Install dependencies (fails when uv.lock does not match pyproject.toml)
+        run: uv sync --locked --extra dev
 
       - name: Lint - ruff check
         run: uv run ruff check .
@@ -38,6 +55,7 @@ jobs:
   frontend:
     name: Frontend (Node 24)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
@@ -64,3 +82,7 @@ jobs:
 
       - name: Test - vitest
         run: npm test
+
+      # Last, so a stale build never hides test results. Docker and create_site serve it.
+      - name: Committed build is current
+        run: bash ../scripts/check_dist.sh

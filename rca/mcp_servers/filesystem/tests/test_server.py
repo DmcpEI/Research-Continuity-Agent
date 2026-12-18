@@ -46,11 +46,15 @@ def test_search_text_passes_pattern_as_data_not_as_rg_flags(tmp_path, monkeypatc
 
 
 def test_search_text_does_not_execute_pre_command_from_pattern(tmp_path) -> None:
+    import os
     import shutil
 
     import pytest
 
     if shutil.which("rg") is None:
+        # A security test: CI installs ripgrep, so there it must run, never skip (step 31b).
+        if os.environ.get("CI"):
+            pytest.fail("ripgrep is needed in CI for this security test")
         pytest.skip("ripgrep not installed")
     (tmp_path / "root").mkdir()
     (tmp_path / "root" / "a.txt").write_text("literal --pre=marker line\n", encoding="utf-8")
