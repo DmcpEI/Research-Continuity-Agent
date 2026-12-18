@@ -1526,6 +1526,33 @@ run. Runs: `eval/external/scale/runs/s25_dev`, `s25_test`; probes `eval/external
 
 ---
 
+## Evidence in the cited passages (step 29)
+
+Answers now keep the passages they cited, so QASPER can ask whether the answer cited the evidence,
+not only whether retrieval put it in front of the model. `eval/run_qasper.py` records
+`evidence_in_cited` per question and `evidence_in_cited_passages` over answered answerable
+questions with text evidence (refusals are left out).
+
+Run `qasper_20261218T182228Z` (40 QASPER test papers, re-read library `libraryx`, paper named,
+`qwen3.5:4b`, commit `eca4d27`, clean tree, 147 questions, 0 errors):
+
+| Measure | Result |
+|---|---|
+| Evidence in the selected context (answerable) | `57/109` |
+| Answered answerable questions, evidence in the cited passages | `46/83` |
+| of those 83, evidence in the context | `50/83` |
+| evidence in the context but not in a cited passage | `4/83` |
+| Answerable answered citing its paper | `89/117` |
+| Answerable refused | `26/117` |
+| Unanswerable refused | `4/12` |
+
+When the evidence reaches the model, the answer cites it 46 times in 50. The gap is retrieval:
+33 of the 83 answered questions never had the evidence in context. The count was cross-checked
+offline from the answers' citation markers against the library text (same `46/83`). For
+reference only (different code and library text), the step 21 run gives `23/72` by the same
+offline count. The run also exercised step 29's passages end to end: every answered question's
+citations carried the cited text.
+
 ## Current Status
 
 What is true today, independent of any single artifact:

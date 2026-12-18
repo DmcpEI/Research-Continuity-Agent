@@ -19,6 +19,8 @@ Source: `rca/contracts/ids.py`
 - `slug` — lowercase; underscores in the original filename are preserved; spaces and other non-alphanumeric characters (except `.`, `-`, `_`, `/`) are replaced with hyphens
 - `NNNN` — 4-digit zero-padded chunk index within the source document
 
+A chunk ID is a position, not an identity: when a file is read again, `NNNN` names whatever text now sits at that position, so an ID kept from an old answer can name other text. Answers therefore keep each cited passage's text and its SHA-256 with the citation, and `POST /passages/check` compares that hash with the library's current text (step 29).
+
 ### Helper functions
 
 ```python
@@ -65,6 +67,8 @@ class Node(BaseModel):
     metadata: dict    # arbitrary key-value pairs (authors, year, venue, etc.)
     created_at: str   # ISO 8601 timestamp
 ```
+
+Chunk metadata: `source_id`, `chunk_index`, `kind`, `revision_id` (the revision the chunk was written by), and for PDFs read since step 29 `page_start` and `page_end` (1-based, inclusive), set only when the extractor's pages join exactly to the text.
 
 ---
 
