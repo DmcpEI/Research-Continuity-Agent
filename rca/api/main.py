@@ -265,6 +265,9 @@ def create_app(
         # removing it again finishes the job. Graph first left orphaned vectors when the vector
         # step failed, and the source could no longer be removed (404).
         chunk_ids = store.list_source_chunk_ids(source_id)
+        # Flag the source as not fully indexed first: if the graph step then fails, the source is
+        # listed without vectors, and the flag makes the UI say so and the next add rewrite it.
+        store.set_metadata_field(source_id, "current_revision_id", "removal-in-progress")
         if chunk_ids:
             vectors.delete_texts(chunk_ids)
         store.delete_source(source_id)

@@ -448,7 +448,7 @@ def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(
     assert flow.ingest_path(path).ingest_status == "unchanged"
 
 
-@pytest.mark.parametrize("same_path", [True, False], ids=["same_file", "copy_elsewhere"])
+@pytest.mark.parametrize("same_path", [True, False], ids=["same_file", "same_name_elsewhere"])
 def test_adding_an_earlier_version_again_makes_it_current(tmp_path, same_path) -> None:
     # A -> B -> A resolved as "unchanged" (A's hash matches revision 1), so the library kept B.
     settings = _settings_for(tmp_path)
@@ -491,3 +491,46 @@ def test_adding_the_current_version_again_stays_unchanged(tmp_path) -> None:
     ingest_flow.ingest_path(note_path)
 
     assert ingest_flow.ingest_path(note_path).ingest_status == "unchanged"
+
+
+def test_an_old_copy_under_another_name_leaves_the_current_version_alone(tmp_path) -> None:
+    # A backup of the old text (keep/gripper-old.md) is a copy, not a revert: adding it used to
+    # swap the library back to the old text, and adding the live file swapped it again.
+    settings = _settings_for(tmp_path)
+    note_path = tmp_path / "gripper.md"
+    backup = tmp_path / "keep" / "gripper-old.md"
+    backup.parent.mkdir()
+    ingest_flow = IngestFlow(settings=settings)
+    note_path.write_text("# Gripper\n\nfour suction cups of blue silicone\n", encoding="utf-8")
+    backup.write_text(note_path.read_text(encoding="utf-8"), encoding="utf-8")
+    first = ingest_flow.ingest_path(note_path)
+    note_path.write_text("# Gripper\n\ntwo parallel fingers\n", encoding="utf-8")
+    current = ingest_flow.ingest_path(note_path)
+
+    copy = ingest_flow.ingest_path(backup)
+
+    store = ingest_flow.graph_store
+    assert copy.source_id == first.source_id and copy.ingest_status == "unchanged"
+    assert "parallel fingers" in store.get_node(current.chunk_ids[0]).text
+    # No revision claims the old text is current, so the live file stays unchanged too.
+    assert store.find_latest_revision_for_source(first.source_id).revision_id == current.revision_id
+    assert ingest_flow.ingest_path(note_path).ingest_status == "unchanged"
+
+
+def test_a_revision_whose_source_was_removed_does_not_make_its_file_unaddable(tmp_path) -> None:
+    # A concurrent ingest can commit its revision row after the source was removed: the file then
+    # matched a "current" revision, resolved as unchanged and wrote nothing.
+    settings = _settings_for(tmp_path)
+    note_path = tmp_path / "orphan.md"
+    note_path.write_text("# Orphan\n\nconveyor speed notes\n", encoding="utf-8")
+    ingest_flow = IngestFlow(settings=settings)
+    first = ingest_flow.ingest_path(note_path)
+    store = ingest_flow.graph_store
+    [revision] = store.list_source_revisions(first.source_id)
+    store.delete_source(first.source_id)
+    store.insert_source_revision(revision)  # the late commit record
+
+    again = ingest_flow.ingest_path(note_path)
+
+    assert again.ingest_status != "unchanged" and again.chunk_ids
+    assert store.get_node(first.source_id) is not None

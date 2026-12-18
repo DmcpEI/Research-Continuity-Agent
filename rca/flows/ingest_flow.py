@@ -339,15 +339,11 @@ class IngestFlow:
                 matched_revision=file_match,
                 record_revision=True,
             )
-        if file_match is not None and not self._is_current(file_match):
-            # An earlier version of the source (A after B): the library holds other text now.
-            return ResolvedSource(
-                source_id=file_match.source_id,
-                ingest_status=IngestStatus.updated,
-                matched_by="file_hash",
-                matched_revision=file_match,
-                record_revision=True,
-            )
+        stale = file_match and self._resolve_older_version(
+            file_match, "file_hash", source_path_str, ingest_name
+        )
+        if stale:
+            return stale
         if file_match is not None:
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
@@ -361,14 +357,15 @@ class IngestFlow:
             )
 
         content_match = self.graph_store.find_revision_by_content_hash(content_sha256)
+        stale = content_match and self._resolve_older_version(
+            content_match, "content_hash", source_path_str, ingest_name
+        )
+        if stale:
+            return stale
         if content_match is not None:
             return ResolvedSource(
                 source_id=content_match.source_id,
-                ingest_status=(
-                    IngestStatus.unchanged
-                    if self._is_current(content_match)
-                    else IngestStatus.updated
-                ),
+                ingest_status=IngestStatus.unchanged,
                 matched_by="content_hash",
                 matched_revision=content_match,
                 record_revision=True,
@@ -410,10 +407,35 @@ class IngestFlow:
             record_revision=True,
         )
 
-    def _is_current(self, revision: SourceRevision) -> bool:
-        """The revision's text is what the library holds for its source now."""
-        latest = self.graph_store.find_latest_revision_for_source(revision.source_id)
-        return latest is not None and latest.content_sha256 == revision.content_sha256
+    def _resolve_older_version(
+        self, match: SourceRevision, matched_by: str, source_path: str, ingest_name: str
+    ) -> ResolvedSource | None:
+        """How to add a file whose text matches an older revision; None when it is current.
+
+        The same file (same path or name as the current revision) going back to earlier text
+        (A -> B -> A) is a revert: read it again. A copy of the old text kept elsewhere (a backup)
+        changes nothing and records nothing, so the library keeps the live file's text. A
+        revision whose source was removed (a late commit after a delete) is never current."""
+        latest = self.graph_store.find_latest_revision_for_source(match.source_id)
+        source_exists = self.graph_store.get_node(match.source_id) is not None
+        if source_exists and latest is not None and latest.content_sha256 == match.content_sha256:
+            return None
+        revert = latest is None or source_path == latest.path or ingest_name == latest.ingest_name
+        if not source_exists or revert:
+            return ResolvedSource(
+                source_id=match.source_id,
+                ingest_status=IngestStatus.updated,
+                matched_by=matched_by,
+                matched_revision=match,
+                record_revision=True,
+            )
+        return ResolvedSource(
+            source_id=match.source_id,
+            ingest_status=IngestStatus.unchanged,
+            matched_by=matched_by,
+            matched_revision=latest,
+            record_revision=False,
+        )
 
     @staticmethod
     def _normalize_ingest_name(source_path: Path) -> str:

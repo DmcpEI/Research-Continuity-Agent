@@ -1721,3 +1721,36 @@ def test_a_failed_vector_delete_leaves_the_source_whole_so_removing_it_again_wor
 
     assert client.delete(f"/sources/{result.source_id}").status_code == 200
     assert client.get(f"/sources/{result.source_id}").status_code == 404
+
+
+def test_a_removal_that_fails_after_the_vectors_flags_the_source_and_re_adding_repairs_it(
+    tmp_path: Path,
+) -> None:
+    # Vectors went first and the graph delete failed: the source stayed listed with no vectors, was
+    # not flagged, and adding the file again said "unchanged", so it stayed vector-less for good.
+    client, flow = _client_with_ingest(tmp_path)
+    note = tmp_path / "notes" / "conveyor.md"
+    note.parent.mkdir()
+    note.write_text("# Conveyor\nThe belt moves at 0.3 metres per second.\n")
+    result = flow.ingest_path(note)
+    store = flow.graph_store
+    real_delete = store.delete_source
+
+    def failing_delete(source_id):
+        raise RuntimeError("database is locked")
+
+    store.delete_source = failing_delete
+    try:
+        assert client.delete(f"/sources/{result.source_id}").status_code == 500
+    finally:
+        store.delete_source = real_delete
+
+    assert client.get(f"/sources/{result.source_id}").json()["incomplete"] is True
+    again = flow.ingest_path(note)
+    assert again.ingest_status == "updated"
+    assert store.source_is_incomplete(result.source_id) is False
+    vectors = flow.vector_store
+    if vectors._collection is not None:
+        assert vectors._collection.get(ids=again.chunk_ids)["ids"] == again.chunk_ids
+    else:
+        assert all(chunk_id in vectors._documents for chunk_id in again.chunk_ids)
