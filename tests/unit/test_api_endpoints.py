@@ -1812,3 +1812,54 @@ def test_chat_returns_the_cited_passages_with_their_pages(tmp_path: Path) -> Non
     assert passage["page_start"] == node.metadata["page_start"]
     assert passage["page_end"] == node.metadata["page_end"] == 2
     assert passage["revision_id"] == node.metadata["revision_id"]
+
+
+def _check(client, passage: dict) -> str:
+    body = {"passages": [{"node_id": passage["node_id"], "text_sha256": passage["text_sha256"]}]}
+    response = client.post("/passages/check", json=body)
+    assert response.status_code == 200, response.text
+    [result] = response.json()["results"]
+    assert result["node_id"] == passage["node_id"]
+    return result["status"]
+
+
+def test_a_cited_passage_says_whether_it_changed_since_the_answer(tmp_path: Path) -> None:
+    # Re-reading a file reuses passage ids, so the id alone could not tell an old answer that its
+    # passage now holds other text.
+    client, ingest = _chat_on_library(tmp_path, "Suction grippers hold boxes firmly. [[1]]")
+    path = _gripper_pdf(tmp_path / "grippers.pdf")
+    ingest.ingest_path(path)
+    payload = client.post("/chat", json={"query": "How do suction grippers hold boxes?"}).json()
+    [passage] = payload["citations"][0]["passages"]
+    assert _check(client, passage) == "same"
+
+    _gripper_pdf(path, closing="Vacuum cups lift parcels from the conveyor.")
+    assert ingest.ingest_path(path).ingest_status == "updated"
+    assert ingest.graph_store.get_node(passage["node_id"]) is not None  # same id, other text
+    assert _check(client, passage) == "changed"
+
+    _gripper_pdf(path)  # back to the text the answer cited
+    assert ingest.ingest_path(path).ingest_status == "updated"
+    assert _check(client, passage) == "same"
+
+    source_id = payload["citations"][0]["source_id"]
+    assert client.delete(f"/sources/{source_id}").status_code == 200
+    assert _check(client, passage) == "removed"
+
+
+def test_passage_check_refuses_malformed_or_oversized_requests(tmp_path: Path) -> None:
+    client, _ingest = _chat_on_library(tmp_path, "unused")
+    good = {"node_id": "chk:pdf/a:0000", "text_sha256": "0" * 64}
+
+    for body in (
+        {"passages": [{"node_id": "chk:pdf/a:0000", "text_sha256": "not-a-hash"}]},
+        {"passages": [{"node_id": 7, "text_sha256": "0" * 64}]},
+        {"passages": [good] * 201},
+        {},
+    ):
+        assert client.post("/passages/check", json=body).status_code == 422, body
+
+    response = client.post("/passages/check", json={"passages": []})
+    assert response.status_code == 200 and response.json() == {"results": []}
+    response = client.post("/passages/check", json={"passages": [good]})
+    assert response.json()["results"] == [{"node_id": "chk:pdf/a:0000", "status": "removed"}]

@@ -29,7 +29,7 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
-from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow
+from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.llm.models import (
@@ -50,6 +50,16 @@ logger = logging.getLogger(__name__)
 
 class FetchRequest(BaseModel):
     identifier: str
+
+
+class PassageRef(BaseModel):
+    node_id: str = Field(max_length=300)
+    text_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class PassageCheckRequest(BaseModel):
+    # One answer cites a handful; the cap bounds the graph reads of one request.
+    passages: list[PassageRef] = Field(max_length=200)
 
 
 class ChatRequest(BaseModel):
@@ -653,6 +663,26 @@ def create_app(
         # After the ingest, so it is recorded even when the file was already in the library.
         store.set_metadata_field(result.source_id, "origin", paper.origin)
         return {**result.model_dump(mode="json"), "title": paper.title, "origin": paper.origin}
+
+    @router.post("/passages/check")
+    def check_passages(payload: PassageCheckRequest) -> dict[str, Any]:
+        """Whether each cited passage still reads as it did when the answer cited it.
+
+        Compared by text, not revision: a re-read that leaves the passage alone is `same`, and so
+        is a revert to the cited text. `changed`: the id now holds other text (ids are positions,
+        reused on a re-read). `removed`: no such passage now.
+        """
+        results = []
+        for ref in payload.passages:
+            node = store.get_node(ref.node_id)
+            if node is None:
+                status = "removed"
+            elif text_sha256(node.text or "") == ref.text_sha256:
+                status = "same"
+            else:
+                status = "changed"
+            results.append({"node_id": ref.node_id, "status": status})
+        return {"results": results}
 
     @router.get("/status")
     def status() -> dict[str, Any]:
