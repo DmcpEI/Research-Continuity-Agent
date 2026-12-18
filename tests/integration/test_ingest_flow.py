@@ -449,7 +449,9 @@ def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(
 
 
 @pytest.mark.parametrize("same_path", [True, False], ids=["same_file", "same_name_elsewhere"])
-def test_adding_an_earlier_version_again_makes_it_current(tmp_path, same_path) -> None:
+def test_adding_an_earlier_version_again_makes_it_current(
+    tmp_path, same_path, indexed_text
+) -> None:
     # A -> B -> A resolved as "unchanged" (A's hash matches revision 1), so the library kept B.
     settings = _settings_for(tmp_path)
     note_path = tmp_path / "gripper.md"
@@ -474,11 +476,7 @@ def test_adding_an_earlier_version_again_makes_it_current(tmp_path, same_path) -
     assert store.get_node(first.source_id).metadata["current_revision_id"] == again.revision_id
     vector_store = VectorStore(settings.vector_dir, settings.default_collection)
     chunk_id = again.chunk_ids[0]
-    if vector_store._collection is not None:
-        [vector_text] = vector_store._collection.get(ids=[chunk_id])["documents"]
-    else:
-        vector_text = vector_store._documents[chunk_id]["document"]
-    assert "blue silicone" in vector_text
+    assert "blue silicone" in (indexed_text(vector_store, chunk_id) or "")
 
 
 def test_adding_the_current_version_again_stays_unchanged(tmp_path) -> None:

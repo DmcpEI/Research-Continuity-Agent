@@ -1724,7 +1724,7 @@ def test_a_failed_vector_delete_leaves_the_source_whole_so_removing_it_again_wor
 
 
 def test_a_removal_that_fails_after_the_vectors_flags_the_source_and_re_adding_repairs_it(
-    tmp_path: Path,
+    tmp_path: Path, indexed_text
 ) -> None:
     # Vectors went first and the graph delete failed: the source stayed listed with no vectors, was
     # not flagged, and adding the file again said "unchanged", so it stayed vector-less for good.
@@ -1750,7 +1750,4 @@ def test_a_removal_that_fails_after_the_vectors_flags_the_source_and_re_adding_r
     assert again.ingest_status == "updated"
     assert store.source_is_incomplete(result.source_id) is False
     vectors = flow.vector_store
-    if vectors._collection is not None:
-        assert vectors._collection.get(ids=again.chunk_ids)["ids"] == again.chunk_ids
-    else:
-        assert all(chunk_id in vectors._documents for chunk_id in again.chunk_ids)
+    assert all(indexed_text(vectors, chunk_id) for chunk_id in again.chunk_ids)

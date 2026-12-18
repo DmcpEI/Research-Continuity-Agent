@@ -12,6 +12,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import pytest
+
 _LIBRARY = Path(tempfile.mkdtemp(prefix="rca-test-library-"))
 
 for _name, _path in {
@@ -26,3 +28,22 @@ for _name, _path in {
 
 def pytest_sessionfinish(session, exitstatus) -> None:  # noqa: ARG001
     shutil.rmtree(_LIBRARY, ignore_errors=True)
+
+
+@pytest.fixture
+def indexed_text():
+    """Read a passage's indexed text from whichever store holds it.
+
+    Chroma embeds on upsert; with no embedding model running (CI has no Ollama) the vector
+    store keeps the passage in its JSON fallback instead, so a test must look in both.
+    """
+
+    def read(vector_store, chunk_id: str) -> str | None:
+        if vector_store._collection is not None:
+            documents = vector_store._collection.get(ids=[chunk_id])["documents"]
+            if documents:
+                return documents[0]
+        record = vector_store._documents.get(chunk_id)
+        return record["document"] if record else None
+
+    return read
