@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections.abc import Callable, Sequence
@@ -28,10 +29,28 @@ from rca.retrieval.query_classifier import QueryType, classify_query
 logger = logging.getLogger(__name__)
 
 
+def text_sha256(text: str) -> str:
+    """The fingerprint a cited passage is compared by later (POST /passages/check)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class CitedPassage(BaseModel):
+    """A passage the reply cited, as the model read it. Kept with the answer: passage ids are
+    positions, reused when a file is read again, so the id alone can later name other text."""
+
+    node_id: str
+    text: str
+    text_sha256: str
+    page_start: int | None = None
+    page_end: int | None = None
+    revision_id: str | None = None
+
+
 class Citation(BaseModel):
     source_id: str
     title: str
     excerpt: str
+    passages: list[CitedPassage] = Field(default_factory=list)
 
 
 class AnswerOutcome(StrEnum):
@@ -311,7 +330,9 @@ Rules:
                 self._expand_numbered_citations(response.text, context_hits), bundle
             )
         )
-        citations = self._extract_citations(answer_text, bundle)
+        citations = self._attach_passages(
+            self._extract_citations(answer_text, bundle), answer_text, context_hits
+        )
         grounding = self._verify_grounding(answer_text, citations, bundle)
         hedged = is_hedged(answer_text)
         check_facts = hedged and self.settings.facts_check_enabled
@@ -568,6 +589,36 @@ Rules:
         for citation in citations:
             unique.setdefault(citation.source_id, citation)
         return list(unique.values())
+
+    def _attach_passages(
+        self, citations: list[Citation], answer_text: str, context_hits: list
+    ) -> list[Citation]:
+        """Give each paper citation the passages the reply cited from it, in citation order.
+
+        Only context blocks count: a hit the model was not shown cannot have supported the reply.
+        """
+        by_id = {hit.node_id: hit for hit in context_hits}
+        for cited_id in dict.fromkeys(self._CITATION_PATTERN.findall(answer_text)):
+            hit = by_id.get(cited_id)
+            if hit is None:
+                continue
+            owners = {cited_id, self._resolve_source_id(cited_id)}
+            citation = next((c for c in citations if c.source_id in owners), None)
+            if citation is None:
+                continue
+            text = self._hit_text(hit)
+            metadata = hit.metadata
+            citation.passages.append(
+                CitedPassage(
+                    node_id=cited_id,
+                    text=text,
+                    text_sha256=text_sha256(text),
+                    page_start=metadata.get("page_start"),
+                    page_end=metadata.get("page_end"),
+                    revision_id=metadata.get("revision_id") or metadata.get("current_revision_id"),
+                )
+            )
+        return citations
 
     def _normalize_loose_citation_markers(self, answer_text: str, bundle: RetrievalBundle) -> str:
         """Normalize model-emitted [src:...] markers when they point at retrieved evidence."""

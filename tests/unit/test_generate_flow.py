@@ -1230,3 +1230,84 @@ def test_label_sampling_skips_every_fixed_refusal_text() -> None:
     from eval.sample_answer_labels import GATE_ANSWERS
 
     assert {GenerateFlow.NO_EVIDENCE_ANSWER, GenerateFlow.UNSUPPORTED_ANSWER} <= GATE_ANSWERS
+
+
+class _PagedRetrieveFlow(StubRetrieveFlow):
+    """Two chunks of one paper with pages and a revision, and one weak chunk outside the context."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        paper = Node(id="src:pdf/jampacker", kind=NodeKind.paper, title="JamPacker", text="Preview")
+        self.graph_store = type(
+            "Graph",
+            (),
+            {"get_node": staticmethod(lambda node_id: paper if node_id == paper.id else None)},
+        )()
+
+    def retrieve(
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+    ) -> RetrievalBundle:
+        def chunk(n: int, score: float, text: str, **metadata) -> RetrievalHit:
+            return RetrievalHit(
+                node_id=f"chk:pdf/jampacker:000{n}",
+                score=score,
+                title=f"JamPacker #{n + 1}",
+                excerpt=text[:240],
+                text=text,
+                metadata={"source_id": "src:pdf/jampacker", "revision_id": "rev-2", **metadata},
+            )
+
+        hits = [
+            chunk(
+                1,
+                0.9,
+                "JamPacker plans placements with a jamming-aware search.",
+                page_start=3,
+                page_end=4,
+            ),
+            chunk(2, 0.8, "Recovery replans when a placement fails.", page_start=5, page_end=5),
+            chunk(3, 0.2, "An unrelated passage the context leaves out."),
+        ]
+        return RetrievalBundle(query=query, hits=hits, related_edges=[], trace=trace)
+
+
+def test_a_citation_keeps_each_passage_the_reply_cited() -> None:
+    # A citation named only its paper, so an old answer could not show what supported it (step 29).
+    import hashlib
+
+    llm = StubLLMClient(responses=["JamPacker searches [[2]] and replans on failure [[1]] [[2]]."])
+    flow = GenerateFlow(retrieve_flow=_PagedRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    [citation] = result.citations
+    assert citation.source_id == "src:pdf/jampacker"
+    first, second = citation.passages
+    assert first.node_id == "chk:pdf/jampacker:0002" and second.node_id == "chk:pdf/jampacker:0001"
+    assert first.text == "Recovery replans when a placement fails."
+    assert first.text_sha256 == hashlib.sha256(first.text.encode("utf-8")).hexdigest()
+    assert (first.page_start, first.page_end, first.revision_id) == (5, 5, "rev-2")
+    assert (second.page_start, second.page_end) == (3, 4)
+
+
+def test_a_passage_the_model_was_not_shown_is_not_kept() -> None:
+    # The weak chunk is in the retrieval results but not in the prompt: it cannot have supported
+    # the reply, so it is not kept as evidence even when the model writes its id.
+    llm = StubLLMClient(responses=["JamPacker searches [[1]] and [[chk:pdf/jampacker:0003]]."])
+    flow = GenerateFlow(retrieve_flow=_PagedRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    passages = [passage.node_id for citation in result.citations for passage in citation.passages]
+    assert passages == ["chk:pdf/jampacker:0001"]
+
+
+def test_a_cited_source_block_keeps_its_text_without_pages() -> None:
+    llm = StubLLMClient(responses=["JamPacker plans placements. [[1]]"])
+    flow = GenerateFlow(retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=llm)
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    [passage] = result.citations[0].passages
+    assert passage.node_id == "src:pdf/jampacker" and passage.text.startswith("JamPacker uses")
+    assert passage.page_start is None and passage.page_end is None

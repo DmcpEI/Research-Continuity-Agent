@@ -1751,3 +1751,64 @@ def test_a_removal_that_fails_after_the_vectors_flags_the_source_and_re_adding_r
     assert store.source_is_incomplete(result.source_id) is False
     vectors = flow.vector_store
     assert all(indexed_text(vectors, chunk_id) for chunk_id in again.chunk_ids)
+
+
+def _chat_on_library(tmp_path: Path, reply: str):
+    """/chat over a real library (ingest, graph, vectors, retrieval) with a canned model reply."""
+    from rca.flows.generate_flow import GenerateFlow
+    from rca.flows.ingest_flow import IngestFlow
+    from rca.llm.client import ChatResponse, LLMClient
+
+    class CannedLLM(LLMClient):
+        model = "canned"
+
+        def chat(self, messages):
+            return ChatResponse(text=reply, raw={})
+
+        def embed(self, texts, dimensions=32):
+            raise NotImplementedError
+
+    settings = _settings_for(tmp_path)
+    settings.enable_reranker = False
+    settings.facts_check_enabled = False
+    store = GraphStore(settings.graph_db_path)
+    vectors = VectorStore(settings.vector_dir, settings.default_collection)
+    ingest = IngestFlow(settings, graph_store=store, vector_store=vectors)
+    retrieve = RetrieveFlow(settings=settings, graph_store=store, vector_store=vectors)
+    generate = GenerateFlow(settings=settings, retrieve_flow=retrieve, llm_client=CannedLLM())
+    app = create_app(
+        settings=settings,
+        graph_store=store,
+        vector_store=vectors,
+        ingest_flow=ingest,
+        retrieve_flow=retrieve,
+        generate_flow=generate,
+    )
+    return TestClient(app, raise_server_exceptions=False), ingest
+
+
+def _gripper_pdf(
+    path: Path, closing: str = "Suction grippers hold boxes firmly during packing."
+) -> Path:
+    from tests.pdf_fixtures import make_pdf
+
+    filler = " ".join(f"filler{n}" for n in range(140))
+    path.write_bytes(make_pdf([filler, closing]))
+    return path
+
+
+def test_chat_returns_the_cited_passages_with_their_pages(tmp_path: Path) -> None:
+    # The answer kept only the paper, so a later re-read left nothing showing what supported it.
+    client, ingest = _chat_on_library(tmp_path, "Suction grippers hold boxes firmly. [[1]]")
+    ingest.ingest_path(_gripper_pdf(tmp_path / "grippers.pdf"))
+
+    payload = client.post("/chat", json={"query": "How do suction grippers hold boxes?"}).json()
+
+    assert payload["outcome"] == "answered", payload
+    [citation] = payload["citations"]
+    [passage] = citation["passages"]
+    node = ingest.graph_store.get_node(passage["node_id"])
+    assert passage["text"] == node.text and "Suction grippers" in passage["text"]
+    assert passage["page_start"] == node.metadata["page_start"]
+    assert passage["page_end"] == node.metadata["page_end"] == 2
+    assert passage["revision_id"] == node.metadata["revision_id"]
