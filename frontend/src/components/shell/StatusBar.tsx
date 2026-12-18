@@ -12,6 +12,7 @@ import {
 import { useStatus } from '../../hooks/useStatus';
 import { statusWarning } from './statusWarning';
 import { saveToStorage } from '../../storage';
+import type { ConversationModels } from '../chat/ChatView';
 
 const CONVERSATIONS_STORAGE_KEY = 'rca-conversations';
 const CHAT_MODEL_STORAGE_KEY = 'rca-current-chat-model';
@@ -173,22 +174,25 @@ export function StatusBar() {
       window.removeEventListener('rca-chat-active-model', handleActiveModel as EventListener);
   }, [currentModel, isChatRoute, selectMutation.isPending]);
 
+  const latestConversations = useRef<ConversationModels | null>(null);
   useEffect(() => {
     if (!isChatRoute) {
       return;
     }
 
-    const syncConversationModel = () => {
-      const raw = window.localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
-      if (!raw) {
+    const syncConversationModel = (event?: Event) => {
+      const detail = (event as CustomEvent<ConversationModels> | undefined)?.detail;
+      if (detail) {
+        latestConversations.current = detail;
+      }
+      // The chat's own copy once it has sent one: the stored copy is stale when a save failed.
+      const raw = latestConversations.current ? null : window.localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
+      if (!latestConversations.current && !raw) {
         return;
       }
 
       try {
-        const parsed = JSON.parse(raw) as {
-          activeConversationId?: string;
-          conversations?: Array<{ id: string; model?: string }>;
-        };
+        const parsed = latestConversations.current ?? (JSON.parse(raw as string) as ConversationModels);
 
         const activeId = parsed.activeConversationId;
         const conversations = parsed.conversations ?? [];

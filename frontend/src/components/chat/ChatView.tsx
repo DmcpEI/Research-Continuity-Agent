@@ -6,6 +6,12 @@ import { useSources } from '../../hooks/useSources';
 import { chatSuggestions } from './suggestions';
 import { saveToStorage } from '../../storage';
 
+// What the status bar needs to follow the active conversation's model.
+export type ConversationModels = {
+  activeConversationId?: string;
+  conversations?: Array<{ id: string; model?: string }>;
+};
+
 export type Conversation = {
   id: string;
   title: string;
@@ -235,7 +241,15 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
     };
 
     setStorageFull(!saveToStorage(STORAGE_KEY, JSON.stringify(persistedState)));
-    window.dispatchEvent(new CustomEvent('rca-conversations-updated'));
+    // The event carries the conversations' models: after a failed save the stored copy is stale.
+    window.dispatchEvent(
+      new CustomEvent<ConversationModels>('rca-conversations-updated', {
+        detail: {
+          activeConversationId,
+          conversations: computedConversations.map(({ id, model }) => ({ id, model })),
+        },
+      }),
+    );
   }, [
     activeConversationId,
     computedConversations,
