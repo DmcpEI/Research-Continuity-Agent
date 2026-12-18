@@ -261,10 +261,13 @@ def create_app(
         if isinstance(latest_path, str) and latest_path:
             paths.add(latest_path)
 
-        # Removed from the library first: if the graph step fails, nothing is gone.
-        chunk_ids = store.delete_source(source_id)
+        # Vectors first, then the graph: if either fails, the source is still in the library and
+        # removing it again finishes the job. Graph first left orphaned vectors when the vector
+        # step failed, and the source could no longer be removed (404).
+        chunk_ids = store.list_source_chunk_ids(source_id)
         if chunk_ids:
             vectors.delete_texts(chunk_ids)
+        store.delete_source(source_id)
 
         uploads = upload_dir.resolve()
         file_deleted = False

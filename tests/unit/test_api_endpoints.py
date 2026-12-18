@@ -1693,3 +1693,31 @@ def test_a_link_in_the_uploads_folder_to_a_user_file_never_deletes_that_file(
 
     assert response.json()["file_deleted"] is False
     assert user_file.read_text() == "# Keep\nMine.\n" and link.is_symlink()
+
+
+def test_a_failed_vector_delete_leaves_the_source_whole_so_removing_it_again_works(
+    tmp_path: Path,
+) -> None:
+    # The graph was deleted first: a failing vector delete answered 500, the source was gone
+    # (a retry said 404) and its vectors stayed behind with nothing pointing at them.
+    client, flow = _client_with_ingest(tmp_path)
+    note = tmp_path / "notes" / "conveyor.md"
+    note.parent.mkdir()
+    note.write_text("# Conveyor\nThe belt moves at 0.3 metres per second.\n")
+    result = flow.ingest_path(note)
+    vectors = flow.vector_store
+    real_delete = vectors.delete_texts
+
+    def failing_delete(ids):
+        raise RuntimeError("vector store unavailable")
+
+    vectors.delete_texts = failing_delete
+    try:
+        assert client.delete(f"/sources/{result.source_id}").status_code == 500
+        assert client.get(f"/sources/{result.source_id}").status_code == 200
+        assert flow.graph_store.list_source_chunk_ids(result.source_id) == result.chunk_ids
+    finally:
+        vectors.delete_texts = real_delete
+
+    assert client.delete(f"/sources/{result.source_id}").status_code == 200
+    assert client.get(f"/sources/{result.source_id}").status_code == 404
