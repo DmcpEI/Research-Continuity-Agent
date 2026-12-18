@@ -254,3 +254,66 @@ def test_list_source_titles_returns_sources_only(tmp_path) -> None:
     )
 
     assert store.list_source_titles() == {source_id: "A_Survey"}
+
+
+class _TracingStore(GraphStore):
+    """Records every SQL statement the store runs."""
+
+    statements: list[str] = []
+
+    def connect(self):
+        connection = super().connect()
+        connection.set_trace_callback(type(self).statements.append)
+        return connection
+
+
+def test_opening_a_healthy_store_does_not_rebuild_the_search_index(tmp_path) -> None:
+    # Every open rebuilt the whole FTS index: 6.8 s at 2,492 papers, paid by the server start and by
+    # every rca-ingest or rca-query process (step 30).
+    path = tmp_path / "graph.sqlite3"
+    GraphStore(path).upsert_node(
+        Node(id="src:pdf/a", kind=NodeKind.paper, title="Suction grippers", text="Vacuum cups.")
+    )
+    _TracingStore.statements = []
+
+    store = _TracingStore(path)
+
+    assert not [sql for sql in _TracingStore.statements if "rebuild" in sql]
+    assert [node.id for node in store.search_nodes("vacuum")] == ["src:pdf/a"]
+
+
+def test_a_store_from_before_full_text_search_is_indexed_when_opened(tmp_path) -> None:
+    import sqlite3
+
+    path = tmp_path / "graph.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,"
+            " text TEXT, metadata TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO nodes VALUES ('src:pdf/old', 'paper', 'Old paper', 'Conveyor belts.',"
+            " '{}', '2026-01-01T00:00:00+00:00')"
+        )
+
+    store = GraphStore(path)
+
+    assert [node.id for node in store.search_nodes("conveyor")] == ["src:pdf/old"]
+
+
+def test_a_missing_search_trigger_is_restored_and_the_index_caught_up(tmp_path) -> None:
+    path = tmp_path / "graph.sqlite3"
+    store = GraphStore(path)
+    with store.connect() as connection:
+        connection.execute("DROP TRIGGER nodes_ai")
+    store.upsert_node(Node(id="src:pdf/b", kind=NodeKind.paper, title="Bins", text="Packing items"))
+
+    reopened = GraphStore(path)
+    reopened.upsert_node(
+        Node(id="src:pdf/c", kind=NodeKind.paper, title="Cups", text="Packing items")
+    )
+
+    assert sorted(node.id for node in reopened.search_nodes("packing")) == [
+        "src:pdf/b",
+        "src:pdf/c",
+    ]

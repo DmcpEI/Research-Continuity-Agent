@@ -57,11 +57,23 @@ class GraphStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    _FTS_OBJECTS = ("nodes_fts", "nodes_ai", "nodes_ad", "nodes_au")
+
     def create_schema(self) -> None:
         schema_sql = self.schema_path.read_text(encoding="utf-8")
         with self.connect() as connection:
+            present = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE name IN (?, ?, ?, ?)", self._FTS_OBJECTS
+                )
+            }
             connection.executescript(schema_sql)
-            self._sync_fts_index(connection)
+            # The triggers keep the index current on every write, so a full rebuild (6.8 s at
+            # 2,492 papers) is only needed when the table or a trigger was missing, or the index
+            # holds fewer documents than there are nodes (damaged).
+            if present != set(self._FTS_OBJECTS) or not self._fts_index_complete(connection):
+                self._sync_fts_index(connection)
 
     def upsert_node(self, node: Node) -> None:
         with self.connect() as connection:
@@ -573,6 +585,13 @@ class GraphStore:
             )
             for row in rows
         ]
+
+    @staticmethod
+    def _fts_index_complete(connection: sqlite3.Connection) -> bool:
+        """One indexed document per node: FTS5 keeps a row per document in its docsize table."""
+        nodes = connection.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
+        indexed = connection.execute("SELECT COUNT(*) FROM nodes_fts_docsize").fetchone()[0]
+        return nodes == indexed
 
     @staticmethod
     def _sync_fts_index(connection: sqlite3.Connection) -> None:
