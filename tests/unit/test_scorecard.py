@@ -37,6 +37,7 @@ def _result(rid: str, *, answerable=True, abstained=False, correct=False, retrie
         "outcome": kw.get("outcome", "not_found" if abstained else "answered"),
         "failure_labels": [],
         "warnings": ["rewrite skipped: proper_noun query"] if answerable else [],
+        "cut_off": False,
     }
 
 
@@ -190,6 +191,9 @@ def _set(path: tuple, value):
         _set(("results", 0, "warnings"), ["some new warning nobody listed"]),
         _set(("results", 0, "failure_labels"), ["llm_abstained", "facts_check_failed"]),
         _set(("results", 0, "warnings"), KeyError),
+        # step 31: an answer stopped by the length limit is not a complete answer
+        _set(("results", 0, "cut_off"), True),
+        _set(("results", 0, "cut_off"), KeyError),
         # question set not pinned
         _set(("golden_sha256",), "0" * 64),
         _set(("golden_sha256",), KeyError),

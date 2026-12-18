@@ -73,6 +73,7 @@ class EvaluationCaseResult(BaseModel):
     context_sources: list[str] = Field(default_factory=list)
     failure_stage: str = "ok"
     warnings: list[str] = Field(default_factory=list)  # trace warnings, incl. fallbacks
+    cut_off: bool = False  # the answer stopped at the token limit (step 31)
     latency_ms: float
     trace_path: str | None = None
     error: str | None = None
@@ -200,6 +201,7 @@ def evaluate_pair(
                 missing_keywords=missing_keywords,
                 failure_labels=generated.failure_labels,
                 warnings=list(generated.trace.warnings) if generated.trace else [],
+                cut_off=generated.cut_off,
                 retrieved_sources=retrieved_sources,
                 context_sources=context_sources,
                 failure_stage=classify_failure_stage(

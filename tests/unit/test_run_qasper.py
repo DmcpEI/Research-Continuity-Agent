@@ -223,6 +223,7 @@ class _Flow:
             answer=text,
             citations=[SimpleNamespace(source_id="src:pdf/p")] if outcome == "answered" else [],
             trace=trace,
+            cut_off=text.endswith(" and"),  # a reply that stopped mid-sentence at the limit
         )
 
 
@@ -454,3 +455,25 @@ def test_summarize_counts_evidence_in_cited_passages_over_answered_questions():
     share = rq.summarize(records)["evidence_in_cited_passages"]
 
     assert (share["hits"], share["n"]) == (1, 2)
+
+
+def test_a_cut_off_answer_is_recorded_and_counted(tmp_path):
+    graph = SimpleNamespace(get_node=lambda node_id: SimpleNamespace(text="passage"))
+    flow = _Flow(
+        graph,
+        {
+            "Q1": ("answered", "220 dialogs were collected and", ["c1"], True),
+            "Q2": ("answered", "220 dialogs.", ["c1"], True),
+            "Q3": ("answered", "Mixed question answered.", ["c1"], True),
+            "Q4": ("not_found", "No.", ["c1"], True),
+        },
+    )
+    data = _paper_data()
+
+    records = rq.ask(flow, ["p1"], data, {"p1": {"source_id": "src:pdf/p"}}, tmp_path / "a.jsonl")
+    # a record resumed from a checkpoint older than the field is left out, not counted as whole
+    old = {k: v for k, v in records[1].items() if k != "cut_off"}
+    summary = rq.summarize([*records, old])
+
+    assert [r["cut_off"] for r in records] == [True, False, False, False]
+    assert (summary["answers_cut_off"]["hits"], summary["answers_cut_off"]["n"]) == (1, 4)

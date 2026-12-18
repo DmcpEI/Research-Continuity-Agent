@@ -150,7 +150,11 @@ def test_harness_records_provenance_and_stamps_corpus_version_on_traces(tmp_path
 
         def generate_answer(self, query: str) -> GeneratedAnswer:
             return GeneratedAnswer(
-                query=query, answer="answer", outcome="unverified", trace=QueryTrace(query=query)
+                query=query,
+                answer="answer",
+                outcome="unverified",
+                trace=QueryTrace(query=query),
+                cut_off=True,
             )
 
     golden = tmp_path / "golden.json"
@@ -173,6 +177,7 @@ def test_harness_records_provenance_and_stamps_corpus_version_on_traces(tmp_path
     assert provenance["index_degraded_during_run"] is False
     assert provenance["code"]["commit"]
     assert payload["results"][0]["error"] is None, payload["results"][0]["error"]
+    assert payload["results"][0]["cut_off"] is True  # step 31
     trace = json.loads(Path(payload["results"][0]["trace_path"]).read_text(encoding="utf-8"))
     assert trace["corpus_version"] == version
 

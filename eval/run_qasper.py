@@ -267,6 +267,8 @@ def _ask_one(flow, graph, question: dict, text: str, source_id: str, trace_type)
     return record | {
         "outcome": answer.outcome.value,
         "answer": answer.answer,
+        # Stopped by the token limit, so it may be incomplete (step 31).
+        "cut_off": answer.cut_off,
         "cited_sources": [citation.source_id for citation in answer.citations],
         "context_node_ids": list(context_ids),
         "own_paper_cited": source_id in {citation.source_id for citation in answer.citations},
@@ -353,6 +355,7 @@ def summarize(records: list[dict]) -> dict[str, Any]:
     unanswerable = [r for r in asked if r["kind"] == "unanswerable"]
     with_evidence = [r for r in answerable if r["evidence_hit"] is not None]
     read = [r for r in with_evidence if r["model_ran"]]
+    cut_recorded = [r for r in asked if "cut_off" in r]
     cited_scored = [
         r for r in answerable if r["outcome"] in ANSWERED and r.get("evidence_in_cited") is not None
     ]
@@ -368,6 +371,8 @@ def summarize(records: list[dict]) -> dict[str, Any]:
         "evidence_in_cited_passages": share(
             sum(r["evidence_in_cited"] for r in cited_scored), len(cited_scored)
         ),
+        # Replies stopped by the token limit, over records that say (step 31).
+        "answers_cut_off": share(sum(r["cut_off"] for r in cut_recorded), len(cut_recorded)),
         "answerable_answered_citing_its_paper": share(
             sum(r["outcome"] in ANSWERED and r["own_paper_cited"] for r in answerable),
             len(answerable),

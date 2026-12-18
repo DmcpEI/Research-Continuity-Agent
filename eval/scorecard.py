@@ -106,6 +106,13 @@ def check_run(run: dict[str, Any], root: Path = Path(".")) -> list[str]:
     fell_back = {rid: warnings for rid, warnings in fell_back.items() if warnings}
     if fell_back:
         problems.append(f"components fell back during the run: {fell_back}")
+    # Step 31: a reply stopped by the token limit is not a complete answer. Runs from before the
+    # field cannot show they had none.
+    if any("cut_off" not in r for r in results):
+        problems.append("answer cut-offs not recorded (run older than step 31)")
+    cut_off = [r.get("id") for r in results if r.get("cut_off")]
+    if cut_off:
+        problems.append(f"answers cut off at the token limit: {cut_off}")
     check_failed = [
         r.get("id") for r in results if "facts_check_failed" in r.get("failure_labels", [])
     ]
