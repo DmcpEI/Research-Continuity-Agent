@@ -24,6 +24,18 @@ class ChatResponse(BaseModel):
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
+def stopped_at_length(raw: Any) -> bool:
+    """Whether the server stopped the reply at its token limit (Ollama `done_reason`, OpenAI-style
+    `finish_reason`), so the text may end mid-sentence. Anything unreadable counts as finished."""
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("done_reason") == "length":
+        return True
+    choices = raw.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices else None
+    return isinstance(first, dict) and first.get("finish_reason") == "length"
+
+
 class ToolChatResponse(BaseModel):
     text: str = ""
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)

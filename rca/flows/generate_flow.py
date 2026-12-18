@@ -22,7 +22,13 @@ from rca.flows.facts_check import (
     parse_facts,
 )
 from rca.flows.retrieve_flow import RetrievalBundle, RetrieveFlow
-from rca.llm.client import ChatMessage, ChatResponse, EchoLLMClient, LLMClient
+from rca.llm.client import (
+    ChatMessage,
+    ChatResponse,
+    EchoLLMClient,
+    LLMClient,
+    stopped_at_length,
+)
 from rca.llm.factory import get_llm_client
 from rca.retrieval.query_classifier import QueryType, classify_query
 
@@ -73,6 +79,9 @@ class GeneratedAnswer(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     failure_labels: list[str] = Field(default_factory=list)
     trace: QueryTrace | None = None
+    # The model's reply was stopped by the token limit, so the shown text may be incomplete; the
+    # outcome still says how what it does say is supported.
+    cut_off: bool = False
 
     # Derived from outcome so the two flags can never contradict it or each other.
     @computed_field
@@ -228,6 +237,7 @@ Rules:
                 outcome=AnswerOutcome.conversational,
                 citations=[],
                 trace=trace,
+                cut_off=bool(response.text.strip()) and stopped_at_length(response.raw),
             )
 
         # Step 1: retrieve grounded context
@@ -323,6 +333,7 @@ Rules:
             )
         )
         self._accumulate_usage(trace, response.raw)
+        cut_off = stopped_at_length(response.raw)
 
         # Step 4: extract citations from response
         answer_text = canonical_citation_markers(
@@ -355,6 +366,8 @@ Rules:
                 citations=[],
                 failure_labels=abstention.failure_labels + self._rerank_labels(bundle),
                 trace=trace,
+                # Only the model's own words can be cut off, not RCA's refusal text.
+                cut_off=cut_off and abstention.answer not in (None, self.UNSUPPORTED_ANSWER),
             )
 
         grounded = grounding.valid
@@ -370,6 +383,7 @@ Rules:
         trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
 
         if not self._strip_citation_markers(answer_text) and bundle.hits:
+            cut_off = False  # RCA's own message replaces the empty reply below
             logger.warning("Empty model answer for query %r (raw=%r)", query, answer_text)
             top = citations[0] if citations else None
             title = top.title if top else bundle.hits[0].title
@@ -402,6 +416,7 @@ Rules:
             + (["facts_check_failed"] if facts_failed else [])
             + self._rerank_labels(bundle),
             trace=trace,
+            cut_off=cut_off,
         )
 
     def _answer_call(

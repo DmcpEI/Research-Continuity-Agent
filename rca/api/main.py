@@ -726,6 +726,7 @@ def _chat_payload(result: GeneratedAnswer, model: str) -> dict[str, Any]:
         "grounded": result.grounded,
         "trace": result.trace.model_dump(mode="json") if result.trace else None,
         "failure_labels": result.failure_labels,
+        "cut_off": result.cut_off,
         "active_source_ids": _active_source_ids(result),
         "model": result.trace.model if result.trace and result.trace.model else model,
     }

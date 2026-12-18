@@ -1311,3 +1311,93 @@ def test_a_cited_source_block_keeps_its_text_without_pages() -> None:
     [passage] = result.citations[0].passages
     assert passage.node_id == "src:pdf/jampacker" and passage.text.startswith("JamPacker uses")
     assert passage.page_start is None and passage.page_end is None
+
+
+class _CutOffLLM(StubLLMClient):
+    """The answer call (the last one) stops at the length limit; earlier calls finish."""
+
+    def __init__(self, responses: list[str] | None = None, reason: str = "length") -> None:
+        super().__init__(responses)
+        self.reason = reason
+
+    def chat(self, messages):
+        response = super().chat(messages)
+        if self.calls == len(self.responses):
+            response.raw["done_reason"] = self.reason
+        return response
+
+
+def test_an_answer_stopped_by_the_length_limit_says_it_is_cut_off() -> None:
+    # Step 22's synth-003 ended mid-sentence at 512 tokens and scored as a complete answer.
+    llm = _CutOffLLM(
+        ["rewrite", "JamPacker combines planning and recovery modules [[1]] but still suffer from"]
+    )
+    result = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+        _CONCEPTUAL
+    )
+
+    assert result.cut_off is True
+    assert result.outcome.value == "answered"  # what it says is still cited
+
+
+def test_an_answer_that_finished_is_not_cut_off() -> None:
+    llm = _CutOffLLM(
+        ["rewrite", "JamPacker combines planning and recovery modules [[1]]."], reason="stop"
+    )
+    result = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+        _CONCEPTUAL
+    )
+
+    assert result.cut_off is False
+
+
+def test_only_the_answer_call_decides_cut_off() -> None:
+    class _RewriteCutOff(StubLLMClient):
+        def chat(self, messages):
+            response = super().chat(messages)
+            if self.calls == 1:
+                response.raw["done_reason"] = "length"
+            return response
+
+    llm = _RewriteCutOff(["rewrite", "JamPacker combines planning and recovery modules [[1]]."])
+    result = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+        _CONCEPTUAL
+    )
+
+    assert result.cut_off is False
+
+
+def test_a_conversational_reply_stopped_by_the_limit_is_cut_off() -> None:
+    llm = _CutOffLLM(["We talked about JamPacker and"])
+    result = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+        "Why didn't you respond?"
+    )
+
+    assert result.outcome.value == "conversational"
+    assert result.cut_off is True
+
+
+def test_a_plain_refusal_is_never_cut_off() -> None:
+    # The reply was cut and then refused; RCA's own refusal text is what is shown, not the model's.
+    llm = _CutOffLLM(["rewrite", "JamPacker uses [[chk:made/up]] and then"])
+    result = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+        _CONCEPTUAL
+    )
+
+    assert result.abstained is True
+    assert result.cut_off is False
+
+
+def test_a_streamed_answer_stopped_by_the_limit_is_cut_off() -> None:
+    class _StreamCutOff(_CutOffLLM):
+        def chat_stream(self, messages, on_token):
+            response = self.chat(messages)
+            on_token(response.text)
+            return response
+
+    llm = _StreamCutOff(["rewrite", "JamPacker combines planning [[1]] and"])
+    result = GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+        _CONCEPTUAL, on_token=lambda _piece: None
+    )
+
+    assert result.cut_off is True

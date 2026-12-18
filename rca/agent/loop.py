@@ -11,7 +11,7 @@ from rca.agent.contracts import AgentResult, AgentTrace, StopReason, ToolCallTra
 from rca.agent.tools import ToolRegistry
 from rca.config.settings import Settings, get_settings
 from rca.flows.retrieve_flow import RetrieveFlow
-from rca.llm.client import ChatMessage, EchoLLMClient, LLMClient
+from rca.llm.client import ChatMessage, EchoLLMClient, LLMClient, stopped_at_length
 from rca.llm.factory import get_llm_client
 
 MAX_ITERATIONS = 10
@@ -102,6 +102,8 @@ class AgentLoop:
                     )
                     if not content:
                         self._note_empty_answer(response.raw, trace)
+                    else:
+                        self._note_cut_off(response.raw, trace)
                     trace.total_latency_ms = (perf_counter() - started_total) * 1000.0
                     answer = content or "I could not produce an answer from the available evidence."
                     return AgentResult(query=query, answer=answer, trace=trace)
@@ -117,6 +119,8 @@ class AgentLoop:
                     trace.stopped_reason = (
                         StopReason.final_answer if content else StopReason.unparsed_tool_call
                     )
+                    if content:
+                        self._note_cut_off(response.raw, trace)
                     trace.total_latency_ms = (perf_counter() - started_total) * 1000.0
                     fallback = (
                         content or "I could not parse the tool request produced by the model."
@@ -300,8 +304,14 @@ class AgentLoop:
             trace.warnings.append(
                 "model returned reasoning but no answer text (thinking enabled or unsupported)"
             )
-        if isinstance(raw, dict) and raw.get("done_reason") == "length":
+        if stopped_at_length(raw):
             trace.warnings.append("model output hit the token limit before answering")
+
+    @staticmethod
+    def _note_cut_off(raw: Any, trace: AgentTrace) -> None:
+        """Every exit that shows the model's text says when the token limit stopped it (step 31)."""
+        if stopped_at_length(raw):
+            trace.warnings.append("final answer cut off at the token limit")
 
     @staticmethod
     def _is_tool_calling_unsupported(exc: Exception) -> bool:
@@ -411,6 +421,8 @@ class AgentLoop:
             response = self.llm.chat(fallback_messages)
             self._accumulate_usage(trace, response.raw)
             answer = response.text.strip() or kb_trace.output
+            if response.text.strip():
+                self._note_cut_off(response.raw, trace)
         except Exception as fallback_exc:  # pragma: no cover - defensive path
             trace.warnings.append(f"fallback generation failed: {fallback_exc}")
             answer = (

@@ -1962,3 +1962,26 @@ def test_sources_costs_the_same_few_statements_for_any_library_size(tmp_path: Pa
         counts.append(len(statements))
 
     assert counts[0] == counts[1] <= 3, counts
+
+
+def test_chat_says_when_the_answer_was_cut_off(tmp_path: Path) -> None:
+    class CutOffGenerateFlow:
+        llm = object()
+        rewrite_llm = llm
+
+        def generate_answer(self, query, conversation_messages=None, on_stage=None, on_token=None):
+            return GeneratedAnswer(
+                query=query,
+                answer="JamPacker packs boxes and then [[src:pdf/jampacker]]",
+                outcome="answered",
+                citations=[Citation(source_id="src:pdf/jampacker", title="JamPacker", excerpt="x")],
+                cut_off=True,
+            )
+
+    client = TestClient(
+        create_app(settings=_settings_for(tmp_path), generate_flow=CutOffGenerateFlow())
+    )
+
+    assert client.post("/chat", json={"query": "What is JamPacker?"}).json()["cut_off"] is True
+    events = _sse_events(client.post("/chat/stream", json={"query": "What is JamPacker?"}).text)
+    assert events[-1][1]["cut_off"] is True

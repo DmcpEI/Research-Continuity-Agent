@@ -728,3 +728,60 @@ def test_clarification_reads_the_result_score_not_numbers_in_the_passage() -> No
         "search_knowledge_base", {"query": "my thesis results"}, output
     )
     assert clarification is not None
+
+
+def test_a_final_answer_stopped_by_the_length_limit_is_flagged() -> None:
+    cut = ToolChatResponse(
+        text="Run B failed because the batch", tool_calls=[], raw={"done_reason": "length"}
+    )
+    result = AgentLoop(registry=FakeRegistry(), llm_client=FakeLLM([cut])).run("Which run failed?")
+
+    assert result.answer == "Run B failed because the batch"
+    assert result.trace.stopped_reason == "final_answer"
+    assert "final answer cut off at the token limit" in result.trace.warnings
+
+
+def test_a_finished_final_answer_has_no_cut_off_warning() -> None:
+    done = ToolChatResponse(text="Run B failed.", tool_calls=[], raw={"done_reason": "stop"})
+    result = AgentLoop(registry=FakeRegistry(), llm_client=FakeLLM([done])).run("Which run failed?")
+
+    assert not any("cut off" in warning for warning in result.trace.warnings)
+
+
+def test_an_unparsed_tool_call_with_cut_off_text_is_flagged() -> None:
+    # On an OpenAI-style server a length cut truncates the tool call's arguments (step 31 review).
+    cut = ToolChatResponse(
+        text="Run B failed because the batch",
+        tool_calls=[{"function": {"name": "search_knowledge_base", "arguments": '{"query": "ru'}}],
+        raw={"choices": [{"finish_reason": "length"}]},
+    )
+    result = AgentLoop(registry=FakeRegistry(), llm_client=FakeLLM([cut])).run("Which run failed?")
+
+    assert result.answer == "Run B failed because the batch"
+    assert "final answer cut off at the token limit" in result.trace.warnings
+
+
+def test_the_fallback_without_tool_calling_flags_a_cut_off_answer() -> None:
+    class ToolCallingDropsLLM:
+        model = "m"
+
+        def chat_with_tools(self, messages, tools):
+            raise RuntimeError("connection reset")
+
+        def chat(self, messages):
+            return ChatResponse(
+                text="Ranked findings: 1. Run B failed because", raw={"done_reason": "length"}
+            )
+
+    result = AgentLoop(registry=FakeRegistry(), llm_client=ToolCallingDropsLLM()).run("Which?")
+
+    assert result.trace.stopped_reason == "fallback_no_tools"
+    assert result.answer == "Ranked findings: 1. Run B failed because"
+    assert "final answer cut off at the token limit" in result.trace.warnings
+
+
+def test_an_empty_answer_at_an_openai_style_length_limit_is_explained() -> None:
+    empty = ToolChatResponse(text="", tool_calls=[], raw={"choices": [{"finish_reason": "length"}]})
+    result = AgentLoop(registry=FakeRegistry(), llm_client=FakeLLM([empty])).run("hi")
+
+    assert "model output hit the token limit before answering" in result.trace.warnings

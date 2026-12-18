@@ -608,3 +608,48 @@ def test_chat_stream_rejects_a_stream_that_is_not_a_whole_reply(
 
     with pytest.raises(RuntimeError, match=message):
         client.chat_stream([ChatMessage(role="user", content="hi")], lambda piece: None)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({"done": True, "done_reason": "length"}, True),  # Ollama /api/chat
+        ({"done": True, "done_reason": "stop"}, False),
+        ({"choices": [{"finish_reason": "length", "message": {}}]}, True),  # OpenAI style
+        ({"choices": [{"finish_reason": "stop", "message": {}}]}, False),
+        ({}, False),
+        ({"choices": []}, False),
+        ({"choices": ["not a dict"]}, False),
+        ({"done_reason": None}, False),
+        (None, False),
+        ("length", False),
+    ],
+)
+def test_stopped_at_length_reads_both_server_styles(raw, expected) -> None:
+    from rca.llm.client import stopped_at_length
+
+    assert stopped_at_length(raw) is expected
+
+
+def test_a_streamed_reply_keeps_why_ollama_stopped(monkeypatch) -> None:
+    lines = [
+        json.dumps({"message": {"content": "It is cut"}, "done": False}).encode() + b"\n",
+        json.dumps({"message": {"content": " off"}, "done": True, "done_reason": "length"}).encode()
+        + b"\n",
+    ]
+
+    class _Response:
+        def __enter__(self):
+            return iter(lines)
+
+        def __exit__(self, *exc):
+            return False
+
+    client = OllamaLLMClient(base_url="http://ollama.test", model="m")
+    monkeypatch.setattr(client, "_open", lambda *args, **kwargs: _Response())
+    from rca.llm.client import stopped_at_length
+
+    response = client.chat_stream([ChatMessage(role="user", content="q")], lambda _piece: None)
+
+    assert response.text == "It is cut off"
+    assert stopped_at_length(response.raw)
