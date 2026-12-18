@@ -1,24 +1,22 @@
-.git
-.github
-.pytest_cache
-.ruff_cache
-.venv
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-.DS_Store
-.env
-.env.production
-eval/results
-htmlcov
-dist
-build
-frontend/node_modules
-# private local data and notes: never in an image
-.rca
-.rca-demo
-data
-.agent_handoff
-.claude
-CLAUDE.md
+# Allowlist: the build context holds only what the image runs (step 31a). Everything outside these
+# paths (eval data under eval/external, private notes, libraries, .env, tests) stays out, including
+# any file added later; inside them, hidden files, databases, caches and installs stay out too
+# (frontend/dist is served over HTTP). tests/unit/test_docker_context.py checks this with Docker.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!rca/
+!cli/
+!demo/papers.json
+!frontend/dist/
+# out again inside the shipped paths
+**/.*
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+**/node_modules

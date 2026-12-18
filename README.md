@@ -155,6 +155,7 @@ make check                   # ruff check, ruff format --check, pytest, frontend
 uv run pre-commit install    # pre-commit: ruff; pre-push: pytest + frontend checks
 ```
 
+The Docker image gets only what it runs: `.dockerignore` is an allowlist (`pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `rca/`, `cli/`, `demo/papers.json`, `frontend/dist/`), so evaluation data, notes and libraries never reach a build; `tests/unit/test_docker_context.py` checks it with Docker.
 
 `frontend/dist` is committed; if a push is blocked because the build rewrote it, commit the rebuilt files and push again.
 
