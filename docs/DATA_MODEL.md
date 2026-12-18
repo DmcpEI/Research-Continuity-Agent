@@ -169,6 +169,8 @@ CREATE TRIGGER nodes_au AFTER UPDATE ON nodes ...;
 
 The production lexical path now uses the FTS5 virtual table (`nodes_fts`) with BM25 ranking. The original token-wise `LIKE` query across `lower(title)` and `lower(coalesce(text, ''))` is still retained in `GraphStore.search_nodes_like()` for reference and regression testing because it documents the earlier production implementation. `RetrieveFlow` still applies exact word-token reranking on the returned lexical candidates to avoid partial-word false positives.
 
+The three triggers keep `nodes_fts` current on every insert, update and delete. Opening a `GraphStore` rebuilds the index only when the table or a trigger was missing before the schema ran, or when the index no longer holds exactly the nodes' rowids (count, sum and max of `nodes.rowid` against `nodes_fts_docsize.id`, one row per indexed document): a damaged index, or a database restored from a dump, which numbers the nodes again; an unconditional rebuild took 6.8 s at 2,492 papers on every open (step 30).
+
 ---
 
 ## Normalization
