@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import re
 from dataclasses import dataclass
@@ -171,8 +172,12 @@ class IngestFlow:
             vector_documents: list[str] = []
             vector_metadatas: list[dict[str, Any]] = []
 
-            for index, chunk_text in enumerate(self._chunk_content(payload["content"])):
+            page_starts = self._page_starts(payload)
+            for index, (chunk_text, start, end) in enumerate(
+                self._chunk_content(payload["content"])
+            ):
                 chunk_id = make_chunk_id(source_id, index)
+                pages = self._pages_of(page_starts, start, end) if page_starts else {}
                 chunk_ids.append(chunk_id)
 
                 chunk_nodes.append(
@@ -186,6 +191,7 @@ class IngestFlow:
                             "chunk_index": index,
                             "kind": payload["metadata"]["kind"],
                             "revision_id": revision_id,
+                            **pages,
                         },
                     )
                 )
@@ -491,7 +497,8 @@ class IngestFlow:
         )
         return metadata
 
-    def _chunk_content(self, content: str) -> list[str]:
+    def _chunk_content(self, content: str) -> list[tuple[str, int, int]]:
+        """(text, start, end) of each chunk; offsets index the stripped content, text excluded."""
         normalized = content.strip()
         if not normalized:
             return []
@@ -499,7 +506,7 @@ class IngestFlow:
         window = max(200, self.settings.chunk_size)
         overlap = min(self.settings.chunk_overlap, window // 2)
         cursor = 0
-        chunks: list[str] = []
+        chunks: list[tuple[str, int, int]] = []
 
         while cursor < len(normalized):
             limit = min(len(normalized), cursor + window)
@@ -511,9 +518,11 @@ class IngestFlow:
                         split = candidate + len(marker)
                         break
 
-            chunk = normalized[cursor:split].strip()
+            raw = normalized[cursor:split]
+            chunk = raw.strip()
             if chunk:
-                chunks.append(chunk)
+                start = cursor + len(raw) - len(raw.lstrip())
+                chunks.append((chunk, start, start + len(chunk)))
 
             if split >= len(normalized):
                 break
@@ -522,6 +531,31 @@ class IngestFlow:
             cursor = next_cursor
 
         return chunks
+
+    @staticmethod
+    def _page_starts(payload: dict[str, Any]) -> list[tuple[int, int]] | None:
+        """(offset, page number) where each PDF page starts in the stripped content.
+
+        None unless the page sections join to the content exactly as the extractor joined them,
+        so a page range is never a guess.
+        """
+        sections = payload.get("sections") or []
+        if not sections or not all(isinstance(section.get("page"), int) for section in sections):
+            return None
+        if "\n\n".join(section["text"] for section in sections) != payload["content"].strip():
+            return None
+        starts, offset = [], 0
+        for section in sections:
+            starts.append((offset, section["page"]))
+            offset += len(section["text"]) + 2
+        return starts
+
+    @staticmethod
+    def _pages_of(starts: list[tuple[int, int]], start: int, end: int) -> dict[str, int]:
+        offsets = [offset for offset, _page in starts]
+        first = starts[bisect.bisect_right(offsets, start) - 1][1]
+        last = starts[bisect.bisect_right(offsets, end - 1) - 1][1]
+        return {"page_start": first, "page_end": last}
 
     def _source_text_preview(self, content: str) -> str:
         normalized = content.strip()

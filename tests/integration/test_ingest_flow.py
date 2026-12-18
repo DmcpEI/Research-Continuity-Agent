@@ -532,3 +532,48 @@ def test_a_revision_whose_source_was_removed_does_not_make_its_file_unaddable(tm
 
     assert again.ingest_status != "unchanged" and again.chunk_ids
     assert store.get_node(first.source_id) is not None
+
+
+def test_a_pdf_passage_records_the_pages_it_comes_from(tmp_path) -> None:
+    # Page numbers were dropped at chunking, so a citation could not say where its passage is.
+    from tests.pdf_fixtures import make_pdf
+
+    words = [f"alpha{n}" for n in range(150)], [f"beta{n}" for n in range(150)]
+    path = tmp_path / "paged.pdf"
+    path.write_bytes(make_pdf([" ".join(words[0]), " ".join(words[1]), "gamma closing page"]))
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+
+    result = flow.ingest_path(path)
+
+    chunks = [flow.graph_store.get_node(chunk_id) for chunk_id in result.chunk_ids]
+    assert len(chunks) >= 3
+    for chunk in chunks:
+        first, last = chunk.metadata["page_start"], chunk.metadata["page_end"]
+        expected = {
+            page
+            for page, marker in ((1, "alpha"), (2, "beta"), (3, "gamma"))
+            if marker in chunk.text
+        }
+        assert (first, last) == (min(expected), max(expected))
+    assert chunks[0].metadata["page_start"] == 1 and chunks[-1].metadata["page_end"] == 3
+    assert any(chunk.metadata["page_start"] < chunk.metadata["page_end"] for chunk in chunks)
+
+
+def test_a_passage_without_pages_records_none(tmp_path) -> None:
+    # A note has no pages, and a PDF whose sections do not join to its text gets no guess.
+    from types import SimpleNamespace
+
+    from rca.extractors.pdf_extractor import PDFExtractor
+    from tests.pdf_fixtures import make_pdf
+
+    note = tmp_path / "plain.md"
+    note.write_text("# Plain\n\nA note about grippers.\n", encoding="utf-8")
+    path = tmp_path / "odd.pdf"
+    path.write_bytes(make_pdf(["first page", "second page"]))
+    real = PDFExtractor()
+    stub = SimpleNamespace(extract=lambda p: real.extract(p) | {"content": "rewritten text"})
+    flow = IngestFlow(settings=_settings_for(tmp_path), pdf_extractor=stub)
+
+    for result in (flow.ingest_path(note), flow.ingest_path(path)):
+        chunk = flow.graph_store.get_node(result.chunk_ids[0])
+        assert "page_start" not in chunk.metadata and "page_end" not in chunk.metadata
