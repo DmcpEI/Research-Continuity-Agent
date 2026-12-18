@@ -536,17 +536,21 @@ class IngestFlow:
     def _page_starts(payload: dict[str, Any]) -> list[tuple[int, int]] | None:
         """(offset, page number) where each PDF page starts in the stripped content.
 
-        None unless the page sections join to the content exactly as the extractor joined them,
-        so a page range is never a guess.
+        None unless the page sections join to the content as the extractor joined them, so a page
+        range is never a guess. Whitespace at the very start (a lone UTF-16 half becomes a space)
+        is stripped from the content, so offsets move back by that much; a page of nothing but
+        such whitespace starts where the next one does.
         """
         sections = payload.get("sections") or []
         if not sections or not all(isinstance(section.get("page"), int) for section in sections):
             return None
-        if "\n\n".join(section["text"] for section in sections) != payload["content"].strip():
+        joined = "\n\n".join(section["text"] for section in sections)
+        if joined.strip() != payload["content"].strip():
             return None
+        lead = len(joined) - len(joined.lstrip())
         starts, offset = [], 0
         for section in sections:
-            starts.append((offset, section["page"]))
+            starts.append((max(0, offset - lead), section["page"]))
             offset += len(section["text"]) + 2
         return starts
 

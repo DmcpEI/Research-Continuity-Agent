@@ -577,3 +577,36 @@ def test_a_passage_without_pages_records_none(tmp_path) -> None:
     for result in (flow.ingest_path(note), flow.ingest_path(path)):
         chunk = flow.graph_store.get_node(result.chunk_ids[0])
         assert "page_start" not in chunk.metadata and "page_end" not in chunk.metadata
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        ["\ud835First page words.", "Second page words.", "Third page words\ud835"],
+        ["\ud835", "Second page words.", "Third page words."],  # a page that is only a lone half
+    ],
+)
+def test_a_lone_surrogate_at_the_edge_keeps_the_page_numbers(tmp_path, pages) -> None:
+    # A lone UTF-16 half becomes a space; stripping the content dropped it there but not in the
+    # page's own text, so the pages no longer joined to the content and every page number was lost.
+    from types import SimpleNamespace
+
+    from rca.extractors.pdf_extractor import PDFExtractor
+    from tests.pdf_fixtures import make_pdf
+
+    path = tmp_path / "edge.pdf"
+    path.write_bytes(make_pdf(["placeholder"]))
+    real = PDFExtractor()
+    sections = [
+        {"heading": f"Page {n}", "text": text, "page": n} for n, text in enumerate(pages, 1)
+    ]
+    stub = SimpleNamespace(
+        extract=lambda p: real.extract(p) | {"content": "\n\n".join(pages), "sections": sections}
+    )
+    flow = IngestFlow(settings=_settings_for(tmp_path), pdf_extractor=stub)
+
+    result = flow.ingest_path(path)
+
+    [chunk] = [flow.graph_store.get_node(chunk_id) for chunk_id in result.chunk_ids]
+    first_with_words = 1 if pages[0].strip("\ud835") else 2
+    assert (chunk.metadata["page_start"], chunk.metadata["page_end"]) == (first_with_words, 3)
