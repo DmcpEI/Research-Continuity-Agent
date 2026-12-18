@@ -394,3 +394,63 @@ def test_checkpoint_name_separates_uncommitted_code_from_its_commit():
     )
     assert rq.checkpoint_name(other_edit, named=True) != rq.checkpoint_name(edited, named=True)
     assert rq.checkpoint_name({}, named=False) == "answers-unknown.jsonl"
+
+
+def test_ask_records_whether_the_evidence_is_in_the_cited_passages(tmp_path):
+    # Evidence in the context says retrieval found it; whether the answer cited it is step 29's
+    # question, and answers now keep the passages they cited.
+    evidence = "We collected 220 human-human dialogs on the Amazon Mechanical Turk platform."
+    graph = SimpleNamespace(get_node=lambda node_id: SimpleNamespace(text=evidence))
+
+    class Citing(_Flow):
+        def generate_answer(self, question, trace=None):
+            answer = super().generate_answer(question, trace)
+            text = {"Q1": evidence, "Q3": "Unrelated passage about grippers."}.get(question)
+            if text is not None:
+                passage = SimpleNamespace(node_id="chk:pdf/p:0001", text=text)
+                answer.citations = [SimpleNamespace(source_id="src:pdf/p", passages=[passage])]
+            return answer
+
+    flow = Citing(
+        graph,
+        {
+            "Q1": ("answered", "220 dialogs [[1]].", ["c1"], True),
+            "Q2": ("answered", "220 dialogs.", ["c1"], True),  # cited no passage it was shown
+            "Q3": ("answered", "220 dialogs.", ["c1"], True),
+            "Q4": ("not_found", "No.", ["c1"], True),
+        },
+    )
+    data = _paper_data()
+    data["p1"]["qas"][2] = _q(False, evidence=[evidence], qid="a4") | {"question": "Q3"}
+
+    records = rq.ask(flow, ["p1"], data, {"p1": {"source_id": "src:pdf/p"}}, tmp_path / "a.jsonl")
+
+    by_id = {r["question_id"]: r for r in records}
+    assert by_id["a1"]["cited_passages"] == ["chk:pdf/p:0001"]
+    assert by_id["a1"]["evidence_in_cited"] is True
+    assert by_id["a2"]["cited_passages"] == [] and by_id["a2"]["evidence_in_cited"] is False
+    assert by_id["a4"]["evidence_in_cited"] is False  # cited a passage without the evidence
+    assert by_id["a3"]["evidence_in_cited"] is None  # refused: nothing cited to look in
+
+
+def test_summarize_counts_evidence_in_cited_passages_over_answered_questions():
+    base = {"kind": "answerable", "own_paper_cited": True, "evidence_hit": True, "model_ran": True}
+    records = [
+        base | {"outcome": "answered", "evidence_in_cited": True, "answer_f1": 1, "seconds": 1},
+        base | {"outcome": "partial", "evidence_in_cited": False, "answer_f1": 1, "seconds": 1},
+        base | {"outcome": "not_found", "evidence_in_cited": None, "answer_f1": 0, "seconds": 1},
+        # resumed from a checkpoint written before the field existed: left out, not a miss
+        base | {"outcome": "answered", "answer_f1": 1, "seconds": 1},
+        base
+        | {
+            "outcome": "answered",
+            "evidence_hit": None,
+            "evidence_in_cited": None,
+            "answer_f1": 1,
+            "seconds": 1,
+        },
+    ]
+
+    share = rq.summarize(records)["evidence_in_cited_passages"]
+
+    assert (share["hits"], share["n"]) == (1, 2)

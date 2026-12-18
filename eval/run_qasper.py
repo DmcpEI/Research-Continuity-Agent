@@ -259,6 +259,11 @@ def _ask_one(flow, graph, question: dict, text: str, source_id: str, trace_type)
     context_ids = trace.context_node_ids if trace else []
     texts = [node.text or "" for node_id in context_ids if (node := graph.get_node(node_id))]
     refused = answer.outcome.value == "not_found"
+    # The passages the answer cited, as the model read them (step 29).
+    cited = [
+        passage for citation in answer.citations for passage in getattr(citation, "passages", [])
+    ]
+    evidence = text_evidence(question)
     return record | {
         "outcome": answer.outcome.value,
         "answer": answer.answer,
@@ -267,7 +272,12 @@ def _ask_one(flow, graph, question: dict, text: str, source_id: str, trace_type)
         "own_paper_cited": source_id in {citation.source_id for citation in answer.citations},
         # False when a gate refused before the model call: the context was selected, not read.
         "model_ran": any(stage.name == "llm_generate" for stage in (trace.stages if trace else [])),
-        "evidence_hit": evidence_hit(text_evidence(question), texts),
+        "evidence_hit": evidence_hit(evidence, texts),
+        "cited_passages": [passage.node_id for passage in cited],
+        # None for a refusal: there is no answer whose citations could hold the evidence.
+        "evidence_in_cited": None
+        if answer.outcome.value not in ANSWERED
+        else evidence_hit(evidence, [passage.text for passage in cited]),
         "answer_f1": token_f1(
             REFUSAL if refused else answer_text(answer.answer), gold_answers(question)
         ),
@@ -343,6 +353,9 @@ def summarize(records: list[dict]) -> dict[str, Any]:
     unanswerable = [r for r in asked if r["kind"] == "unanswerable"]
     with_evidence = [r for r in answerable if r["evidence_hit"] is not None]
     read = [r for r in with_evidence if r["model_ran"]]
+    cited_scored = [
+        r for r in answerable if r["outcome"] in ANSWERED and r.get("evidence_in_cited") is not None
+    ]
     return {
         "questions": len(records),
         "errors": len(records) - len(asked),
@@ -351,6 +364,10 @@ def summarize(records: list[dict]) -> dict[str, Any]:
             sum(r["evidence_hit"] for r in with_evidence), len(with_evidence)
         ),
         "evidence_reached_model": share(sum(r["evidence_hit"] for r in read), len(read)),
+        # Of answered questions with text evidence: the answer cited a passage that holds it.
+        "evidence_in_cited_passages": share(
+            sum(r["evidence_in_cited"] for r in cited_scored), len(cited_scored)
+        ),
         "answerable_answered_citing_its_paper": share(
             sum(r["outcome"] in ANSWERED and r["own_paper_cited"] for r in answerable),
             len(answerable),
