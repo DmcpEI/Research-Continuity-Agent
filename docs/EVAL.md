@@ -94,9 +94,11 @@ Reading it:
   two papers' object identification differs.
 - **Retrieval hit@5** comes from the same run (the top 5 of the final bundle), not from a
   separate ablation run; 33 of the 40 questions skip the rewrite as proper-noun queries.
-- **Not recorded as a fallback:** an empty model reply and a reply cut off at the token limit
-  leave no trace warning, so the scorecard cannot refuse a run that had them. This run had no
-  empty reply.
+- **Not recorded as a fallback:** an empty model reply leaves no trace warning, so the scorecard
+  cannot refuse a run that had one. This run had no empty reply. A reply cut off at the token
+  limit is recorded since step 31 (`cut_off` per question) and the scorecard refuses a run with
+  one, or a run older than the field; this run predates it, so the next published card needs a
+  new run.
 
 ---
 

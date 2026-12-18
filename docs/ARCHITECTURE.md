@@ -118,6 +118,8 @@ Grounded answer generation with citation enforcement.
 
    `grounded` and `abstained` are derived from the outcome (`answered` or `partial`, and `not_found`) and are still present in API payloads and eval artifacts. `/chat` returns `outcome`; the React badge reads it and shows a refusal as "No evidence found" instead of "Unverified". A client that does not know an outcome falls back to `grounded`, so an older build shows `partial` as "✓ Cited". A failed request is marked `error` by the client only.
 
+   **Cut off (step 31).** `cut_off` sits next to the outcome: the answer call stopped at the token limit (`num_predict` 512; Ollama `done_reason: "length"`, OpenAI-style `finish_reason: "length"`), so the shown text may end mid-sentence. It is set only when the model's own words are shown, never on RCA's refusal or fallback text, and does not change the outcome: what the reply does say is still checked and cited. `/chat` and the stream's final event return it, the answer shows "This answer was cut off at the length limit, so it may be incomplete.", and the agent adds the trace warning "final answer cut off at the token limit".
+
 **QueryTrace observability.** Each query builds a single in-memory `QueryTrace` that records the seven pipeline stages: `llm_rewrite`, `vector_search`, `graph_search`, `score_merge`, `expand_sources`, `cross_encoder_rerank`, and `llm_generate`, plus `facts_check` when a hedged reply is checked. The trace is attached to the returned `GeneratedAnswer` (and nested `RetrievalBundle` during retrieval), while persistence stays outside the core flows; the evaluation harness writes per-query trace files under `eval/results/traces/`.
 
 ### GraphStore (`rca/store/graph_store.py`)
