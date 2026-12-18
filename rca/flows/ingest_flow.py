@@ -339,6 +339,15 @@ class IngestFlow:
                 matched_revision=file_match,
                 record_revision=True,
             )
+        if file_match is not None and not self._is_current(file_match):
+            # An earlier version of the source (A after B): the library holds other text now.
+            return ResolvedSource(
+                source_id=file_match.source_id,
+                ingest_status=IngestStatus.updated,
+                matched_by="file_hash",
+                matched_revision=file_match,
+                record_revision=True,
+            )
         if file_match is not None:
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
@@ -355,7 +364,11 @@ class IngestFlow:
         if content_match is not None:
             return ResolvedSource(
                 source_id=content_match.source_id,
-                ingest_status=IngestStatus.unchanged,
+                ingest_status=(
+                    IngestStatus.unchanged
+                    if self._is_current(content_match)
+                    else IngestStatus.updated
+                ),
                 matched_by="content_hash",
                 matched_revision=content_match,
                 record_revision=True,
@@ -396,6 +409,11 @@ class IngestFlow:
             matched_by="new_source",
             record_revision=True,
         )
+
+    def _is_current(self, revision: SourceRevision) -> bool:
+        """The revision's text is what the library holds for its source now."""
+        latest = self.graph_store.find_latest_revision_for_source(revision.source_id)
+        return latest is not None and latest.content_sha256 == revision.content_sha256
 
     @staticmethod
     def _normalize_ingest_name(source_path: Path) -> str:

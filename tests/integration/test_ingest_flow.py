@@ -446,3 +446,48 @@ def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(
     assert "This ensured consistent performance" in stored
     # read by the same extractor, the file is unchanged again
     assert flow.ingest_path(path).ingest_status == "unchanged"
+
+
+@pytest.mark.parametrize("same_path", [True, False], ids=["same_file", "copy_elsewhere"])
+def test_adding_an_earlier_version_again_makes_it_current(tmp_path, same_path) -> None:
+    # A -> B -> A resolved as "unchanged" (A's hash matches revision 1), so the library kept B.
+    settings = _settings_for(tmp_path)
+    note_path = tmp_path / "gripper.md"
+    version_a = "# Gripper\n\nThe gripper uses four suction cups made of blue silicone.\n"
+    version_b = "# Gripper\n\nThe gripper uses two parallel fingers with tactile pads.\n"
+    ingest_flow = IngestFlow(settings=settings)
+
+    note_path.write_text(version_a, encoding="utf-8")
+    first = ingest_flow.ingest_path(note_path)
+    note_path.write_text(version_b, encoding="utf-8")
+    ingest_flow.ingest_path(note_path)
+    again_path = note_path if same_path else tmp_path / "copy" / "gripper.md"
+    again_path.parent.mkdir(exist_ok=True)
+    again_path.write_text(version_a, encoding="utf-8")
+    again = ingest_flow.ingest_path(again_path)
+
+    store = ingest_flow.graph_store
+    assert again.source_id == first.source_id and again.ingest_status == "updated"
+    assert "blue silicone" in store.get_node(again.chunk_ids[0]).text
+    revisions = store.list_source_revisions(first.source_id)
+    assert len(revisions) == 3 and revisions[-1].content_sha256 == revisions[0].content_sha256
+    assert store.get_node(first.source_id).metadata["current_revision_id"] == again.revision_id
+    vector_store = VectorStore(settings.vector_dir, settings.default_collection)
+    chunk_id = again.chunk_ids[0]
+    if vector_store._collection is not None:
+        [vector_text] = vector_store._collection.get(ids=[chunk_id])["documents"]
+    else:
+        vector_text = vector_store._documents[chunk_id]["document"]
+    assert "blue silicone" in vector_text
+
+
+def test_adding_the_current_version_again_stays_unchanged(tmp_path) -> None:
+    settings = _settings_for(tmp_path)
+    note_path = tmp_path / "gripper.md"
+    ingest_flow = IngestFlow(settings=settings)
+    note_path.write_text("# Gripper\n\nfour suction cups\n", encoding="utf-8")
+    ingest_flow.ingest_path(note_path)
+    note_path.write_text("# Gripper\n\ntwo fingers\n", encoding="utf-8")
+    ingest_flow.ingest_path(note_path)
+
+    assert ingest_flow.ingest_path(note_path).ingest_status == "unchanged"
