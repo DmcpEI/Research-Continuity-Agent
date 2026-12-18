@@ -317,3 +317,29 @@ def test_a_missing_search_trigger_is_restored_and_the_index_caught_up(tmp_path) 
         "src:pdf/b",
         "src:pdf/c",
     ]
+
+
+def test_a_store_restored_from_a_dump_finds_the_right_nodes(tmp_path) -> None:
+    # `sqlite3 old .dump | sqlite3 new` writes nodes without their rowids, so the restore numbers
+    # them 1..N while the index rows keep the old rowids; the counts still match (step 30 review).
+    # This builds that end state directly, as the sqlite3 CLI is not on every CI machine.
+    path = tmp_path / "graph.sqlite3"
+    store = GraphStore(path)
+    for node_id, text in [
+        ("src:pdf/a", "Apples"),
+        ("src:pdf/b", "Bananas"),
+        ("src:pdf/c", "Cherries"),
+    ]:
+        store.upsert_node(Node(id=node_id, kind=NodeKind.paper, title=node_id, text=text))
+    with store.connect() as connection:
+        connection.execute("DELETE FROM nodes WHERE id = 'src:pdf/a'")  # rowid 1 becomes a gap
+        connection.executescript(
+            "DROP TRIGGER nodes_ai; DROP TRIGGER nodes_ad; DROP TRIGGER nodes_au;"
+            " UPDATE nodes SET rowid = rowid - 1;"
+        )
+        connection.executescript(store.schema_path.read_text(encoding="utf-8"))  # triggers back
+
+    reopened = GraphStore(path)
+
+    assert [node.id for node in reopened.search_nodes("cherries")] == ["src:pdf/c"]
+    assert [node.id for node in reopened.search_nodes("bananas")] == ["src:pdf/b"]

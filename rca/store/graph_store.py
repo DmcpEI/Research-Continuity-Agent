@@ -72,7 +72,7 @@ class GraphStore:
             connection.executescript(schema_sql)
             # The triggers keep the index current on every write, so a full rebuild (6.8 s at
             # 2,492 papers) is only needed when the table or a trigger was missing, or the index
-            # holds fewer documents than there are nodes (damaged).
+            # no longer holds exactly the nodes' rowids (damaged, or restored from a dump).
             if present != set(self._FTS_OBJECTS) or not self._fts_index_complete(connection):
                 self._sync_fts_index(connection)
 
@@ -643,10 +643,15 @@ class GraphStore:
 
     @staticmethod
     def _fts_index_complete(connection: sqlite3.Connection) -> bool:
-        """One indexed document per node: FTS5 keeps a row per document in its docsize table."""
-        nodes = connection.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
-        indexed = connection.execute("SELECT COUNT(*) FROM nodes_fts_docsize").fetchone()[0]
-        return nodes == indexed
+        """The index holds one document per node, under the node's rowid. FTS5 keeps a docsize row
+        per document; comparing count, sum and max of the rowids also catches a dump-and-restore,
+        which numbers the nodes 1..N again while the index keeps the old rowids (11 ms at 146,810
+        nodes, via idx_nodes_kind)."""
+        nodes = connection.execute("SELECT COUNT(*), SUM(rowid), MAX(rowid) FROM nodes").fetchone()
+        indexed = connection.execute(
+            "SELECT COUNT(*), SUM(id), MAX(id) FROM nodes_fts_docsize"
+        ).fetchone()
+        return tuple(nodes) == tuple(indexed)
 
     @staticmethod
     def _sync_fts_index(connection: sqlite3.Connection) -> None:
