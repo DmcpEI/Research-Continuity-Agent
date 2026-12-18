@@ -385,7 +385,8 @@ def test_retrieve_reserves_last_slot_for_new_source_after_rerank() -> None:
             return []
 
         def get_node(self, node_id: str) -> Node | None:
-            return None
+            # Every vector hit is a passage in the library (retrieval reads hits from the graph).
+            return Node(id=node_id, kind=NodeKind.chunk, title=node_id, text=f"text of {node_id}")
 
         def list_edges(self, node_id: str) -> list[Edge]:
             return []
@@ -455,7 +456,8 @@ def test_retrieve_applies_configured_reserve_floor() -> None:
             return []
 
         def get_node(self, node_id: str) -> Node | None:
-            return None
+            # Every vector hit is a passage in the library (retrieval reads hits from the graph).
+            return Node(id=node_id, kind=NodeKind.chunk, title=node_id, text=f"text of {node_id}")
 
         def list_edges(self, node_id: str) -> list[Edge]:
             return []
@@ -765,7 +767,8 @@ def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
             return []
 
         def get_node(self, node_id: str) -> Node | None:
-            return None
+            # Every vector hit is a passage in the library (retrieval reads hits from the graph).
+            return Node(id=node_id, kind=NodeKind.chunk, title=node_id, text=f"text of {node_id}")
 
         def list_edges(self, node_id: str) -> list[Edge]:
             return []
@@ -972,3 +975,67 @@ def test_a_question_that_is_only_the_reference_searches_the_paper_with_the_whole
     flow.retrieve("The VLM survey?", limit=2)
 
     assert flow.vector_store.within_query == ("The VLM survey?", SURVEY)
+
+
+def _flow_with_vector_results(results, nodes):
+    class StubVectorStore:
+        backend_warning = None
+
+        def query(self, query, limit=10, source_id=None):
+            return results
+
+    class StubGraphStore:
+        def search_nodes(self, query, limit=10):
+            return []
+
+        def get_node(self, node_id):
+            return nodes.get(node_id)
+
+        def list_edges(self, node_id):
+            return []
+
+        def list_source_titles(self):
+            return {}
+
+    return RetrieveFlow(
+        settings=SimpleNamespace(enable_reranker=False, rerank_skip_enabled=False),
+        graph_store=StubGraphStore(),
+        vector_store=StubVectorStore(),
+    )
+
+
+def test_a_vector_hit_whose_passage_left_the_library_is_not_returned() -> None:
+    # Removing a source while the vector delete failed left its vectors, and retrieval built a hit
+    # from the vector's own copy of the text: the removed note could still be cited.
+    kept = Node(id="chk:note/kept:0000", kind=NodeKind.chunk, title="Kept", text="kept text")
+    flow = _flow_with_vector_results(
+        [
+            VectorQueryResult(
+                id="chk:note/removed:0000", score=0.9, document="removed", metadata={}
+            ),
+            VectorQueryResult(id=kept.id, score=0.8, document="kept text", metadata={}),
+        ],
+        {kept.id: kept},
+    )
+    trace = QueryTrace(query="q")
+
+    hits = flow.retrieve("conveyor belt speed", limit=5, trace=trace).hits
+
+    assert [hit.node_id for hit in hits] == [kept.id]
+    assert any("no longer in the library" in warning for warning in trace.warnings)
+
+
+def test_a_vector_hit_reads_its_text_from_the_library_not_the_vector_copy() -> None:
+    # After an update whose vector delete failed, the vector store still held the old text under
+    # the passage id; the hit handed that old text to the answer model.
+    node = Node(
+        id="chk:note/bag:0000", kind=NodeKind.chunk, title="Bag #1", text="plastic bags, two clamps"
+    )
+    flow = _flow_with_vector_results(
+        [VectorQueryResult(id=node.id, score=0.9, document="paper bags, vacuum pad", metadata={})],
+        {node.id: node},
+    )
+
+    [hit] = flow.retrieve("paper vacuum", limit=5).hits
+
+    assert hit.text == "plastic bags, two clamps" and "vacuum" not in hit.excerpt

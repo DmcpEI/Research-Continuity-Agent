@@ -296,9 +296,18 @@ class RetrieveFlow:
             )
 
         merge_started = perf_counter() if trace is not None else None
+        missing = 0
         for result in vector_results:
-            self._merge_vector_hit(hit_map, result, score_scale=vector_scale)
-            hit_stages.setdefault(result.id, "vector")
+            if self._merge_vector_hit(hit_map, result, score_scale=vector_scale):
+                hit_stages.setdefault(result.id, "vector")
+            else:
+                missing += 1
+        if missing and trace is not None:
+            # The vector store still holds passages the library removed (a vector delete that
+            # failed): they rank nothing and are never returned.
+            self._append_warning(
+                trace, f"{missing} vector hits point at passages no longer in the library"
+            )
 
         for node in lexical_nodes:
             lexical_score = self._lexical_score(
@@ -496,11 +505,14 @@ class RetrieveFlow:
         hit_map: dict[str, RetrievalHit],
         result: VectorQueryResult,
         score_scale: float = 1.0,
-    ) -> None:
+    ) -> bool:
+        """Add a vector hit, read from the graph; False when the graph has no such passage.
+
+        The graph is the library: the vector store only ranks. Its copy of the text can be older
+        (an update whose vector write failed) or of a passage already removed."""
         node = self.graph_store.get_node(result.id)
-        title = node.title if node else result.metadata.get("title", result.id)
-        metadata = node.metadata if node else result.metadata
-        excerpt = result.document[:240]
+        if node is None:
+            return False
         score = result.score * score_scale
 
         current = hit_map.get(result.id)
@@ -508,11 +520,12 @@ class RetrieveFlow:
             hit_map[result.id] = RetrievalHit(
                 node_id=result.id,
                 score=score,
-                title=title,
-                excerpt=excerpt,
-                text=result.document,
-                metadata=metadata,
+                title=node.title,
+                excerpt=(node.text or "")[:240],
+                text=node.text or "",
+                metadata=node.metadata,
             )
+        return True
 
     def _repeats_first_chunk(self, hit: RetrievalHit) -> bool:
         """A src: node whose text is its first chunk's text adds nothing a chunk cannot."""
