@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -165,7 +166,8 @@ class GraphStore:
             row = connection.execute(
                 """
                 SELECT id FROM nodes
-                WHERE kind != 'chunk' AND json_extract(metadata, '$.file_sha256') = ?
+                WHERE (kind < 'chunk' OR kind > 'chunk')  -- not a chunk, via idx_nodes_kind
+                    AND json_extract(metadata, '$.file_sha256') = ?
                 ORDER BY created_at ASC
                 LIMIT 1
                 """,
@@ -410,6 +412,59 @@ class GraphStore:
                 (ingest_name,),
             ).fetchone()
         return self._row_to_revision(row)
+
+    def list_source_summaries(self) -> list[dict[str, Any]]:
+        """Every source (non-chunk node), newest first, with what the library list shows, in one
+        statement: /sources made five per source (12,437 at 2,492 papers)."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    n.id,
+                    n.title,
+                    n.kind,
+                    n.metadata,
+                    (
+                        SELECT COUNT(*) FROM edges AS e
+                        WHERE e.source = n.id AND e.kind = 'contains'
+                    ) AS chunk_count,
+                    (
+                        SELECT r.created_at FROM source_revisions AS r
+                        WHERE r.source_id = n.id
+                        ORDER BY r.revision_number DESC
+                        LIMIT 1
+                    ) AS latest_revision_created_at,
+                    EXISTS (
+                        SELECT 1 FROM source_revisions AS r
+                        WHERE r.revision_id = json_extract(n.metadata, '$.current_revision_id')
+                    ) AS revision_committed
+                FROM nodes AS n
+                -- Not a chunk, written as two ranges so idx_nodes_kind is used: != scans every
+                -- node, chunk text included (550 MB at 2,492 papers).
+                WHERE n.kind < 'chunk' OR n.kind > 'chunk'
+                ORDER BY n.created_at DESC
+                """
+            ).fetchall()
+        summaries = []
+        for row in rows:
+            metadata = json.loads(row["metadata"])
+            created = row["latest_revision_created_at"]
+            summaries.append(
+                {
+                    "id": row["id"],
+                    "title": row["title"],
+                    "kind": row["kind"],
+                    "metadata": metadata,
+                    "chunk_count": row["chunk_count"],
+                    "latest_revision_created_at": (
+                        datetime.fromisoformat(created).isoformat() if created else None
+                    ),
+                    # As source_is_incomplete: names a revision that has no row.
+                    "incomplete": bool(metadata.get("current_revision_id"))
+                    and not row["revision_committed"],
+                }
+            )
+        return summaries
 
     def list_source_chunk_ids(self, source_id: str) -> list[str]:
         with self.connect() as connection:

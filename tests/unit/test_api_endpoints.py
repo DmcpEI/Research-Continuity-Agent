@@ -1863,3 +1863,102 @@ def test_passage_check_refuses_malformed_or_oversized_requests(tmp_path: Path) -
     assert response.status_code == 200 and response.json() == {"results": []}
     response = client.post("/passages/check", json={"passages": [good]})
     assert response.json()["results"] == [{"node_id": "chk:pdf/a:0000", "status": "removed"}]
+
+
+def _varied_library(store: GraphStore, tmp_path: Path, papers: int) -> None:
+    """Sources in every state /sources reports: chunks or none, several revisions, none (legacy),
+    a revision that was never committed, a removal in progress, a note, PDF page counts."""
+    for n in range(papers):
+        source_id = f"src:pdf/paper-{n}"
+        metadata = {"latest_path": str(tmp_path / f"p{n}.pdf"), "content_sha256": f"h{n}"}
+        if n % 5 == 1:
+            metadata["current_revision_id"] = "never-committed"
+        elif n % 5 == 2:
+            metadata["current_revision_id"] = "removal-in-progress"
+        elif n % 5 == 3:
+            metadata.update(page_count=12, pages_without_text=2)
+        store.upsert_node(
+            Node(id=source_id, kind=NodeKind.paper, title=f"Paper {n}", metadata=metadata)
+        )
+        for index in range(n % 4):
+            chunk_id = f"chk:pdf/paper-{n}:{index:04d}"
+            store.upsert_node(Node(id=chunk_id, kind=NodeKind.chunk, title=chunk_id, text="x"))
+            store.upsert_edge(Edge(source=source_id, target=chunk_id, kind=EdgeKind.contains))
+        for number in range(1, (n % 3) + 1):  # n % 3 == 0: no revisions at all
+            revision = SourceRevision(
+                source_id=source_id,
+                revision_number=number,
+                ingest_status=IngestStatus.created if number == 1 else IngestStatus.updated,
+                path=str(tmp_path / f"p{n}.pdf"),
+                ingest_name=f"p{n}",
+                title=f"Paper {n}",
+                content_sha256=f"h{n}-{number}",
+            )
+            store.insert_source_revision(revision)
+            if n % 5 in (0, 3, 4):
+                store.set_metadata_field(source_id, "current_revision_id", revision.revision_id)
+    store.upsert_node(Node(id="src:note/idea", kind=NodeKind.note, title="Idea", metadata={}))
+
+
+def _sources_the_slow_way(store: GraphStore) -> list[dict]:
+    """The rows /sources gave before step 30, one helper call per source and field."""
+    with store.connect() as connection:
+        rows = connection.execute(
+            "SELECT id, title, kind FROM nodes WHERE kind != 'chunk' ORDER BY created_at DESC"
+        ).fetchall()
+    expected = []
+    for row in rows:
+        metadata = store.get_node(row["id"]).metadata
+        latest = store.find_latest_revision_for_source(row["id"])
+        expected.append(
+            {
+                "id": row["id"],
+                "title": row["title"],
+                "kind": row["kind"],
+                "chunk_count": len(store.list_source_chunk_ids(row["id"])),
+                "latest_path": metadata.get("latest_path"),
+                "content_sha256": metadata.get("content_sha256"),
+                "latest_revision_created_at": latest.created_at.isoformat() if latest else None,
+                "incomplete": store.source_is_incomplete(row["id"]),
+                "page_count": metadata.get("page_count"),
+                "pages_without_text": metadata.get("pages_without_text"),
+            }
+        )
+    return expected
+
+
+def test_sources_lists_every_state_as_before(tmp_path: Path) -> None:
+    settings = _settings_for(tmp_path)
+    store = GraphStore(settings.graph_db_path)
+    _varied_library(store, tmp_path, papers=15)
+
+    payload = TestClient(create_app(settings=settings, graph_store=store)).get("/sources").json()
+
+    assert payload == _sources_the_slow_way(store)
+    assert {row["incomplete"] for row in payload} == {True, False}
+
+
+def test_sources_costs_the_same_few_statements_for_any_library_size(tmp_path: Path) -> None:
+    # One query per source per field: 12,437 statements and 1.5 s at 2,492 papers (step 30).
+    counts = []
+    for papers in (2, 30):
+        settings = _settings_for(tmp_path / str(papers))
+        store = GraphStore(settings.graph_db_path)
+        _varied_library(store, tmp_path, papers)
+        client = TestClient(create_app(settings=settings, graph_store=store))
+        statements: list[str] = []
+        real_connect = store.connect
+
+        def tracing_connect(real_connect=real_connect, statements=statements):
+            connection = real_connect()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        store.connect = tracing_connect
+        try:
+            assert client.get("/sources").status_code == 200
+        finally:
+            store.connect = real_connect
+        counts.append(len(statements))
+
+    assert counts[0] == counts[1] <= 3, counts

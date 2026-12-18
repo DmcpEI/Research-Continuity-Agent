@@ -146,38 +146,21 @@ def create_app(
 
     @router.get("/sources")
     def list_sources() -> list[dict[str, Any]]:
-        with store.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT id, title, kind, metadata
-                FROM nodes
-                WHERE kind != 'chunk'
-                ORDER BY created_at DESC
-                """
-            ).fetchall()
-
-        response: list[dict[str, Any]] = []
-        for row in rows:
-            source_id = row["id"]
-            metadata = store.get_node(source_id).metadata
-            latest_revision = store.find_latest_revision_for_source(source_id)
-            response.append(
-                {
-                    "id": source_id,
-                    "title": row["title"],
-                    "kind": row["kind"],
-                    "chunk_count": len(store.list_source_chunk_ids(source_id)),
-                    "latest_path": metadata.get("latest_path"),
-                    "content_sha256": metadata.get("content_sha256"),
-                    "latest_revision_created_at": (
-                        latest_revision.created_at.isoformat() if latest_revision else None
-                    ),
-                    "incomplete": store.source_is_incomplete(source_id),
-                    "page_count": metadata.get("page_count"),
-                    "pages_without_text": metadata.get("pages_without_text"),
-                }
-            )
-        return response
+        return [
+            {
+                "id": summary["id"],
+                "title": summary["title"],
+                "kind": summary["kind"],
+                "chunk_count": summary["chunk_count"],
+                "latest_path": summary["metadata"].get("latest_path"),
+                "content_sha256": summary["metadata"].get("content_sha256"),
+                "latest_revision_created_at": summary["latest_revision_created_at"],
+                "incomplete": summary["incomplete"],
+                "page_count": summary["metadata"].get("page_count"),
+                "pages_without_text": summary["metadata"].get("pages_without_text"),
+            }
+            for summary in store.list_source_summaries()
+        ]
 
     @router.get("/sources/{source_id:path}/pdf")
     def get_source_pdf(source_id: str) -> FileResponse:
