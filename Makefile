@@ -3,7 +3,7 @@
 help:
 	@echo "Usage:"
 	@echo "  make install    Install Python (with dev tools) and frontend dependencies"
-	@echo "  make check      Run what CI runs: ruff, pytest, frontend typecheck, build and tests, dist check"
+	@echo "  make check      Run what CI runs: ruff, pytest with coverage, frontend typecheck, build, tests with coverage"
 	@echo "  make run        React app + API on :8000 over ./.rca via Docker Compose (builds image on first run)"
 	@echo "  make demo       Public demo via Docker Compose: React app + API on :8000, sample corpus"
 	@echo "  make eval       Run the generation evaluation harness (local, no Docker)"
@@ -18,8 +18,8 @@ install:
 check:
 	uv run ruff check .
 	uv run ruff format --check .
-	uv run pytest -v --tb=short
-	cd frontend && npm run typecheck && npm run build && npm test
+	uv run pytest -v --tb=short --cov --cov-report=term --cov-report=xml --cov-report=html
+	cd frontend && npm run typecheck && npm run build && npm run coverage
 	bash scripts/check_dist.sh
 
 run:

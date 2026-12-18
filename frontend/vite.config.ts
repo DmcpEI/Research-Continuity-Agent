@@ -9,6 +9,14 @@ export default defineConfig({
     globals: true,
     // tokens.test.ts reads the stylesheet as text; vitest blanks CSS it does not include.
     css: { include: [/src\/styles\/[^/]+\.css\?raw$/] },
+    // `npm run coverage` (CI, pre-push, make check): a baseline report, no threshold yet (step 31b).
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+      reporter: ['text-summary', 'html', 'json-summary'],
+      reportsDirectory: 'coverage',
+    },
   },
   server: {
     proxy: {

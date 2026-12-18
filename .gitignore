@@ -22,6 +22,11 @@ docs/RCA Research Assistant.html
 frontend/*.tsbuildinfo
 # npm installs; ignored here, not only by a personal global gitignore (step 31a)
 node_modules/
+# coverage reports (step 31b)
+.coverage
+coverage.xml
+htmlcov/
+frontend/coverage/
 /CLAUDE.md
 # The plan is kept local, not published
 docs/PLAN.md

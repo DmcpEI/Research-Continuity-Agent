@@ -49,8 +49,18 @@ jobs:
       - name: Format - ruff format check
         run: uv run ruff format --check .
 
-      - name: Test - pytest
-        run: uv run pytest -v --tb=short
+      - name: Test - pytest (with branch coverage)
+        run: uv run pytest -v --tb=short --cov --cov-report=term --cov-report=xml --cov-report=html
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-coverage
+          path: |
+            coverage.xml
+            htmlcov/
+          if-no-files-found: ignore
 
   frontend:
     name: Frontend (Node 24)
@@ -80,8 +90,16 @@ jobs:
       - name: Build (type-check app + bundle)
         run: npm run build
 
-      - name: Test - vitest
-        run: npm test
+      - name: Test - vitest (with coverage)
+        run: npm run coverage
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          if-no-files-found: ignore
 
       # Last, so a stale build never hides test results. Docker and create_site serve it.
       - name: Committed build is current

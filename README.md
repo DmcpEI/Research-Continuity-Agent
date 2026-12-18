@@ -151,7 +151,7 @@ Always run Python through `uv run`: the system Python lacks ChromaDB and silentl
 
 ```bash
 make install                 # uv sync --locked --extra dev, then npm ci in frontend/
-make check                   # ruff, pytest, frontend typecheck + build + test, committed dist check
+make check                   # ruff, pytest with branch coverage, frontend typecheck + build + tests with coverage
 uv run pre-commit install    # pre-commit: ruff; pre-push: pytest + frontend checks
 ```
 

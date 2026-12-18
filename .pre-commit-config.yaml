@@ -20,7 +20,7 @@ repos:
         stages: [pre-commit]
       - id: pytest
         name: pytest (CI command)
-        entry: uv run pytest -v --tb=short
+        entry: uv run pytest -v --tb=short --cov --cov-report=term --cov-report=xml --cov-report=html
         language: system
         pass_filenames: false
         always_run: true
@@ -28,7 +28,7 @@ repos:
       - id: frontend-checks
         name: frontend type-check + build + vitest (CI commands)
         entry: >-
-          bash -c 'cd frontend && { [ -d node_modules ] || { echo "frontend/node_modules missing; run npm ci in frontend/" >&2; exit 1; }; } && npm run typecheck && npm run build && npm test && bash ../scripts/check_dist.sh'
+          bash -c 'cd frontend && { [ -d node_modules ] || { echo "frontend/node_modules missing; run npm ci in frontend/" >&2; exit 1; }; } && npm run typecheck && npm run build && npm run coverage && bash ../scripts/check_dist.sh'
         language: system
         pass_filenames: false
         always_run: true
