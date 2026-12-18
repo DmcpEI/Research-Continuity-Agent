@@ -83,34 +83,6 @@ function _dedupePaperSourceIds(sourceIds: string[]): string[] {
   return deduped;
 }
 
-function _dedupeResultsContentByPaperId(content: string): string {
-  const seen = new Set<string>();
-  const keptLines: string[] = [];
-
-  for (const line of content.split('\n')) {
-    const sourceIds = _extractSourceIds(line);
-    if (sourceIds.length === 0) {
-      keptLines.push(line);
-      continue;
-    }
-
-    let hasNewPaper = false;
-    for (const sourceId of sourceIds) {
-      const paperId = _toPaperSourceId(sourceId);
-      if (!seen.has(paperId)) {
-        seen.add(paperId);
-        hasNewPaper = true;
-      }
-    }
-
-    if (hasNewPaper) {
-      keptLines.push(line);
-    }
-  }
-
-  return keptLines.join('\n');
-}
-
 function ToolCallRow({ toolCall }: { toolCall: ApiAgentToolCall }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -263,7 +235,10 @@ export function AgentView() {
             message.role === 'assistant' ? (
               <article className="answer-bubble" key={message.id}>
                 {(() => {
-                  const displayContent = _dedupeResultsContentByPaperId(message.content)
+                  // Every line stays: the sources row below lists each paper once (step 31c). Only the
+                  // `source_id:` line of a pasted search hit (fallback answers) goes: it is for the model.
+                  const displayContent = message.content
+                    .replace(/^source_id: (?:src|chk):\S+$/gm, '')
                     .replace(/\[\[[\w:/.-]+\]\]/g, '')
                     .replace(/\[(?:src|chk):[^[\]\s]+\]/g, '')
                     .split('\n')
