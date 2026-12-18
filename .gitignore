@@ -20,6 +20,8 @@ eval/results/traces/
 .agent_handoff/
 docs/RCA Research Assistant.html
 frontend/*.tsbuildinfo
+# npm installs; ignored here, not only by a personal global gitignore (step 31a)
+node_modules/
 /CLAUDE.md
 # The plan is kept local, not published
 docs/PLAN.md

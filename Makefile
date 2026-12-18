@@ -1,8 +1,9 @@
-.PHONY: help install run demo eval test ablations
+.PHONY: help install check run demo eval test ablations
 
 help:
 	@echo "Usage:"
-	@echo "  make install    Install Python dependencies via uv"
+	@echo "  make install    Install Python (with dev tools) and frontend dependencies"
+	@echo "  make check      Run what CI runs: ruff, pytest, frontend typecheck, build and tests"
 	@echo "  make run        React app + API on :8000 over ./.rca via Docker Compose (builds image on first run)"
 	@echo "  make demo       Public demo via Docker Compose: React app + API on :8000, sample corpus"
 	@echo "  make eval       Run the generation evaluation harness (local, no Docker)"
@@ -10,7 +11,15 @@ help:
 	@echo "  make test       Run the test suite (local, no Docker)"
 
 install:
-	uv sync
+	uv sync --locked --extra dev
+	cd frontend && npm ci --no-audit --no-fund
+
+# The commands .github/workflows/ci.yml runs, in the same order.
+check:
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run pytest -v --tb=short
+	cd frontend && npm run typecheck && npm run build && npm test
 
 run:
 	docker compose up --build rca

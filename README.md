@@ -150,10 +150,11 @@ Always run Python through `uv run`: the system Python lacks ChromaDB and silentl
 **Tests and hooks** (the same commands CI runs):
 
 ```bash
-uv run ruff check . && uv run ruff format --check . && uv run pytest -v --tb=short
-cd frontend && npm ci && npm run typecheck && npm run build && npm test
+make install                 # uv sync --locked --extra dev, then npm ci in frontend/
+make check                   # ruff check, ruff format --check, pytest, frontend typecheck + build + test
 uv run pre-commit install    # pre-commit: ruff; pre-push: pytest + frontend checks
 ```
+
 
 `frontend/dist` is committed; if a push is blocked because the build rewrote it, commit the rebuilt files and push again.
 
@@ -198,3 +199,7 @@ The published numbers are the scorecard above: `eval/harness.py --split test` ru
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [DATA_MODEL.md](docs/DATA_MODEL.md): how it is built
 - [DESIGN.md](docs/DESIGN.md): UI review and design system
 - [CHANGELOG.md](CHANGELOG.md): what changed, with migrations
+
+## License
+
+MIT, see [LICENSE](LICENSE).
