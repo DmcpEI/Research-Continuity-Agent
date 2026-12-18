@@ -863,6 +863,12 @@ input {
   font-size: var(--fs-xs);
 }
 
+.answer-cut-off {
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--fs-xs);
+}
+
 .cited-passages {
   margin-top: var(--s-1);
   font-size: var(--fs-sm);

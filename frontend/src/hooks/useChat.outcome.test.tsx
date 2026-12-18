@@ -42,6 +42,24 @@ describe('useChat answer outcome', () => {
     expect(result.current.messages.slice(-1)[0]).toMatchObject({ role: 'assistant', outcome: 'not_found' });
   });
 
+  it('keeps whether the answer was cut off at the length limit', async () => {
+    vi.mocked(sendChat).mockResolvedValue({
+      answer: 'JamPacker packs boxes and then',
+      citations: [],
+      outcome: 'answered',
+      grounded: true,
+      cut_off: true,
+      trace: null,
+    });
+    const { result } = renderChat();
+
+    await act(async () => {
+      await result.current.send('What is JamPacker?');
+    });
+
+    expect(result.current.messages.slice(-1)[0]).toMatchObject({ role: 'assistant', cutOff: true });
+  });
+
   it('marks a failed request as an error, not as an answer', async () => {
     vi.mocked(sendChat).mockRejectedValue(new Error('API 502'));
     const { result } = renderChat();

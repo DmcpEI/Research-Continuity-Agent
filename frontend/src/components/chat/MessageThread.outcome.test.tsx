@@ -32,4 +32,28 @@ describe('MessageThread answer outcome', () => {
 
     expect(screen.getByText('No evidence found')).toBeInTheDocument();
   });
+
+  it('shows the cut-off note for a stored answer only when the flag is true', () => {
+    const stored = (id: string, cutOff: unknown) => ({
+      id,
+      role: 'assistant' as const,
+      content: `Answer ${id} and then`,
+      outcome: 'answered' as const,
+      grounded: true,
+      cutOff: cutOff as boolean,
+      timestamp: new Date(),
+    });
+    render(
+      <MessageThread
+        conversationId="c1"
+        isLoading={false}
+        messages={[stored('m1', true), stored('m2', 'yes'), stored('m3', undefined)]}
+        onSend={async () => undefined}
+      />,
+    );
+
+    expect(
+      screen.getAllByText('This answer was cut off at the length limit, so it may be incomplete.'),
+    ).toHaveLength(1);
+  });
 });

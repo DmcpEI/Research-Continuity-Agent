@@ -160,6 +160,7 @@ export function MessageThread({
               citations={message.citations ?? NO_CITATIONS}
               content={message.content}
               grounded={Boolean(message.grounded)}
+              cutOff={message.cutOff === true}
               key={message.id}
               outcome={message.outcome}
               onCitationClick={onCitationClick}

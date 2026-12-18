@@ -32,6 +32,7 @@ export type ApiChatResponse = {
   outcome?: AnswerOutcome; // absent from servers older than the outcome field
   grounded: boolean;
   failure_labels?: string[];
+  cut_off?: boolean; // the model stopped at the token limit (absent from older servers)
   active_source_ids?: string[];
   model?: string;
   trace: Record<string, unknown> | null;

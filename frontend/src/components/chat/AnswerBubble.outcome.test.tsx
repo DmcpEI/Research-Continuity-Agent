@@ -63,3 +63,18 @@ describe('Answer outcome badge', () => {
     expect(screen.getByText('✓ Cited')).toBeInTheDocument();
   });
 });
+
+describe('Answer cut off at the length limit', () => {
+  const NOTE = 'This answer was cut off at the length limit, so it may be incomplete.';
+
+  it('says so under an answer the model stopped mid-way', () => {
+    renderBubble({ outcome: 'answered', grounded: true, cutOff: true });
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByText('✓ Cited')).toBeInTheDocument(); // what it says is still cited
+  });
+
+  it('says nothing under an answer that finished', () => {
+    renderBubble({ outcome: 'answered', grounded: true });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+});

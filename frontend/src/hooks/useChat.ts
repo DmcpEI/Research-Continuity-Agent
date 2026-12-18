@@ -17,6 +17,8 @@ export type Message = {
   // Client-only: 'error' (the request failed) and 'stopped' (the user stopped it) carry no answer.
   outcome?: AnswerOutcome | 'error' | 'stopped';
   grounded?: boolean;
+  // The model stopped at the token limit, so the answer may be incomplete.
+  cutOff?: boolean;
   model?: string;
   trace?: Record<string, unknown> | null;
   timestamp: Date;
@@ -136,6 +138,7 @@ export function useChat({
         activeSourceIds: response.active_source_ids ?? [],
         outcome: response.outcome,
         grounded: response.grounded,
+        cutOff: response.cut_off === true,
         model: response.model ?? model,
         trace: response.trace,
         timestamp: new Date(),

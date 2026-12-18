@@ -34,6 +34,7 @@ type AnswerBubbleProps = {
   // Messages saved before outcomes existed only have `grounded`.
   outcome?: BubbleOutcome;
   grounded: boolean;
+  cutOff?: boolean;
   trace: Record<string, unknown> | null;
   onCitationClick?: (sourceId: string) => void;
   onRetry?: () => void;
@@ -74,6 +75,7 @@ export const AnswerBubble = memo(function AnswerBubble({
   citations,
   outcome,
   grounded,
+  cutOff = false,
   trace,
   onCitationClick,
   onRetry,
@@ -110,6 +112,10 @@ export const AnswerBubble = memo(function AnswerBubble({
       <div className="answer-prose">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayContent}</ReactMarkdown>
       </div>
+
+      {cutOff ? (
+        <p className="answer-cut-off">This answer was cut off at the length limit, so it may be incomplete.</p>
+      ) : null}
 
       {normalizedCitations.length > 0 ? (
         <div className="citations-row">
