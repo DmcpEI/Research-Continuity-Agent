@@ -38,6 +38,8 @@ def _result(rid: str, *, answerable=True, abstained=False, correct=False, retrie
         "failure_labels": [],
         "warnings": ["rewrite skipped: proper_noun query"] if answerable else [],
         "cut_off": False,
+        "answer": kw.get("answer", "Uses scene graphs." if answerable else ""),
+        "expected_keywords": kw.get("expected_keywords", ["scene graph"]),
     }
 
 
@@ -127,7 +129,10 @@ def test_build_scorecard_counts_each_metric_and_names_the_misses() -> None:
         "answered_without_expected_citation": ["a3"],
         "unanswerable_answered": ["n2"],
         "retrieval_not_in_top5": ["a2", "a4"],
+        "cited_without_expected_fact": [],
     }
+    assert counts("answered_correctly") == (2, 4)
+    assert counts("single_paper_cited") == (1, 3) and counts("multi_paper_cited") == (1, 1)
     assert card["model_digest"] == "digest1" and card["facts_check_enabled"] is True
 
 
@@ -320,3 +325,70 @@ def test_a_run_older_than_the_partial_outcome_gets_no_gap_metric() -> None:
     card = _load().build_scorecard(run)
 
     assert "answered_noting_a_gap" not in card["metrics"] and "gap_noted" not in card
+
+
+def _correctness_run() -> dict:
+    run = _run()
+    run["results"] = [
+        # cited, states the expected fact (in its own word form)
+        _result("c1", correct=True, answer="It plans over 3D scene-graphs [[x]]."),
+        # cited, but a different fact: pic2-010
+        _result(
+            "c2",
+            correct=True,
+            answer="It mislabels juice boxes.",
+            expected_keywords=["water bottle", "quantity 6"],
+        ),
+        _result("c3", answer="Uses scene graphs."),  # right words, wrong paper
+        _result("c4", abstained=True, answer="Not in your papers."),
+        # multi-paper: cites both, and only one of two
+        _result("m1", correct=True, expected=["src:a", "src:b"]),
+        _result("m2", expected=["src:a", "src:b"]),
+        _result("n1", answerable=False, abstained=True),
+    ]
+    return run
+
+
+def test_scorecard_scores_the_fact_not_only_the_paper() -> None:
+    card = _load().build_scorecard(_correctness_run())
+    m = card["metrics"]
+
+    def counts(key: str) -> tuple[int, int]:
+        return m[key]["hits"], m[key]["n"]
+
+    assert counts("answered_with_expected_citation") == (3, 6)
+    assert counts("answered_correctly") == (2, 6)  # c1, m1; not c2
+    assert card["misses"]["cited_without_expected_fact"] == ["c2"]
+    assert counts("single_paper_cited") == (2, 4)
+    assert counts("multi_paper_cited") == (1, 2)
+
+
+def test_render_shows_correctness_rows_and_reads_cards_without_them() -> None:
+    sc = _load()
+    card = sc.build_scorecard(_correctness_run())
+
+    block = sc.render(card)
+    assert (
+        "| Answerable: answered correctly (expected paper and an expected keyword) | `2/6`" in block
+    )
+    assert "| Single-paper questions: answered, citing the expected paper | `2/4`" in block
+    assert "| Multi-paper questions: answered, citing every expected paper | `1/2`" in block
+    assert "Cited without an expected keyword: `c2`." in block
+
+    for key in ("answered_correctly", "single_paper_cited", "multi_paper_cited"):
+        del card["metrics"][key]
+    del card["misses"]["cited_without_expected_fact"]
+    older = sc.render(card)
+    assert (
+        "correctly" not in older and "Multi-paper" not in older and "expected keyword:" not in older
+    )
+
+
+def test_a_run_without_stored_answers_gets_no_correctness_metric() -> None:
+    run = _correctness_run()
+    del run["results"][0]["answer"]
+
+    card = _load().build_scorecard(run)
+
+    assert "answered_correctly" not in card["metrics"]
+    assert "cited_without_expected_fact" not in card["misses"]

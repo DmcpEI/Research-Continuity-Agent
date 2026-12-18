@@ -44,7 +44,9 @@ Metric definitions:
 - `citation_precision`: fraction of answerable, non-abstained cases where every expected source appears in the returned citation IDs
 - `abstention_recall`: fraction of negative questions where the system abstains correctly
 - `grounded_rate`: fraction of all cases where the model returned a cited answer; for reporting, the more meaningful view is answerable questions answered with citation
-- `keyword_hit_rate`: fraction of `expected_keywords` matched by case-insensitive substring in the generated answer
+- `keyword_hit_rate`: fraction of `expected_keywords` found in the generated answer, case-insensitive. Before step 32 any substring; since step 32 (`eval/keywords.py`) the keyword must start a word (and end one if it is under 4 characters or ends in a digit), or its words must appear in order ignoring hyphens, punctuation and simple word endings
+- `answered_correctly` (step 32): fraction of answerable questions answered, citing every expected paper, and stating at least one expected keyword; a cited answer with no expected keyword is listed as `cited_without_expected_fact`
+- `single_paper_cited` / `multi_paper_cited` (step 32): answerable questions answered citing every expected paper, for questions with one expected paper and with two or more, reported apart
 - `hit@k`: retrieval-only metric indicating whether the expected source appears in the top-k resolved retrieval hits
 
 ---
@@ -1525,6 +1527,63 @@ What the numbers say:
 Not changed: agent mode keeps its own `cite_as` tags. The published scorecard stays the step 22
 run. Runs: `eval/external/scale/runs/s25_dev`, `s25_test`; probes `eval/external/scale/s25/`
 (git-ignored).
+
+---
+
+## Scoring the answer, not only the paper (step 32)
+
+Shipped 2026-12-18. "Answered, citing the expected paper" counted an answer that cites the right paper
+but states the wrong fact: `pic2-010` asks for the error YOLO+VLM makes in the SelfCheckoutEasy2
+scene, and the answer names juice boxes read as protein-drink cartons, where the paper reports a
+water bottle counted six times. The scorecard now also scores the fact.
+
+Of the 82 step 25 answers that cite the expected paper (58 dev, 24 test), 5 matched no expected
+keyword. Read in full, 2 are wrong (`pic2-010`, and `vlmsurvey-001`, which describes a different
+shift from the paper's passive-to-proactive perception) and 3 are right but written differently
+from the keyword ("parallel-jaw grippers", "terminologies", "monitors"). So two changes:
+- **Keywords match word forms, and never inside another word.** A keyword matches where a word
+  starts ("free space" in "free spaces"), or when its words appear in order after normalising
+  case, hyphens, punctuation and simple endings (-s, -es, -ies, -ing, -ed). A short keyword must be
+  a whole word and a number keeps its decimals and percent sign: the break-it review found the
+  plain substring rule matching "HM" in "algorithm", "no" in "not", and the word rule matching
+  "80%" in "80 trials", which would have made wrong answers correct. On the step 25 answers no
+  earlier match is lost.
+- **Correct = cited + an expected keyword.** The 12 cited step 25 answers with at most one
+  keyword were all read: those with one are right in their own words, one arguably (below) (`pic2-001` names both
+  pipelines, `moma-002` explains the arbitrary step budget), the two with none are the wrong ones.
+  Limit: one keyword is a low bar. `sayplan-002` (test) counts only through the generic keyword
+  "objects" while its numbers (37 rooms, 150 assets) differ from the expected 36 and 140 (the
+  paper states both sets); a wrong fact that contains one keyword still counts as correct; and
+  answers with two or more keywords were not each read. Computed from the stored answer, so older runs can
+  be rescored.
+
+Multi-paper questions (8 of the 93 answerable, the `cross-*` set and `alias-001`) are now reported
+apart from single-paper ones. Citation scoring already required every expected paper.
+
+Step 25 rescored (runs `20261217T225724Z` dev, `20261217T231005Z` test; counts include the 2 dev
+answers whose reply notes a gap, which the step 25 table above leaves out):
+
+| Measure | Dev | Test |
+|---|---|---|
+| Answerable: answered, citing the expected paper | 58/65 | 24/28 |
+| Answerable: answered correctly (paper and an expected keyword) | **57/65** (78% to 94%) | **23/28** (64% to 92%) |
+| Single-paper questions: cites the expected paper | 53/59 | 24/26 |
+| Multi-paper questions: cites every expected paper | 5/6 | 0/2 |
+| Keyword hit rate (answerable, mean): substring only / with word forms | 0.532 / 0.584 | 0.630 / 0.649 |
+
+What the numbers say:
+- **One answer per split cites the right paper for a wrong fact** (`vlmsurvey-001` dev, `pic2-010`
+  test). Small next to refusals and missed papers, but no longer counted as right.
+- **Multi-paper questions are the weak spot:** 5 of 8 across both splits. Dev misses one paper in
+  `cross-006`; on test `cross-004` is refused and `cross-008` cites one of its two papers. With 8
+  questions the interval is wide (dev 44% to 97%), so this needs more multi-paper questions (step
+  40) before it can rank changes.
+- **Keyword rates of new runs are not comparable with older ones:** the same answers score 0.05
+  (dev) and 0.02 (test) higher with word forms (18 of the 82 cited answers gain a keyword).
+
+The published scorecard is still the step 22 run and is not republished: that run predates
+cut-off recording (step 31), which `eval/scorecard.py` now requires. The next published run shows
+the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignored).
 
 ---
 
