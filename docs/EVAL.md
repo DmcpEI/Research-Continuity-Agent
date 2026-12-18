@@ -163,6 +163,8 @@ Important caveat:
 
 Failure labels are compact diagnostics emitted by the generation flow and carried into eval output. Current labels include `missing_citation`, `invalid_citation`, `unsupported_claim`, `low_retrieval_confidence`, `low_rerank_score` (pre-generation rerank gate), `rerank_unavailable` (the reranker failed, so that gate could not run), `llm_abstained`, and runtime labels such as `empty_retrieval` or `error`.
 
+Since step 27 a refusal after generation keeps the model's words only when it declined itself and its citations passed the check; otherwise the answer is a fixed text. The keyword hit rate counts refused answerable questions, so a refused draft no longer earns keyword credit: compare it only between runs on the same side of step 27.
+
 ### External eval files
 
 Human-authored external eval subsets use the same JSON schema as `eval/golden.json`: a top-level list or `{ "pairs": [...] }`, where each pair has `id`, `question`, `difficulty`, optional `category`, `expected_keywords`, and either `expected_source` or `expected_sources`; set `answerable: false` for negatives.
