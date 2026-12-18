@@ -11,6 +11,7 @@ import remarkGfm from 'remark-gfm';
 import { CitationChip } from '../chat/CitationChip';
 import { agentExamples } from '../chat/suggestions';
 import { useSources } from '../../hooks/useSources';
+import { saveToStorage } from '../../storage';
 
 const STOP_REASONS: Record<string, string> = {
   final_answer: 'Finished with an answer.',
@@ -198,7 +199,7 @@ export function AgentView() {
       // Single-shot: the agent sees only this task (the server runs each one on its own).
       const response: ApiAgentResponse = await sendAgent(trimmed);
       if (response.model) {
-        window.localStorage.setItem(AGENT_MODEL_STORAGE_KEY, response.model);
+        saveToStorage(AGENT_MODEL_STORAGE_KEY, response.model);
       }
       const assistantMessage: AgentMessage = {
         id: `agent-assistant-${Date.now()}`,

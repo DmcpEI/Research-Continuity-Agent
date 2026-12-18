@@ -4,6 +4,7 @@ import { MessageThread } from './MessageThread';
 import { type Message, type MessagesByConversation, useChat } from '../../hooks/useChat';
 import { useSources } from '../../hooks/useSources';
 import { chatSuggestions } from './suggestions';
+import { saveToStorage } from '../../storage';
 
 export type Conversation = {
   id: string;
@@ -92,6 +93,8 @@ export function dropLegacySeeds(
 
 export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps) {
   const [conversations, setConversations] = useState<Conversation[]>(() => [makeConversation()]);
+  // Set when the last save of the chat history failed (browser storage full or blocked).
+  const [storageFull, setStorageFull] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string>(() => conversations[0].id);
   const { data: sources, isSuccess: sourcesLoaded } = useSources();
   const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
@@ -231,7 +234,7 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
       activeConversationId,
     };
 
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedState));
+    setStorageFull(!saveToStorage(STORAGE_KEY, JSON.stringify(persistedState)));
     window.dispatchEvent(new CustomEvent('rca-conversations-updated'));
   }, [
     activeConversationId,
@@ -254,7 +257,7 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
       return;
     }
 
-    window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, activeModel);
+    saveToStorage(CHAT_MODEL_STORAGE_KEY, activeModel);
     window.dispatchEvent(
       new CustomEvent<ChatModelActiveEventDetail>('rca-chat-active-model', {
         detail: { model: activeModel },
@@ -346,7 +349,7 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
     try {
       const response = await send(query, currentModel);
       if (response?.model) {
-        window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, response.model);
+        saveToStorage(CHAT_MODEL_STORAGE_KEY, response.model);
         setConversations((previous) =>
           previous.map((conversation) =>
             conversation.id === activeConversationId
@@ -471,6 +474,11 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
         showWelcomeEmptyState={Boolean(activeConversation && activeConversation.messageCount === 0)}
         suggestions={chatSuggestions(sources ?? [])}
         libraryEmpty={sourcesLoaded && (sources ?? []).length === 0}
+        notice={
+          storageFull
+            ? 'Chat history is full, so new messages will be lost when the page reloads. Delete old conversations to make room.'
+            : null
+        }
       />
     </section>
   );

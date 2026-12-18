@@ -17,6 +17,8 @@ type MessageThreadProps = {
   // Questions about papers in this library (see suggestions.ts); none while it is loading.
   suggestions?: string[];
   libraryEmpty?: boolean;
+  // A problem the reader should know about, shown above the question box.
+  notice?: string | null;
   // While a question runs: the server's current step, when it was sent, and how to stop it.
   stage?: ChatStage | null;
   startedAt?: number | null;
@@ -69,6 +71,7 @@ export function MessageThread({
   inputDisabledReason = null,
   suggestions = [],
   libraryEmpty = false,
+  notice = null,
   stage = null,
   startedAt = null,
   onStop,
@@ -177,6 +180,12 @@ export function MessageThread({
         {isLoading ? <PendingBlock stage={stage} startedAt={startedAt} draft={draft} /> : null}
         <div ref={endRef} />
       </div>
+
+      {notice ? (
+        <p className="thread-notice" role="alert">
+          {notice}
+        </p>
+      ) : null}
 
       <form className="thread-input-bar" onSubmit={handleSubmit} title={inputTitle}>
         <input

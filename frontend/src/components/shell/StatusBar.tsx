@@ -11,6 +11,7 @@ import {
 } from '../../api/client';
 import { useStatus } from '../../hooks/useStatus';
 import { statusWarning } from './statusWarning';
+import { saveToStorage } from '../../storage';
 
 const CONVERSATIONS_STORAGE_KEY = 'rca-conversations';
 const CHAT_MODEL_STORAGE_KEY = 'rca-current-chat-model';
@@ -71,7 +72,7 @@ export function StatusBar() {
       setSelectError(null);
       setSelectedModelOverride(result.model);
       if (isChatRoute) {
-        window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, result.model);
+        saveToStorage(CHAT_MODEL_STORAGE_KEY, result.model);
         if (isPickerOpen) {
           window.dispatchEvent(
             new CustomEvent('rca-chat-model-selected', {
@@ -80,7 +81,7 @@ export function StatusBar() {
           );
         }
       } else if (isAgentRoute) {
-        window.localStorage.setItem(AGENT_MODEL_STORAGE_KEY, result.model);
+        saveToStorage(AGENT_MODEL_STORAGE_KEY, result.model);
       }
       void queryClient.invalidateQueries({ queryKey: ['status'] });
       void queryClient.invalidateQueries({ queryKey: ['models'] });
@@ -201,7 +202,7 @@ export function StatusBar() {
           selectMutation.mutate(modelFromConversation);
         }
 
-        window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, modelFromConversation);
+        saveToStorage(CHAT_MODEL_STORAGE_KEY, modelFromConversation);
       } catch {
         // Ignore malformed local state.
       }
@@ -215,7 +216,7 @@ export function StatusBar() {
 
   useEffect(() => {
     if (isChatRoute && currentModel && currentModel !== '--') {
-      window.localStorage.setItem(CHAT_MODEL_STORAGE_KEY, currentModel);
+      saveToStorage(CHAT_MODEL_STORAGE_KEY, currentModel);
     }
   }, [currentModel, isChatRoute]);
 
