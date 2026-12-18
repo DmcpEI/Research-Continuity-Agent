@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -16,11 +17,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from rca.config.settings import Settings
-from rca.flows.generate_flow import AnswerOutcome, GenerateFlow
-from rca.llm.client import ChatMessage
-from rca.llm.factory import get_llm_client
-from rca.telemetry.provenance import collect_provenance, finish_provenance
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from eval.keywords import keyword_matches  # noqa: E402
+from rca.config.settings import Settings  # noqa: E402
+from rca.flows.generate_flow import AnswerOutcome, GenerateFlow  # noqa: E402
+from rca.llm.client import ChatMessage  # noqa: E402
+from rca.llm.factory import get_llm_client  # noqa: E402
+from rca.telemetry.provenance import collect_provenance, finish_provenance  # noqa: E402
 
 
 class GoldenPair(BaseModel):
@@ -246,13 +250,6 @@ def evaluate_pair(
             ),
             None,
         )
-
-
-def keyword_matches(answer: str, expected_keywords: list[str]) -> tuple[list[str], list[str]]:
-    normalized_answer = answer.casefold()
-    matched = [keyword for keyword in expected_keywords if keyword.casefold() in normalized_answer]
-    missing = [keyword for keyword in expected_keywords if keyword not in matched]
-    return matched, missing
 
 
 def calculate_keyword_hit_rate(matched_keywords: list[str], expected_keywords: list[str]) -> float:
