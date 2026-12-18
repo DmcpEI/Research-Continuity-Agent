@@ -62,11 +62,11 @@ Node IDs follow the scheme defined in `rca/contracts/ids.py` — see [DATA_MODEL
 
 **Revisions and idempotent re-ingest.** Before writing, `IngestFlow` computes `file_sha256` and `content_sha256` (normalized extracted text) and resolves the logical source in this order: file hash → content hash → prior path → prior normalized ingest name → legacy source ID → new source. The result is one of three `IngestStatus` values:
 
-- `unchanged` — same content; no chunk or vector writes. A renamed same-content file still records a revision row so alias lookups keep working.
-- `updated` — same logical `source_id`, new content; `GraphStore.replace_source_chunks_atomic()` swaps the chunk set in one transaction, then stale vectors are deleted and new ones upserted.
+- `unchanged` — the same content as the source's current revision; no chunk or vector writes. A renamed same-content file still records a revision row so alias lookups keep working. A copy of an older revision's text under another path and name (a backup) is also `unchanged` and records nothing, so the library keeps the current text (step 28).
+- `updated` — same logical `source_id`, new content; `GraphStore.replace_source_chunks_atomic()` swaps the chunk set in one transaction, then stale vectors are deleted and new ones upserted. The same file (same path or ingest name as the current revision) going back to an older revision's text (A -> B -> A) is `updated`, as is a hash match whose source was removed (step 28).
 - `created` — new logical source.
 
-Every non-`unchanged` ingest appends a row to `source_revisions`. Retrieval, citations, and eval still operate only on logical `src:` IDs and the latest active chunks. Vector deletes fail closed on Chroma errors so stale vectors are never silently served.
+Every non-`unchanged` ingest appends a row to `source_revisions`. Retrieval, citations, and eval still operate only on logical `src:` IDs and the latest active chunks. Vector deletes fail closed on Chroma errors. The graph is the library and the vector store only ranks (step 28): a vector hit counts only if its graph node exists, and its title, text and metadata come from the graph, so a vector left behind by a failed delete or update is never served (skipped hits are counted in a trace warning). Removing a source flags it as not fully indexed, deletes its vectors, then its graph entry, so a failure part-way leaves it listed and flagged; removing it again or re-adding the file completes the job.
 
 ### RetrieveFlow (`rca/flows/retrieve_flow.py`)
 
