@@ -1677,6 +1677,23 @@ input {
   color: var(--warn);
 }
 
+/* Stops adding PDFs (step 33). */
+.library-upload-cancel {
+  margin-left: var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  padding: 0 var(--s-2);
+  cursor: pointer;
+}
+
+.library-upload-cancel:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
 .library-context-menu {
   position: fixed;
   z-index: 20;

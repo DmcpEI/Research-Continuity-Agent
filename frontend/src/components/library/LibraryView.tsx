@@ -11,6 +11,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiFetchResult, deleteSource, fetchPaper, ingestFile } from '../../api/client';
 import { useSources } from '../../hooks/useSources';
 import { SourceRow } from './SourceRow';
+import { uploadOneByOne, uploadSummary } from './uploadQueue';
 
 type LibraryViewProps = {
   onSourceOpen?: (sourceId: string) => void;
@@ -32,23 +33,31 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
   const queryClient = useQueryClient();
   const { data: sources = [], isLoading, isError } = useSources();
 
-  const uploadMutation = useMutation({
-    mutationFn: async (files: File[]) => Promise.all(files.map((file) => ingestFile(file))),
-    onSuccess: () => {
-      setUploadMessage('Upload complete.');
-      setUploadError(null);
+  // Set while PDFs are being added; Cancel aborts it, which stops after the file in flight (step 33).
+  const [uploadController, setUploadController] = useState<AbortController | null>(null);
+  const uploadingNameRef = useRef('');
+
+  const uploadFiles = async (files: File[]) => {
+    const controller = new AbortController();
+    setUploadController(controller);
+    setUploadError(null);
+    try {
+      const outcome = await uploadOneByOne(files, ingestFile, {
+        signal: controller.signal,
+        onProgress: (index, total, name) => {
+          uploadingNameRef.current = name;
+          setUploadMessage(`Adding ${index} of ${total}: ${name}`);
+        },
+      });
+      const { message, error } = uploadSummary(outcome);
+      setUploadMessage(message);
+      setUploadError(error);
+    } finally {
+      setUploadController(null);
       void queryClient.invalidateQueries({ queryKey: ['sources'] });
       void queryClient.invalidateQueries({ queryKey: ['status'] });
-    },
-    onError: (error) => {
-      const message = errorText(error, 'Upload failed.');
-      setUploadError(message);
-      setUploadMessage(null);
-    },
-    onSettled: () => {
-      setTimeout(() => setUploadMessage(null), 2500);
-    },
-  });
+    }
+  };
 
   const fetchMutation = useMutation({
     mutationFn: async (value: string) => fetchPaper(value),
@@ -124,9 +133,7 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
       return;
     }
 
-    setUploadError(null);
-    setUploadMessage(`Uploading ${pdfs.length} PDF${pdfs.length === 1 ? '' : 's'}...`);
-    uploadMutation.mutate(pdfs);
+    void uploadFiles(pdfs).catch((error: unknown) => setUploadError(errorText(error, 'Upload failed.')));
   };
 
   const handleContextMenu = (sourceId: string, event: ReactMouseEvent<HTMLTableRowElement>) => {
@@ -248,12 +255,26 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
                   className="library-add-button"
                   type="button"
                   onClick={handleAddSourcesClick}
-                  disabled={uploadMutation.isPending}
+                  disabled={uploadController !== null}
                 >
                   + Add sources
                 </button>
                 {uploadMessage ? (
-                  <div className="library-upload-status">{uploadMessage}</div>
+                  <div className="library-upload-status" role="status">
+                    {uploadMessage}
+                    {uploadController && !uploadController.signal.aborted ? (
+                      <button
+                        className="library-upload-cancel"
+                        type="button"
+                        onClick={() => {
+                          uploadController.abort();
+                          setUploadMessage(`Finishing ${uploadingNameRef.current}, then stopping.`);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
                 {uploadError ? (
                   <div className="library-upload-status is-error">{uploadError}</div>
