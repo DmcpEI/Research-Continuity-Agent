@@ -15,8 +15,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from rca.agent.loop import AgentLoop
+from rca.api.scheduler import IngestQueueFull, Scheduler
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.extractors.pdf_extractor import UnreadablePDFError
@@ -135,6 +136,8 @@ def create_app(
     # create_site mounts this app, and a mounted app's startup does not run; it calls this.
     app.state.load_rerankers = load_rerankers
     app.state.agent_tool_capability_cache = {}
+    # Answers and ingests share the machine; ingests wait for answers (step 33).
+    scheduler = app.state.scheduler = Scheduler()
     router = APIRouter()
     # The only files RCA stores itself: uploads and papers added by identifier. Removing a source
     # deletes its file only here; anything added from disk belongs to the user.
@@ -306,7 +309,8 @@ def create_app(
     def chat(payload: ChatRequest) -> dict[str, Any]:
         flow, model = chat_flow(payload)
         try:
-            result = flow.generate_answer(payload.query, conversation_messages=payload.messages)
+            with scheduler.answering():
+                result = flow.generate_answer(payload.query, conversation_messages=payload.messages)
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
@@ -345,12 +349,13 @@ def create_app(
 
         def work() -> None:
             try:
-                result = flow.generate_answer(
-                    payload.query,
-                    conversation_messages=payload.messages,
-                    on_stage=on_stage,
-                    on_token=on_token,
-                )
+                with scheduler.answering():
+                    result = flow.generate_answer(
+                        payload.query,
+                        conversation_messages=payload.messages,
+                        on_stage=on_stage,
+                        on_token=on_token,
+                    )
                 emit("final", _chat_payload(result, model))
             except _ChatStopped:
                 emit("stopped", {})
@@ -407,7 +412,8 @@ def create_app(
                 ),
             )
 
-        result = agent.run(payload.query)
+        with scheduler.answering():
+            result = agent.run(payload.query)
         return {
             "answer": result.answer,
             "trace": result.trace.model_dump(mode="json"),
@@ -559,6 +565,19 @@ def create_app(
             "ollama_connected": _is_ollama_connected(cfg),
         }
 
+    @contextmanager
+    def ingest_turn() -> Iterator[None]:
+        """This ingest's turn (step 33); a full queue is a 429 the Library shows per file."""
+        try:
+            with scheduler.ingesting():
+                yield
+        except IngestQueueFull as exc:
+            raise HTTPException(
+                status_code=429,
+                detail="RCA is busy adding other papers. Try this file again in a moment.",
+                headers={"Retry-After": "10"},
+            ) from exc
+
     def store_and_ingest(read: Callable[[int], bytes], original_name: str) -> IngestResult:
         """Store a PDF in the uploads folder and ingest it; shared by upload and fetch."""
         suffix = Path(original_name).suffix.lower()
@@ -582,7 +601,8 @@ def create_app(
             stored_path = Path(stored) if isinstance(stored, str) and stored else None
             if stored_path is not None and stored_path.is_file():
                 if IngestFlow._file_sha256(stored_path) == file_sha256:
-                    return ingester.ingest_path(stored_path)
+                    with ingest_turn():
+                        return ingester.ingest_path(stored_path)
                 stored_path = None
             # A stored upload that is gone gets these bytes back under its own name, so the
             # source is repaired instead of a second one being created under the new name.
@@ -610,7 +630,8 @@ def create_app(
             incoming.unlink(missing_ok=True)
 
         try:
-            result = ingester.ingest_path(candidate)
+            with ingest_turn():
+                result = ingester.ingest_path(candidate)
         except Exception:
             # Keep the file only if the graph already points at it (a later step failed);
             # uploading it again then repairs the source.
