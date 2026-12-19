@@ -18,7 +18,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -68,6 +68,13 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     model: str | None = None
     messages: list[dict[str, str]] = Field(default_factory=list)
+    # Step 34: None means the server's default (Settings.answer_length).
+    answer_length: Literal["concise", "balanced", "detailed"] | None = None
+
+
+def _length_kwargs(payload: ChatRequest) -> dict[str, str]:
+    """Only when the request names a length, so the flow's own default applies otherwise."""
+    return {"answer_length": payload.answer_length} if payload.answer_length else {}
 
 
 class AgentRequest(BaseModel):
@@ -310,7 +317,11 @@ def create_app(
         flow, model = chat_flow(payload)
         try:
             with scheduler.answering():
-                result = flow.generate_answer(payload.query, conversation_messages=payload.messages)
+                result = flow.generate_answer(
+                    payload.query,
+                    conversation_messages=payload.messages,
+                    **_length_kwargs(payload),
+                )
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
@@ -355,6 +366,7 @@ def create_app(
                         conversation_messages=payload.messages,
                         on_stage=on_stage,
                         on_token=on_token,
+                        **_length_kwargs(payload),
                     )
                 emit("final", _chat_payload(result, model))
             except _ChatStopped:
@@ -728,6 +740,8 @@ def create_app(
             "ollama_connected": _is_ollama_connected(cfg),
             "vector_backend": vector_backend,
             "warnings": warnings,
+            # Step 34: the chat's length picker shows it until the reader picks a length.
+            "answer_length": cfg.answer_length,
         }
 
     app.include_router(router)

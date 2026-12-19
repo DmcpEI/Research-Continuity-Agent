@@ -133,6 +133,18 @@ Rules:
         "with the [[n]] of the block it came from. If the context does not "
         "answer the question, say so and use no [[...]]."
     )
+    # Step 34: one more line after the reminder (the last thing the model reads) for a short or a
+    # thorough answer; "balanced" adds nothing, so it is the prompt as it was. Detailed has a word
+    # bound: without it 17 of 57 dev answers (median 330 words) hit the 512-token limit.
+    ANSWER_LENGTHS = ("concise", "balanced", "detailed")
+    LENGTH_INSTRUCTIONS = {
+        "concise": "Keep the answer short: at most three sentences, with the direct answer first.",
+        "detailed": (
+            "Give a thorough answer: include every relevant detail the context gives (names, "
+            "numbers, conditions, comparisons), in several paragraphs or a list when that is "
+            "clearer, using at most about 250 words."
+        ),
+    }
     # No "[" inside (here and in the loose pattern): an unclosed "[[src:" ends at the next marker,
     # so it cannot swallow that marker's citation, and each scan stops there (linear time).
     _CITATION_PATTERN = re.compile(r"\[\[((?:src|chk):[^[\]]+)\]\]")
@@ -197,12 +209,16 @@ Rules:
         conversation_messages: Sequence[dict[str, str]] | None = None,
         on_stage: Callable[[str], None] | None = None,
         on_token: Callable[[str], None] | None = None,
+        answer_length: str | None = None,
     ) -> GeneratedAnswer:
         # Reports "retrieving", "generating" and "checking" as they start. It may raise to stop
         # the request; the exception propagates before the next stage begins.
         # on_token gets the answer as the model writes it (a draft: the checks below can still
         # replace it); raising from it ends the model call.
         stage = on_stage or (lambda _name: None)
+        length_line = self._length_line(
+            self.settings.answer_length if answer_length is None else answer_length
+        )
         trace = trace or QueryTrace(query=query)
         trace.model = getattr(self.llm, "model", self.llm.__class__.__name__)
         query_type = classify_query(query)
@@ -215,7 +231,7 @@ Rules:
                     role="user",
                     content=(
                         f"{self._build_conversation_history_block(conversation_messages)}"
-                        f"Question: {query}"
+                        f"Question: {query}{length_line}"
                     ),
                 ),
             ]
@@ -319,6 +335,7 @@ Rules:
                 content=(
                     f"{self._build_conversation_history_block(conversation_messages)}"
                     f"Context:\n{context}\n\nQuestion: {query}\n\n{self.CITATION_REMINDER}"
+                    f"{length_line}"
                 ),
             ),
         ]
@@ -418,6 +435,13 @@ Rules:
             trace=trace,
             cut_off=cut_off,
         )
+
+    @classmethod
+    def _length_line(cls, length: str) -> str:
+        if length not in cls.ANSWER_LENGTHS:
+            raise ValueError(f"answer_length must be one of {cls.ANSWER_LENGTHS}, not {length!r}")
+        instruction = cls.LENGTH_INSTRUCTIONS.get(length)
+        return f"\n\n{instruction}" if instruction else ""
 
     def _answer_call(
         self, messages: list[ChatMessage], on_token: Callable[[str], None] | None

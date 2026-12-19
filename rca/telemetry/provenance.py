@@ -26,6 +26,7 @@ RESULT_SETTINGS = (
     "llm_think",
     "enable_reranker",
     "facts_check_enabled",
+    "answer_length",
     "reranker_model",
     "reranker_top_k",
     "reranker_input",

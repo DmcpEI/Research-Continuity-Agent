@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from rca.config.settings import Settings
 from rca.contracts.nodes import Node, NodeKind
 from rca.flows.generate_flow import GenerateFlow
 from rca.flows.retrieve_flow import RetrievalBundle, RetrievalHit
@@ -1401,3 +1402,59 @@ def test_a_streamed_answer_stopped_by_the_limit_is_cut_off() -> None:
     )
 
     assert result.cut_off is True
+
+
+# Step 34: answer length preference.
+def _prompt_for(length: str | None, settings_length: str = "balanced") -> str:
+    settings = Settings(answer_length=settings_length)
+    llm = StubLLMClient()
+    flow = GenerateFlow(settings=settings, retrieve_flow=StubRetrieveFlow(), llm_client=llm)
+    kwargs = {} if length is None else {"answer_length": length}
+    flow.generate_answer("How does JamPacker work?", **kwargs)
+    return llm.last_messages[-1].content
+
+
+def test_balanced_sends_exactly_the_prompt_without_a_length_line() -> None:
+    prompt = _prompt_for("balanced")
+    assert prompt.endswith(GenerateFlow.CITATION_REMINDER)
+    assert _prompt_for(None) == prompt  # the default is balanced
+
+
+@pytest.mark.parametrize(
+    ("length", "words"),
+    [("concise", "three sentences"), ("detailed", "every relevant detail")],
+)
+def test_concise_and_detailed_add_one_line_after_the_citation_reminder(length, words) -> None:
+    prompt = _prompt_for(length)
+    reminder_at = prompt.index(GenerateFlow.CITATION_REMINDER)
+    tail = prompt[reminder_at + len(GenerateFlow.CITATION_REMINDER) :]
+    assert words in tail and tail.strip() == GenerateFlow.LENGTH_INSTRUCTIONS[length]
+
+
+def test_the_settings_default_applies_when_the_question_names_no_length() -> None:
+    assert _prompt_for(None, settings_length="concise").endswith(
+        GenerateFlow.LENGTH_INSTRUCTIONS["concise"]
+    )
+    # a length given with the question wins over the setting
+    assert _prompt_for("balanced", settings_length="concise").endswith(
+        GenerateFlow.CITATION_REMINDER
+    )
+
+
+def test_an_unknown_length_is_refused() -> None:
+    with pytest.raises(ValueError):
+        _prompt_for("verbose")
+
+
+def test_a_conversational_question_gets_the_length_line_too() -> None:
+    llm = StubLLMClient(responses=["Yes, I can see our prior messages."])
+    retrieve_flow = StubRetrieveFlow()
+    flow = GenerateFlow(retrieve_flow=retrieve_flow, llm_client=llm)
+    flow.generate_answer("Why didn't you respond?", answer_length="concise")
+    assert retrieve_flow.queries == []  # the conversational path
+    assert llm.last_messages[-1].content.endswith(GenerateFlow.LENGTH_INSTRUCTIONS["concise"])
+
+
+def test_an_empty_length_is_refused_not_read_as_the_default() -> None:
+    with pytest.raises(ValueError):
+        _prompt_for("")

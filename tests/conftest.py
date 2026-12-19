@@ -25,6 +25,10 @@ for _name, _path in {
 }.items():
     os.environ[_name] = str(_path)
 
+# Tests that check the answer prompt expect the shipped "balanced" length; one exported in the
+# shell (step 34 eval runs set it) would change every prompt.
+os.environ.pop("RCA_ANSWER_LENGTH", None)
+
 
 def pytest_sessionfinish(session, exitstatus) -> None:  # noqa: ARG001
     shutil.rmtree(_LIBRARY, ignore_errors=True)

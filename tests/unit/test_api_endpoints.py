@@ -1985,3 +1985,47 @@ def test_chat_says_when_the_answer_was_cut_off(tmp_path: Path) -> None:
     assert client.post("/chat", json={"query": "What is JamPacker?"}).json()["cut_off"] is True
     events = _sse_events(client.post("/chat/stream", json={"query": "What is JamPacker?"}).text)
     assert events[-1][1]["cut_off"] is True
+
+
+def test_chat_passes_the_answer_length_and_refuses_an_unknown_one(tmp_path: Path) -> None:
+    # Step 34: the chat input's length picker; no length means the server's default.
+    settings = _settings_for(tmp_path)
+    store = GraphStore(settings.graph_db_path)
+    seen: list[str | None] = []
+
+    class FakeGenerateFlow:
+        def generate_answer(
+            self,
+            query,
+            conversation_messages=None,
+            on_stage=None,
+            on_token=None,
+            answer_length=None,
+        ):
+            seen.append(answer_length)
+            return GeneratedAnswer(query=query, answer="Done.", citations=[], outcome="answered")
+
+    client = TestClient(
+        create_app(settings=settings, graph_store=store, generate_flow=FakeGenerateFlow())
+    )
+
+    assert client.post("/chat", json={"query": "q", "answer_length": "concise"}).status_code == 200
+    assert (
+        "event: final"
+        in client.post("/chat/stream", json={"query": "q", "answer_length": "detailed"}).text
+    )
+    assert client.post("/chat", json={"query": "q"}).status_code == 200
+    assert seen == ["concise", "detailed", None]
+
+    refused = client.post("/chat", json={"query": "q", "answer_length": "verbose"})
+    assert refused.status_code == 422
+    assert seen == ["concise", "detailed", None]  # never reached the model
+
+
+def test_status_reports_the_default_answer_length(tmp_path: Path) -> None:
+    # Step 34: the chat's picker shows the server's default until the reader picks one.
+    settings = _settings_for(tmp_path).model_copy(update={"answer_length": "concise"})
+    client = TestClient(
+        create_app(settings=settings, graph_store=GraphStore(settings.graph_db_path))
+    )
+    assert client.get("/status").json()["answer_length"] == "concise"

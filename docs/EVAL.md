@@ -1587,6 +1587,29 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## Answer length (step 34)
+
+Dev split (65 answerable, 27 unanswerable), qwen3.5:4b, a scratch copy of lib25x, one run per
+length. Words: median over answered questions. Tokens: everything the model wrote for the question
+(query rewrite and facts check included). Time: the whole question, median.
+
+| Length | Correct | Expected paper cited | Keyword hits | Words (p90) | Tokens (p90) | Time | Cut off |
+|---|---|---|---|---|---|---|---|
+| Concise | 56/65 | 59/65 | 0.520 | 66 (85) | 91 (117) | 5.2 s | 0 |
+| Balanced (default) | 56/65 | 56/65 | 0.575 | 145 (213) | 198 (269) | 8.3 s | 0 |
+| Detailed, no word bound | 57/65 | 59/65 | 0.633 | 330 (384) | 468 (512) | 15.5 s | 17 |
+| Detailed | 57/65 | 58/65 | 0.635 | 247 (292) | 343 (415) | 12.1 s | 0 |
+
+- Without a word bound, 17 of 57 detailed answers stopped at the 512-token limit, across every
+  question type. "At most about 250 words" kept the keyword hits and removed every cut-off.
+- Concise answers were as often correct as balanced ones, in 5.2 s instead of 8.3 s, and cited the
+  expected paper 3 more times (5 questions changed, both ways). Fewer expected keywords appear
+  (0.520 against 0.575): a short answer leaves out details the golden lists.
+- Unanswerable questions refused: 25/27 for each length except bounded detailed, 24/27. One run
+  each, so differences of one to three questions are within run-to-run noise.
+- The scorecard marks the concise and detailed runs as not the shipped default, correctly; scripts
+  and runs: `eval/external/scale/s34/`, `eval/external/scale/runs/s34_*_dev/`.
+
 ## Evidence in the cited passages (step 29)
 
 Answers now keep the passages they cited, so QASPER can ask whether the answer cited the evidence,

@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # Facts check (#6): when a reply hedges, a second call with the chat model decides whether
     # it gives anything that was asked; nothing means RCA declines. About 3.5 s on hedged replies.
     facts_check_enabled: bool = True
+    # How long answers are (step 34): one line added to the prompt for "concise" or "detailed";
+    # "balanced" is the prompt as it was. A chat request can ask for another length.
+    answer_length: Literal["concise", "balanced", "detailed"] = "balanced"
     # Ollama "think" flag. Thinking models (qwen3.5, ...) otherwise return their whole
     # answer in message.thinking and leave message.content empty. True only works with
     # thinking-capable models; others reject it with HTTP 400.
@@ -179,6 +182,7 @@ class Settings(BaseSettings):
             "RCA_OPENAI_EMBED_MODEL": "openai_embed_model",
             "RCA_ENABLE_RERANKER": "enable_reranker",
             "RCA_FACTS_CHECK_ENABLED": "facts_check_enabled",
+            "RCA_ANSWER_LENGTH": "answer_length",
             "RCA_LLM_THINK": "llm_think",
             "RCA_LLM_KEEP_ALIVE": "llm_keep_alive",
             "RCA_RERANKER_MODEL": "reranker_model",

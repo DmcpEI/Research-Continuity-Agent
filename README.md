@@ -143,6 +143,7 @@ Always run Python through `uv run`: the system Python lacks ChromaDB and silentl
 | `RCA_EMBEDDING_MODEL` | `nomic-embed-text` | Embeddings; changing it means re-ingesting |
 | `RCA_LLM_BACKEND` | `ollama` | `ollama` or `openai_compatible` (then set `RCA_OPENAI_*`) |
 | `RCA_FACTS_CHECK_ENABLED` | `true` | Facts check on hedged replies |
+| `RCA_ANSWER_LENGTH` | `balanced` | Default answer length: `concise`, `balanced` or `detailed` (the chat box can pick another) |
 | `RCA_LLM_KEEP_ALIVE` | `1m` | How long Ollama keeps a model loaded |
 | `RCA_DATA_DIR` | `.rca` | Library location (also set `RCA_GRAPH_DB_PATH`, `RCA_VECTOR_DIR` and `RCA_EXPERIMENT_DB_PATH`) |
 | `RCA_ENABLE_FILESYSTEM_TOOLS` / `RCA_FILESYSTEM_ROOT` | `true` / cwd | Agent file tools and their sandbox root |
