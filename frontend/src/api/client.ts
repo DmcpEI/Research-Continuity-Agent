@@ -133,6 +133,7 @@ export type ApiStatus = {
   // Optional so the UI keeps working against an older API without these fields.
   vector_backend?: string;
   warnings?: string[];
+  answer_length?: AnswerLength;
 };
 
 export type ApiModelsResponse = {
@@ -212,7 +213,11 @@ export async function deleteSource(id: string): Promise<{ deleted: string; file_
 
 export type ChatStage = 'retrieving' | 'generating' | 'checking';
 
+export type AnswerLength = 'concise' | 'balanced' | 'detailed';
+
 export type ChatStreamOptions = {
+  // Step 34: added to the prompt by the server; left out, the server's default applies.
+  answerLength?: AnswerLength;
   onStage?: (stage: ChatStage) => void;
   // Pieces of the draft answer while the model writes it; the final payload can still differ.
   onToken?: (text: string) => void;
@@ -242,6 +247,7 @@ export async function sendChat(
       conversation_id: conversationId ?? null,
       model: model ?? null,
       messages,
+      ...(options.answerLength ? { answer_length: options.answerLength } : {}),
     }),
     signal: options.signal,
   });

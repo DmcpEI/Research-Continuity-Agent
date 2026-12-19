@@ -692,6 +692,18 @@ input {
   cursor: pointer;
 }
 
+.thread-length-select {
+  height: 44px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  padding: 0 var(--s-2);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
 @media (max-width: 1024px) {
   .chat-view {
     grid-template-columns: 180px minmax(0, 1fr);

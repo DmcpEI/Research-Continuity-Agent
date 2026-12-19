@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { ApiCitation, ChatStage } from '../../api/client';
+import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
 import { AnswerBubble, stripCitationMarkers } from './AnswerBubble';
+import { ANSWER_LENGTHS } from './answerLength';
 import { isFailedRequest, type Message } from '../../hooks/useChat';
 
 type MessageThreadProps = {
@@ -25,6 +26,15 @@ type MessageThreadProps = {
   onStop?: () => void;
   // The answer so far, as the model writes it; the final turn replaces it.
   draft?: string;
+  // Step 34: how long the next answer should be; no picker without a handler.
+  answerLength?: AnswerLength;
+  onAnswerLengthChange?: (length: AnswerLength) => void;
+};
+
+const ANSWER_LENGTH_LABELS: Record<AnswerLength, string> = {
+  concise: 'Concise',
+  balanced: 'Balanced',
+  detailed: 'Detailed',
 };
 
 // One empty list, so a memoised answer without citations is not re-rendered for a new [].
@@ -76,6 +86,8 @@ export function MessageThread({
   startedAt = null,
   onStop,
   draft = '',
+  answerLength = 'balanced',
+  onAnswerLengthChange,
 }: MessageThreadProps) {
   const [query, setQuery] = useState('');
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -200,6 +212,21 @@ export function MessageThread({
           title={inputTitle}
           value={query}
         />
+        {onAnswerLengthChange ? (
+          <select
+            aria-label="Answer length"
+            className="thread-length-select"
+            title="How long the next answer should be"
+            value={answerLength}
+            onChange={(event) => onAnswerLengthChange(event.target.value as AnswerLength)}
+          >
+            {ANSWER_LENGTHS.map((length) => (
+              <option key={length} value={length}>
+                {ANSWER_LENGTH_LABELS[length]}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {/* While a question runs, Stop takes Send's place, so it stays put as the draft grows. */}
         {/* Separate keys: Stop never inherits Send's focus, so a second Enter does nothing, and
             the second click of a double-click on Send (detail 2) does not stop the question. */}

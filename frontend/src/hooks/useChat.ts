@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
+  type AnswerLength,
   type AnswerOutcome,
   type ApiCitation,
   type ApiChatMessage,
@@ -53,6 +54,7 @@ export function toApiHistory(messages: Message[]): ApiChatMessage[] {
 type UseChatArgs = {
   conversationId?: string;
   activeModel?: string;
+  answerLength?: AnswerLength;
   messagesByConversation: MessagesByConversation;
   setMessagesByConversation: Dispatch<SetStateAction<MessagesByConversation>>;
 };
@@ -60,6 +62,7 @@ type UseChatArgs = {
 export function useChat({
   conversationId,
   activeModel,
+  answerLength,
   messagesByConversation,
   setMessagesByConversation,
 }: UseChatArgs) {
@@ -79,14 +82,17 @@ export function useChat({
       model,
       history,
       signal,
+      length,
     }: {
       query: string;
       cid?: string;
       model?: string;
       history: ApiChatMessage[];
       signal: AbortSignal;
+      length?: AnswerLength;
     }) =>
       sendChat(query, cid, model, history, {
+        answerLength: length,
         onStage: setStage,
         onToken: (text) => setDraft((previous) => previous + text),
         signal,
@@ -129,6 +135,7 @@ export function useChat({
         model,
         history: outboundHistory,
         signal: controller.signal,
+        length: answerLength,
       });
       const assistantMessage: Message = {
         id: `msg-assistant-${Date.now()}`,

@@ -4,9 +4,11 @@ import { AppShell } from './components/shell/AppShell';
 import { ChatView } from './components/chat/ChatView';
 import { LibraryView } from './components/library/LibraryView';
 import { AgentView } from './components/agent/AgentView';
+import { useStatus } from './hooks/useStatus';
 
 export default function App() {
   const location = useLocation();
+  const { data: status } = useStatus();
   const [chatSelectedSourceId, setChatSelectedSourceId] = useState<string | null>(null);
   const [librarySelectedSourceId, setLibrarySelectedSourceId] = useState<string | null>(null);
   const [chatGraphFocusSourceIds, setChatGraphFocusSourceIds] = useState<string[]>([]);
@@ -42,6 +44,7 @@ export default function App() {
         <ChatView
           onCitationClick={setChatSelectedSourceId}
           onGraphFocusChange={setChatGraphFocusSourceIds}
+          defaultAnswerLength={status?.answer_length}
         />
       </div>
       <div className={`app-route-pane ${pathname === '/library' ? 'is-visible' : 'is-hidden'}`}>

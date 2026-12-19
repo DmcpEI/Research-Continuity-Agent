@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ConversationList } from './ConversationList';
 import { MessageThread } from './MessageThread';
+import { ANSWER_LENGTHS } from './answerLength';
 import { type Message, type MessagesByConversation, useChat } from '../../hooks/useChat';
 import { useSources } from '../../hooks/useSources';
 import { chatSuggestions } from './suggestions';
 import { saveToStorage } from '../../storage';
+import type { AnswerLength } from '../../api/client';
 
 // What the status bar needs to follow the active conversation's model.
 export type ConversationModels = {
@@ -23,9 +25,18 @@ export type Conversation = {
 type ChatViewProps = {
   onCitationClick?: (sourceId: string | null) => void;
   onGraphFocusChange?: (sourceIds: string[]) => void;
+  // The server's RCA_ANSWER_LENGTH (from /status), shown until the reader picks a length.
+  defaultAnswerLength?: AnswerLength;
 };
 
 const STORAGE_KEY = 'rca-conversations';
+const ANSWER_LENGTH_STORAGE_KEY = 'rca-answer-length';
+
+// Null until the reader picks one: then questions carry no length and the server's default applies.
+function storedAnswerLength(): AnswerLength | null {
+  const stored = window.localStorage.getItem(ANSWER_LENGTH_STORAGE_KEY);
+  return ANSWER_LENGTHS.find((length) => length === stored) ?? null;
+}
 const CHAT_MODEL_STORAGE_KEY = 'rca-current-chat-model';
 
 type PersistedMessage = Omit<Message, 'timestamp'> & {
@@ -97,13 +108,18 @@ export function dropLegacySeeds(
   );
 }
 
-export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps) {
+export function ChatView({ onCitationClick, onGraphFocusChange, defaultAnswerLength }: ChatViewProps) {
   const [conversations, setConversations] = useState<Conversation[]>(() => [makeConversation()]);
   // Set when the last save of the chat history failed (browser storage full or blocked).
   const [storageFull, setStorageFull] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string>(() => conversations[0].id);
   const { data: sources, isSuccess: sourcesLoaded } = useSources();
   const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
+  const [answerLength, setAnswerLength] = useState<AnswerLength | null>(storedAnswerLength);
+  const changeAnswerLength = (length: AnswerLength) => {
+    setAnswerLength(length);
+    saveToStorage(ANSWER_LENGTH_STORAGE_KEY, length);
+  };
   const [selectedSourceByConversation, setSelectedSourceByConversation] = useState<
     Record<string, string>
   >({});
@@ -130,6 +146,7 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
   const { send, stop, stage, startedAt, draft, takeFailedQuestion, isLoading } = useChat({
     conversationId: activeConversationId,
     activeModel: activeConversationModel,
+    answerLength: answerLength ?? undefined,
     messagesByConversation,
     setMessagesByConversation,
   });
@@ -480,6 +497,8 @@ export function ChatView({ onCitationClick, onGraphFocusChange }: ChatViewProps)
         startedAt={startedAt}
         draft={draft}
         onStop={stop}
+        answerLength={answerLength ?? defaultAnswerLength ?? 'balanced'}
+        onAnswerLengthChange={changeAnswerLength}
         inputDisabledReason={
           isWaitingOnOtherConversation
             ? 'Waiting for response in another conversation.'
