@@ -93,9 +93,10 @@ class Settings(BaseSettings):
     llm_keep_alive: int | str = "1m"
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     reranker_top_k: int = 10
-    # What the cross-encoder reads of each hit: its first 240 characters ("excerpt") or the
-    # whole chunk ("text"). The rerank gate threshold is calibrated for one of them.
-    reranker_input: Literal["excerpt", "text"] = "excerpt"
+    # What the cross-encoder reads of each hit: its first 240 characters ("excerpt"), the whole
+    # chunk ("text"), or the 480 characters where the question's terms are ("window", step 36).
+    # The rerank gate has a threshold for each (GenerateFlow._RERANK_ABSTENTION_THRESHOLDS).
+    reranker_input: Literal["excerpt", "text", "window"] = "window"
     # Leave out a paper's src: node when its text only repeats its first chunk (it does for
     # ingested files when chunk_size >= 1000, the preview length; otherwise nothing is dropped),
     # so a paper's opening does not take two context slots. On since
@@ -107,8 +108,9 @@ class Settings(BaseSettings):
     # not already shown (lifts cross-paper hit@5; see eval/run_ablations.py).
     retrieval_reserve_new_source: bool = True
     # Only reserve for a paper the cross-encoder scores above this (logit scale of
-    # reranker_model); heuristic picked on the eval set, see docs/EVAL.md (#9).
-    retrieval_reserve_min_rerank_score: float = -6.0
+    # reranker_model); heuristic picked on the eval set, see docs/EVAL.md (#9). Unset: the
+    # floor for what the reranker reads (RetrieveFlow.RESERVE_FLOORS, step 36).
+    retrieval_reserve_min_rerank_score: float | None = None
     model_recommend_include: list[str] = []
     model_recommend_exclude: list[str] = []
     model_recommend_preferred: list[str] = []

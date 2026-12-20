@@ -29,8 +29,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from eval.run_qasper import build_library, check_library, library_settings, paced  # noqa: E402
+from rca.config.settings import get_settings  # noqa: E402
 from rca.flows.fetch_flow import FetchedPaper, _download_first, file_stem  # noqa: E402
-from rca.flows.generate_flow import GenerateFlow  # noqa: E402
+from rca.flows.generate_flow import GenerateFlow, rerank_gate_threshold  # noqa: E402
 
 OAI = "https://oaipmh.arxiv.org/oai"
 CATEGORIES = {"cs.RO", "cs.CV", "cs.CL"}
@@ -40,7 +41,7 @@ LICENCES = {
     "creativecommons.org/licenses/by-sa/4.0",
     "creativecommons.org/publicdomain/zero/1.0",
 }
-GATE = GenerateFlow._RERANK_ABSTENTION_THRESHOLD
+GATE = rerank_gate_threshold(get_settings().reranker_input)
 _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
 _RAW_NS = "{http://arxiv.org/OAI/arXivRaw/}"
 _PLAIN_ID = re.compile(r"^\d{4}\.\d{4,5}$")
@@ -173,9 +174,9 @@ def _fraction(hits: int, n: int) -> str:
     return f"{hits}/{n}"
 
 
-def retrieval_summary(rows: list[dict], ids: set[str]) -> dict:
+def retrieval_summary(rows: list[dict], ids: set[str], gate: float = GATE) -> dict:
     """Hit@5 on answerable questions and the refusals before any answer is written, for the
-    questions in `ids`: the rerank gate (max rerank score <= GATE, as in GenerateFlow; no
+    questions in `ids`: the rerank gate (max rerank score <= gate, as in GenerateFlow; no
     scores means it cannot fire) or no hit good enough for the context ("empty retrieval")."""
     rows = [r for r in rows if r["id"] in ids]
     skipped = [r for r in rows if "skipped" in r]
@@ -185,7 +186,7 @@ def retrieval_summary(rows: list[dict], ids: set[str]) -> dict:
 
     def refused(group: list[dict]) -> int:
         return sum(
-            (r["rerank_max"] is not None and r["rerank_max"] <= GATE) or r.get("context_hits") == 0
+            (r["rerank_max"] is not None and r["rerank_max"] <= gate) or r.get("context_hits") == 0
             for r in group
         )
 
@@ -304,11 +305,16 @@ def cmd_build(args) -> int:
 
 
 def cmd_summarize(args) -> int:
-    rows = json.loads(args.features.read_text())["rows"]
+    features = json.loads(args.features.read_text())
+    rows = features["rows"]
+    # The gate for what the reranker read when the file was made; files from before the setting
+    # (step 36) were scored on the excerpt.
+    recorded = features.get("provenance", {}).get("settings", {}).get("reranker_input", "excerpt")
+    gate = rerank_gate_threshold(recorded)
     result = {}
     for split in ("dev", "test"):
         ids = set(json.loads((ROOT / f"eval/splits/{split}.json").read_text())["ids"])
-        result[split] = retrieval_summary(rows, ids)
+        result[split] = retrieval_summary(rows, ids, gate)
     print(json.dumps(result, indent=2))
     return 0
 

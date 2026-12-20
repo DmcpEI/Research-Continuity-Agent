@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rca.flows.retrieve_flow import RetrievalHit
-from rca.retrieval.reranker import CrossEncoderReranker
+from rca.retrieval.reranker import WINDOW_SIZE, CrossEncoderReranker
 
 
 def _make_hit(node_id: str, score: float, excerpt: str = "") -> RetrievalHit:
@@ -136,3 +136,25 @@ def test_rerank_scores_the_full_text_when_configured() -> None:
         reranker._loaded = Model()
         reranker.rerank("q", [hit])
         assert seen == [("q", expected)]
+
+
+def test_rerank_scores_the_window_matching_the_question_when_configured() -> None:
+    # Step 36: the answering part of a chunk is often past its first 240 characters.
+    seen: list[tuple[str, str]] = []
+
+    class Model:
+        def predict(self, pairs):
+            seen.extend(pairs)
+            return [0.0 for _ in pairs]
+
+    filler = "General remarks about the benchmark setup and its many scenes. " * 6
+    text = filler + "The YOLO+VLM version turns one water bottle into six heavy ones. " + filler
+    hit = RetrievalHit(node_id="c", score=0.5, title="T", excerpt=text[:240], text=text)
+    reranker = CrossEncoderReranker(input_field="window", stopwords={"what", "does"})
+    reranker._loaded = Model()
+
+    reranker.rerank("What error does YOLO+VLM make with the water bottle?", [hit])
+
+    scored = seen[0][1]
+    assert "YOLO+VLM version turns one water bottle" in scored
+    assert len(scored) <= WINDOW_SIZE

@@ -95,3 +95,44 @@ def term_in_text(term: str, text: str) -> bool:
     if not _PARTS.search(term):
         return False
     return _pattern(term).search(text.lower()) is not None
+
+
+# Step 36: up to this much text before the first matched term, cut at a sentence start when one
+# is there, so the window starts where the passage does rather than mid-sentence.
+_WINDOW_LEAD = 60
+_SENTENCE_END = re.compile(r"[.!?;:]\s|\n")
+
+
+def query_window(terms: set[str], text: str, size: int = 240) -> str:
+    """The `size` characters of `text` holding the most distinct question terms (the earliest such
+    stretch), or its opening when none occurs. What the reranker reads of a long chunk."""
+    lower = text.lower()
+    if len(lower) != len(text):  # "İ" lower-cases to two characters: keep offsets aligned
+        lower = "".join(ch.lower() if len(ch.lower()) == 1 else ch for ch in text)
+    hits = sorted(
+        (match.start(), match.end(), term)
+        for term in terms
+        if _PARTS.search(term)
+        for match in _pattern(term).finditer(lower)
+    )
+    if not hits:
+        return text[:size]
+    reach = size - _WINDOW_LEAD
+    best_start, best_count = hits[0][0], 0
+    for i, (first, _, _) in enumerate(hits):
+        seen = set()
+        for start, end, term in hits[i:]:
+            if start > first + reach:
+                break  # sorted by start: nothing later fits
+            if end <= first + reach:
+                seen.add(term)
+        if len(seen) > best_count:  # strictly more: ties keep the earlier stretch
+            best_start, best_count = first, len(seen)
+    start = max(0, best_start - _WINDOW_LEAD)
+    lead = _SENTENCE_END.search(text, start, best_start)
+    if lead is not None:
+        *_, lead = _SENTENCE_END.finditer(text, start, best_start)  # the last sentence end
+        start = lead.end()
+    # Near the end of the chunk, start earlier rather than read less than `size` characters.
+    start = max(0, min(start, len(text) - size))
+    return text[start : start + size]

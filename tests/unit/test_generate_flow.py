@@ -497,12 +497,16 @@ def test_generate_answer_rerank_gate_passes_strong_match() -> None:
 
 
 def test_generate_answer_rerank_gate_leaves_a_weak_but_related_match_to_the_model() -> None:
-    # -5.0 sits between the old gate (-3.618) and the floor (-7.0). Weak matches like this one
-    # were answered correctly end to end on dev once the facts check existed (step 19).
+    # -5.0 sits between the old gate (-3.618) and the excerpt's floor (-7.0). Weak matches like
+    # this one were answered correctly end to end on dev once the facts check existed (step 19).
     llm = StubLLMClient(
         responses=["JamPacker combines planning and recovery. [[src:pdf/jampacker]]"]
     )
-    flow = GenerateFlow(retrieve_flow=StubRetrieveFlow(rerank_score=-5.0), llm_client=llm)
+    flow = GenerateFlow(
+        settings=Settings(reranker_input="excerpt"),
+        retrieve_flow=StubRetrieveFlow(rerank_score=-5.0),
+        llm_client=llm,
+    )
 
     result = flow.generate_answer("What does JamPacker combine?")
 
@@ -1458,3 +1462,20 @@ def test_a_conversational_question_gets_the_length_line_too() -> None:
 def test_an_empty_length_is_refused_not_read_as_the_default() -> None:
     with pytest.raises(ValueError):
         _prompt_for("")
+
+
+def test_the_rerank_gate_follows_what_the_reranker_reads() -> None:
+    # Step 36: a window chosen for the question scores higher than a chunk's opening, so the floor
+    # is calibrated per input. -5.0 passes on the excerpt (above -7.0) but not on the window.
+    for reranker_input, gated in (("excerpt", False), ("window", True)):
+        llm = StubLLMClient(responses=["JamPacker combines planning. [[src:pdf/jampacker]]"])
+        flow = GenerateFlow(
+            settings=Settings(reranker_input=reranker_input),
+            retrieve_flow=StubRetrieveFlow(rerank_score=-5.0),
+            llm_client=llm,
+        )
+
+        result = flow.generate_answer("What does JamPacker combine?")
+
+        assert ("low_rerank_score" in result.failure_labels) is gated
+        assert llm.calls == (0 if gated else 1)

@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -272,3 +273,25 @@ def test_pick_checks_its_arguments_before_listing(tmp_path, monkeypatch):
         with pytest.raises(SystemExit):
             rs.main(["pick", "--library", str(tmp_path), "--out", str(tmp_path / "o"), *argv])
     assert listed == []
+
+
+def test_summarize_judges_a_features_file_at_the_gate_of_the_reranker_input_it_recorded(
+    tmp_path, capsys
+):
+    # Step 36: window scores run higher than excerpt scores, so an old (excerpt) file must not be
+    # judged at the window's gate. Files from before the setting existed read the excerpt.
+    split = json.loads((rs.ROOT / "eval/splits/dev.json").read_text())["ids"][0]
+    row = {**_row(split, True, True, -5.0), "context_hits": 3}
+    refused = {}
+    for name, settings in (
+        ("excerpt", {"reranker_input": "excerpt"}),
+        ("window", {"reranker_input": "window"}),
+        ("old", {}),
+    ):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps({"provenance": {"settings": settings}, "rows": [row]}))
+        rs.main(["summarize", "--features", str(path)])
+        refused[name] = json.loads(capsys.readouterr().out)["dev"][
+            "answerable_refused_before_answer"
+        ]
+    assert refused == {"excerpt": "0/1", "window": "1/1", "old": "0/1"}

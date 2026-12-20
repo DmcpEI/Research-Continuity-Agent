@@ -89,3 +89,64 @@ def test_a_language_name_with_plus_signs_is_kept_and_matched_literally() -> None
     assert "c++" in query_terms("Is C++ used?", STOP)
     assert term_in_text("c++", "written in C++ and Python")
     assert not term_in_text("c++", "a constant c and")
+
+
+# Step 36: the part of a passage the reranker reads.
+_FILLER = "This section describes the setup of the benchmark in general terms. " * 8
+
+
+def test_the_window_is_where_the_questions_terms_are() -> None:
+    from rca.retrieval.terms import query_window
+
+    text = (
+        _FILLER
+        + "In SelfCheckoutEasy2 the YOLO+VLM version turns one water bottle into six. "
+        + _FILLER
+    )
+    window = query_window({"selfcheckouteasy2", "yolo+vlm"}, text, size=240)
+
+    assert "SelfCheckoutEasy2" in window and "YOLO+VLM" in window
+    assert len(window) <= 240
+
+
+def test_the_window_prefers_more_distinct_terms_over_one_repeated() -> None:
+    from rca.retrieval.terms import query_window
+
+    text = (
+        "water water water water. "
+        + _FILLER
+        + "The water bottle error in SelfCheckoutEasy2. "
+        + _FILLER
+    )
+    assert "SelfCheckoutEasy2" in query_window({"water", "selfcheckouteasy2"}, text, size=120)
+
+
+def test_without_a_matching_term_the_window_is_the_opening() -> None:
+    from rca.retrieval.terms import query_window
+
+    assert query_window({"jampacker"}, _FILLER, size=240) == _FILLER[:240]
+    assert query_window(set(), _FILLER, size=240) == _FILLER[:240]
+
+
+def test_a_match_near_the_end_still_gets_a_full_window() -> None:
+    from rca.retrieval.terms import query_window
+
+    text = _FILLER + "Finally the water bottle count is wrong."
+    window = query_window({"bottle"}, text, size=240)
+    assert "water bottle" in window and len(window) == 240
+
+
+def test_the_window_starts_at_the_sentence_before_the_match_or_a_short_lead() -> None:
+    from rca.retrieval.terms import query_window
+
+    text = "x" * 300 + ". Short one. The JamPacker system packs boxes. " + "y" * 600
+    assert query_window({"jampacker"}, text, size=100).startswith("The JamPacker")
+    unbroken = "z" * 300 + " JamPacker " + "w" * 600  # no sentence end: 60 characters of lead
+    assert query_window({"jampacker"}, unbroken, size=100).index("JamPacker") == 60
+
+
+def test_characters_that_lengthen_when_lowercased_do_not_shift_the_window() -> None:
+    from rca.retrieval.terms import query_window
+
+    text = "\u0130" * 300 + " The JamPacker system. " + "w" * 600
+    assert "JamPacker" in query_window({"jampacker"}, text, size=100)

@@ -947,7 +947,8 @@ Set-up (`eval/run_scale.py`, design in the plan):
 - Refused before answer: the highest rerank score is at or below the gate as it was then
   (`-3.618`), or no hit is good enough for the context. This is from
   `eval/collect_retrieval_features.py`. `run_scale summarize` follows the current gate (`-7.0`
-  since step 19), so these rows reproduce at commit `14b021d`.
+  since step 19; since step 36 the gate for the reranker input the file recorded), so these
+  rows reproduce at commit `14b021d`.
 
 | | 25 (run 1) | 25 (run 2) | 250 | 2,500 |
 |---|---|---|---|---|
@@ -1586,6 +1587,49 @@ cut-off recording (step 31), which `eval/scorecard.py` now requires. The next pu
 the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignored).
 
 ---
+
+## What the reranker reads (step 36)
+
+The cross-encoder read each passage's first 240 characters, so a passage whose answer sits further
+in scored as if it were off topic: in `pic2-010` the answering passage scored -2.1 on its opening
+and 2.6 on its whole text. It now reads the 480 characters that hold the most distinct question
+terms (the step 35 matcher), starting at a sentence end just before them; a passage with none of
+the terms is read from its start. Passages stay 1,200 characters and the answer model still reads
+them whole. Same scratch libraries (qwen3.5:4b, lib25x copy; QASPER libraryx copy), one run each;
+dev and identifiers compared with the step 35 runs, test with the excerpt re-run on this code:
+
+| | excerpt (240, opening) | window (480) |
+|---|---|---|
+| Dev split: answered correctly | 54/65 | 59/65 |
+| … unanswerable refused | 24/27 | 26/27 |
+| … expected keywords in the context | 67.6% | 70.6% |
+| Identifier questions: answered correctly / unanswerable refused (3) | 20/26, 3/3 | 24/26, 3/3 |
+| … expected keywords in the context | 77.9% | 87.8% |
+| Test split: answered correctly / unanswerable refused (12) | 24/28, 12/12 | 26/28, 12/12 |
+| QASPER, paper named (retrieval only): evidence in the context | 58/109 | 58/109 |
+| … share of the context from the question's paper | 0.80 | 0.87 |
+| Rerank time for a 20-passage pool (M3 Pro) | 30 ms | 72 ms |
+
+- Retrieval only, with the same rewritten queries, a 240-character window put fewer expected
+  facts in the context than 480 (dev 67.7% vs 69.7%, identifiers 80.8% vs 85.9%, QASPER 56 vs 58);
+  480 shipped.
+- Window scores run higher (median top score of answerable dev questions 2.1 → 4.3, of
+  unanswerable -1.9 → 0.9), so both floors are kept per input. The rerank gate is -3.47 on windows
+  (0.78 below the lowest correctly answered dev question, the step 19 rule; it refuses 5 of 27
+  unanswerable dev questions before the model, the old -7.0 would refuse 2); -7.0 stays for the
+  excerpt. The reserve floor is -2.0 on windows (about the median score of the unrelated papers
+  that took the reserved slot with no floor, -2.1; on excerpts it was -6.5, floor -6.0); the
+  windows' related reserves scored -0.85 and 0.43. `run_scale summarize` judges a features file at
+  the gate of the input it recorded.
+- Changes read one by one. Gains: 13 refusals became answers, 12 of them citing the expected
+  paper (pic2-007, jampacker-005, moma-004, alias-001, ident-002/008/012/015/017/025,
+  jampacker-001, cross-004; cross-008 cites the wrong one). Losses: `ident-009` ("What does Graph2NL do ...") lost its answering passages:
+  their windows do contain Graph2NL, but generic task-planning passages, whose openings scored -6
+  to -10, now score 2.6 to 3.1 and push them out; `review-002`, `cross-008` (identical contexts)
+  and `sgvl-005` (hedged in both runs) are generation noise.
+- Not done: giving the answer model the windows instead of whole passages (fewer tokens read);
+  weighting rare question terms over common ones when picking the window or scoring.
+- Scripts and runs: `eval/external/scale/s36/`, `eval/external/scale/runs/s36_*`.
 
 ## Identifiers in retrieval (step 35)
 

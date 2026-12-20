@@ -463,33 +463,49 @@ def test_retrieve_applies_configured_reserve_floor() -> None:
             return []
 
     class ScoringReranker:
-        """Paper a scores high, paper b scores -7.0 (below the default floor)."""
+        """Paper a scores high, paper b scores b_score."""
+
+        b_score = -7.0
 
         def rerank(self, query, hits, top_k=None):
             scored = [
                 hit.model_copy(
-                    update={"metadata": {"rerank_score": -7.0 if "/b:" in hit.node_id else 3.0}}
+                    update={
+                        "metadata": {
+                            "rerank_score": ScoringReranker.b_score if "/b:" in hit.node_id else 3.0
+                        }
+                    }
                 )
                 for hit in hits
             ]
             ordered = sorted(scored, key=lambda hit: hit.metadata["rerank_score"], reverse=True)
             return ordered if top_k is None else ordered[:top_k]
 
-    def run(floor: float) -> list[str]:
+    def run(
+        floor: float | None, reranker_input: str = "excerpt", b_score: float = -7.0
+    ) -> list[str]:
+        ScoringReranker.b_score = b_score
         flow = object.__new__(RetrieveFlow)
         flow.settings = SimpleNamespace(
             retrieval_fetch_limit=20,
             reranker_top_k=10,
             retrieval_reserve_new_source=True,
             retrieval_reserve_min_rerank_score=floor,
+            reranker_input=reranker_input,
         )
         flow.graph_store = StubGraphStore()
         flow.vector_store = StubVectorStore()
         flow._reranker = ScoringReranker()
         return [hit.node_id for hit in flow.retrieve("demo", limit=5).hits]
 
-    assert run(-6.0) == [f"chk:pdf/a:000{i}" for i in range(5)]
-    assert run(-8.0) == [f"chk:pdf/a:000{i}" for i in range(4)] + ["chk:pdf/b:0000"]
+    only_a = [f"chk:pdf/a:000{i}" for i in range(5)]
+    with_b = [f"chk:pdf/a:000{i}" for i in range(4)] + ["chk:pdf/b:0000"]
+    assert run(-6.0) == only_a
+    assert run(-8.0) == with_b
+    # Step 36: with no floor set, it follows what the reranker reads (window scores run higher).
+    assert run(None, "excerpt", b_score=-3.0) == with_b
+    assert run(None, "window", b_score=-3.0) == only_a
+    assert run(None, "window", b_score=-1.0) == with_b
 
 
 def test_hits_carry_full_node_text_while_excerpt_stays_short() -> None:
@@ -669,8 +685,9 @@ def test_retrieve_flow_builds_the_reranker_with_the_configured_input(tmp_path) -
             **extra,
         )
 
-    assert RetrieveFlow(settings=settings())._reranker.input_field == "excerpt"
-    assert RetrieveFlow(settings=settings(reranker_input="text"))._reranker.input_field == "text"
+    assert RetrieveFlow(settings=settings())._reranker.input_field == "window"  # step 36 default
+    for mode in ("excerpt", "text"):
+        assert RetrieveFlow(settings=settings(reranker_input=mode))._reranker.input_field == mode
 
 
 SURVEY = "src:pdf/multimodal_fusion_and_vision_language_models_a_survey_for_robot_vision"
@@ -1086,3 +1103,14 @@ def test_a_passage_naming_the_questions_identifiers_enters_the_pool() -> None:
     )
 
     assert answer in [hit.node_id for hit in bundle.hits]
+
+
+def test_the_reranker_reads_windows_without_the_questions_stopwords(tmp_path) -> None:
+    # Step 36: a window built from "what", "does" ... would chase function words.
+    from rca.config.settings import Settings
+    from rca.flows.retrieve_flow import STOPWORDS
+
+    settings = Settings(
+        data_dir=tmp_path, graph_db_path=tmp_path / "g.sqlite3", vector_dir=tmp_path / "v"
+    )
+    assert RetrieveFlow(settings=settings)._reranker.stopwords == frozenset(STOPWORDS)

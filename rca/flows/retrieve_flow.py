@@ -234,6 +234,11 @@ class RetrievalBundle(BaseModel):
 class RetrieveFlow:
     """Compose lexical and vector retrieval results into a single bundle."""
 
+    # The reserve floor (docs/EVAL.md #9) per reranker input: about the median score of the
+    # unrelated papers that took the reserved slot on single-paper golden questions with no
+    # floor (excerpt -6.5, window -2.1; step 36). The window's related reserves scored -0.85, 0.43.
+    RESERVE_FLOORS = {"excerpt": -6.0, "text": -6.0, "window": -2.0}
+
     def __init__(
         self,
         settings: Settings | None = None,
@@ -247,7 +252,9 @@ class RetrieveFlow:
         )
         self._reranker: CrossEncoderReranker | None = (
             CrossEncoderReranker(
-                self.settings.reranker_model, input_field=self.settings.reranker_input
+                self.settings.reranker_model,
+                input_field=self.settings.reranker_input,
+                stopwords=STOPWORDS,
             )
             if self.settings.enable_reranker
             else None
@@ -368,11 +375,10 @@ class RetrieveFlow:
 
         rerank_started = perf_counter() if trace is not None else None
         reserve = getattr(settings, "retrieval_reserve_new_source", True)
-        reserve_floor = getattr(
-            settings,
-            "retrieval_reserve_min_rerank_score",
-            Settings.model_fields["retrieval_reserve_min_rerank_score"].default,
-        )
+        reserve_floor = getattr(settings, "retrieval_reserve_min_rerank_score", None)
+        if reserve_floor is None:
+            reranker_input = getattr(settings, "reranker_input", "excerpt")
+            reserve_floor = self.RESERVE_FLOORS[reranker_input]
 
         list_titles = getattr(self.graph_store, "list_source_titles", None)
         reference = (

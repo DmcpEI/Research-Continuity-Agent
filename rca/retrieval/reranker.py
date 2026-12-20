@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 try:
@@ -16,7 +16,12 @@ except ImportError:
 if TYPE_CHECKING:
     from rca.flows.retrieve_flow import RetrievalHit
 
+from rca.retrieval.terms import query_terms, query_window
+
 DEFAULT_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+# Step 36: 480 put more expected facts in the context than 240 (dev 69.7% vs 67.7%, identifier
+# questions 85.9% vs 80.8%, QASPER evidence 58 vs 56 of 109) for about 40 ms more per question.
+WINDOW_SIZE = 480
 LOGGER = logging.getLogger(__name__)
 # After a failed load, wait this long before trying again: an offline Hugging Face lookup can be
 # slow, and otherwise every request would pay for it.
@@ -42,9 +47,13 @@ class CrossEncoderReranker:
         model_name: str = DEFAULT_MODEL,
         clock: Callable[[], float] = time.monotonic,
         input_field: str = "excerpt",
+        stopwords: Iterable[str] = (),
     ) -> None:
         self.model_name = model_name
-        self.input_field = input_field  # "excerpt" (first 240 characters) or "text"
+        # "excerpt" (first 240 characters), "text" (the whole chunk), or "window" (step 36: the
+        # WINDOW_SIZE characters where the question's terms are, see terms.query_window)
+        self.input_field = input_field
+        self.stopwords = frozenset(stopwords)
         self.error: str | None = None
         self._loaded = None
         self._lock = threading.Lock()  # one load at a time, also on Python 3.12+
@@ -78,6 +87,11 @@ class CrossEncoderReranker:
                     raise
             return self._loaded
 
+    def _input(self, terms: set[str], hit: RetrievalHit) -> str:
+        if self.input_field == "window":
+            return query_window(terms, hit.text, size=WINDOW_SIZE) if hit.text else hit.excerpt
+        return getattr(hit, self.input_field) or hit.excerpt or hit.title
+
     def rerank(
         self, query: str, hits: list[RetrievalHit], top_k: int | None = None
     ) -> list[RetrievalHit]:
@@ -88,9 +102,8 @@ class CrossEncoderReranker:
         if keep == 0:
             return []
 
-        pairs = [
-            (query, getattr(hit, self.input_field) or hit.excerpt or hit.title) for hit in hits
-        ]
+        terms = set(query_terms(query, self.stopwords)) if self.input_field == "window" else set()
+        pairs = [(query, self._input(terms, hit) or hit.title) for hit in hits]
         try:
             scores = self._model().predict(pairs)
         except RerankerRetryLater:

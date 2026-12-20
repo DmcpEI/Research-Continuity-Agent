@@ -106,6 +106,11 @@ class AbstentionDecision(BaseModel):
     failure_labels: list[str] = Field(default_factory=list)
 
 
+def rerank_gate_threshold(reranker_input: str) -> float:
+    """The rerank score at or below which RCA declines before writing an answer."""
+    return GenerateFlow._RERANK_ABSTENTION_THRESHOLDS[reranker_input]
+
+
 class GenerateFlow:
     """Generate grounded answers from retrieved context."""
 
@@ -165,7 +170,10 @@ Rules:
     # old -3.618 (calibrated on retrieval alone, before the facts check) cost answerable dev
     # questions at 25 and 2,500 papers. -7.0 sits 0.78 below the lowest correctly answered dev
     # question (step 19, docs/EVAL.md). Recalibrate if the reranker model changes.
-    _RERANK_ABSTENTION_THRESHOLD = -7.0
+    # Per input (step 36): a window chosen for the question scores higher than a chunk's opening;
+    # -3.47 sits 0.78 below the lowest correctly answered dev question read that way (480
+    # characters). "text" was never calibrated and keeps the excerpt's floor.
+    _RERANK_ABSTENTION_THRESHOLDS = {"excerpt": -7.0, "text": -7.0, "window": -3.47}
     NO_EVIDENCE_ANSWER = "I couldn't find evidence for this in your knowledge base."
     UNSUPPORTED_ANSWER = (
         "The passages I found don't support an answer, so I'm not showing the one I drafted. "
@@ -316,7 +324,8 @@ Rules:
 
         # Step 2c: retrieval gate — skip generation when the reranker finds no strong match
         top_rerank = bundle.top_rerank_score()
-        if top_rerank is not None and top_rerank <= self._RERANK_ABSTENTION_THRESHOLD:
+        gate = rerank_gate_threshold(self.settings.reranker_input)
+        if top_rerank is not None and top_rerank <= gate:
             self._append_warning(trace, f"rerank gate: max rerank score {top_rerank:.3f}")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
             return GeneratedAnswer(
