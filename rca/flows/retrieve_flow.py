@@ -14,10 +14,10 @@ from rca.contracts.nodes import Edge, EdgeKind
 from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
 from rca.retrieval.query_classifier import QueryType
 from rca.retrieval.reranker import CrossEncoderReranker
+from rca.retrieval.terms import query_terms, term_in_text
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorQueryResult, VectorStore
 
-TOKEN_PATTERN = re.compile(r"[a-z0-9][a-z0-9+_.-]*")
 TITLE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
 LEXICAL_BASE_SCORE = 0.45
 LEXICAL_TITLE_WEIGHT = 0.12
@@ -53,6 +53,16 @@ STOPWORDS = {
     "scene",
     "specific",
 }
+
+
+def lexical_overlaps(query_tokens: set[str], title: str, text: str) -> tuple[int, int]:
+    """How many query terms the title and the text contain. Step 35: matched as written in the
+    passage (YOLO+VLM, "YOLO + VLM", glued PDF words), not against its words split on every
+    symbol, where "yolo+vlm" never matched. eval/run_coefficient_sweep.py scores with this too."""
+    return (
+        sum(1 for token in query_tokens if term_in_text(token, title)),
+        sum(1 for token in query_tokens if term_in_text(token, text)),
+    )
 
 
 def _source_of(node_id: str) -> str:
@@ -564,11 +574,7 @@ class RetrieveFlow:
 
     @staticmethod
     def _tokenize(text: str) -> set[str]:
-        return {
-            token
-            for token in TOKEN_PATTERN.findall(text.lower())
-            if len(token) >= 3 and token not in STOPWORDS
-        }
+        return set(query_terms(text, STOPWORDS))
 
     def _lexical_score(
         self,
@@ -580,10 +586,7 @@ class RetrieveFlow:
         if not query_tokens:
             return 0.5
 
-        title_word_tokens = set(TITLE_WORD_PATTERN.findall(title.lower()))
-        text_word_tokens = set(TITLE_WORD_PATTERN.findall(text.lower()))
-        title_overlap = sum(1 for token in query_tokens if token in title_word_tokens)
-        text_overlap = sum(1 for token in query_tokens if token in text_word_tokens)
+        title_overlap, text_overlap = lexical_overlaps(query_tokens, title, text)
 
         if title_overlap == 0 and text_overlap == 0:
             return 0.0

@@ -1587,6 +1587,38 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## Identifiers in retrieval (step 35)
+
+Lexical scoring compared a question term like `yolo+vlm` with a passage's words split on every
+symbol (`yolo`, `vlm`), dropped terms under 3 characters (`V4`, `F1`), and missed words the PDF
+glued together ("InSelfCheckoutEasy2"). For `pic2-010` the answering passage scored 0 and never
+reached the reranker; now it comes back third, and the answer names the right error (one water
+bottle turned into six heavy ones, citing that passage) instead of the juice boxes. Same scratch libraries before and after
+(qwen3.5:4b, lib25x copy; QASPER libraryx copy), one run each:
+
+| | before | after |
+|---|---|---|
+| Held-out identifier questions (26): expected keywords in the context | 74.0% | 77.9% |
+| … answered correctly / unanswerable refused (3) | 20/26, 3/3 | 20/26, 3/3 |
+| QASPER, paper named (retrieval only): evidence in the selected context | 57/109 | 58/109 |
+| Dev split: expected keywords in the context | 66.9% | 67.6% |
+| … answered correctly | 56/65 | 54/65 |
+| … unanswerable refused | 25/27 | 24/27 |
+
+- The held-out set, `eval/golden_identifiers.json`, was written from the papers before the code
+  changed (26 questions naming identifiers such as V4+DMA, ICP-BCP, M-3B-IFT, SelfCheckoutMedium4,
+  and 3 about identifiers the papers do not contain). Its expected papers were already in the
+  context for 26 of 26, so the change can only show in which passages get there.
+- Dev changes, read one by one: `alias-001` became a refusal with an identical context
+  (generation noise); `moma-004` became a refusal with a different context, and the expected fact
+  was in no context passage before or after; `neg-031` ("6D pose results on YCB-Video") is
+  now counted as answered, but its text says no paper reports them; it cites a 6D-pose passage
+  that "6D" now finds. 17 of 92 dev contexts changed.
+- Not done: a closeness bonus for question terms near each other (pic2-010 did not need it once
+  the passage reached the reranker); the test split; FTS cannot find glued words (it would need a
+  trigram index), only the re-score sees them.
+- Scripts and runs: `eval/external/scale/s35/`, `eval/external/scale/runs/s35_*`.
+
 ## Answer length (step 34)
 
 Dev split (65 answerable, 27 unanswerable), qwen3.5:4b, a scratch copy of lib25x, one run per

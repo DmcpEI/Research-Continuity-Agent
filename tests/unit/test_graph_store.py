@@ -343,3 +343,34 @@ def test_a_store_restored_from_a_dump_finds_the_right_nodes(tmp_path) -> None:
 
     assert [node.id for node in reopened.search_nodes("cherries")] == ["src:pdf/c"]
     assert [node.id for node in reopened.search_nodes("bananas")] == ["src:pdf/b"]
+
+
+def test_graph_store_finds_a_short_identifier(tmp_path) -> None:
+    # Step 35: terms under 3 characters were dropped, so "V4" alone found nothing.
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    store.upsert_node(
+        Node(id="chk:pdf/dense:0044", kind=NodeKind.chunk, title="Dense #45", text="V4: both")
+    )
+    store.upsert_node(
+        Node(id="chk:pdf/dense:0001", kind=NodeKind.chunk, title="Dense #2", text="unrelated")
+    )
+
+    assert [node.id for node in store.search_nodes("What is V4?")] == ["chk:pdf/dense:0044"]
+
+
+def test_graph_store_finds_an_identifier_written_with_a_suffix(tmp_path) -> None:
+    # The index keeps "._-+" inside tokens, so "V4+DMA" and a sentence-final "V4." are tokens of
+    # their own; the phrase "v4" alone found neither.
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    store.upsert_node(
+        Node(id="chk:pdf/p:0001", kind=NodeKind.chunk, title="P #2", text="V4+DMA: model")
+    )
+    store.upsert_node(
+        Node(id="chk:pdf/p:0002", kind=NodeKind.chunk, title="P #3", text="We use V4.")
+    )
+    store.upsert_node(
+        Node(id="chk:pdf/p:0003", kind=NodeKind.chunk, title="P #4", text="see Table 3.")
+    )
+
+    assert {n.id for n in store.search_nodes("What is V4?")} == {"chk:pdf/p:0001", "chk:pdf/p:0002"}
+    assert [n.id for n in store.search_nodes("What does Table 3 show?")] == ["chk:pdf/p:0003"]

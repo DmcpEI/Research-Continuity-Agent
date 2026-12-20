@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from rca.config.settings import get_settings
-from rca.flows.retrieve_flow import LEXICAL_BASE_SCORE, TITLE_WORD_PATTERN, RetrieveFlow
+from rca.flows.retrieve_flow import LEXICAL_BASE_SCORE, RetrieveFlow, lexical_overlaps
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorStore
 from rca.telemetry.provenance import collect_provenance, finish_provenance
@@ -143,10 +143,7 @@ class WeightedRetrieveFlow(RetrieveFlow):
         if not query_tokens:
             return 0.5
 
-        title_word_tokens = set(TITLE_WORD_PATTERN.findall(title.lower()))
-        text_word_tokens = set(TITLE_WORD_PATTERN.findall(text.lower()))
-        title_overlap = sum(1 for token in query_tokens if token in title_word_tokens)
-        text_overlap = sum(1 for token in query_tokens if token in text_word_tokens)
+        title_overlap, text_overlap = lexical_overlaps(query_tokens, title, text)
 
         if title_overlap == 0 and text_overlap == 0:
             return 0.0

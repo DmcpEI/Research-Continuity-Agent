@@ -1039,3 +1039,50 @@ def test_a_vector_hit_reads_its_text_from_the_library_not_the_vector_copy() -> N
     [hit] = flow.retrieve("paper vacuum", limit=5).hits
 
     assert hit.text == "plastic bags, two clamps" and "vacuum" not in hit.excerpt
+
+
+def test_a_passage_naming_the_questions_identifiers_enters_the_pool() -> None:
+    # Step 35 (pic2-010): "yolo+vlm" never matched the passage's words "yolo" and "vlm", and the PDF
+    # glued "InSelfCheckoutEasy2", so the answering passage scored 0 and vector hits took its place.
+    from rca.retrieval.query_classifier import QueryType
+
+    answer = "chk:pdf/pic2:0086"
+
+    class StubVectorStore:
+        backend_warning = None
+
+        def query(self, query: str, limit: int = 10) -> list[VectorQueryResult]:
+            return [
+                VectorQueryResult(id=f"chk:pdf/other{i}:0000", score=0.6, document="x", metadata={})
+                for i in range(5)
+            ]
+
+    class StubGraphStore:
+        def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
+            return [
+                Node(
+                    id=answer,
+                    kind=NodeKind.chunk,
+                    title="Robotic_Grocery_Bagging #87",
+                    text="InSelfCheckoutEasy2, the VLM-only prediction is right. The YOLO+VLM "
+                    "version turns that into six heavy water bottles.",
+                )
+            ]
+
+        def get_node(self, node_id: str) -> Node | None:
+            return Node(id=node_id, kind=NodeKind.chunk, title=node_id, text="chunk text")
+
+        def list_edges(self, node_id: str) -> list[Edge]:
+            return []
+
+    flow = object.__new__(RetrieveFlow)
+    flow.graph_store = StubGraphStore()
+    flow.vector_store = StubVectorStore()
+
+    bundle = flow.retrieve(
+        "What specific error does YOLO+VLM cause in the easy scene SelfCheckoutEasy2?",
+        limit=5,
+        query_type=QueryType.proper_noun,
+    )
+
+    assert answer in [hit.node_id for hit in bundle.hits]

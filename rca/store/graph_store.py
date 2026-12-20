@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -11,8 +10,8 @@ from typing import Any
 
 from rca.contracts.nodes import Edge, Node
 from rca.contracts.revisions import SourceRevision
+from rca.retrieval.terms import is_identifier, query_terms
 
-TOKEN_PATTERN = re.compile(r"[a-z0-9][a-z0-9+_.-]*")
 STOPWORDS = {
     "a",
     "an",
@@ -619,11 +618,7 @@ class GraphStore:
 
     @staticmethod
     def _tokenize_query(query: str) -> list[str]:
-        return [
-            token
-            for token in TOKEN_PATTERN.findall(query.lower())
-            if len(token) >= 3 and token not in STOPWORDS
-        ]
+        return query_terms(query, STOPWORDS)
 
     @staticmethod
     def _rows_to_nodes(rows: list[sqlite3.Row]) -> list[Node]:
@@ -712,7 +707,11 @@ class GraphStore:
                 return []
             tokens = [stripped.lower()]
 
-        match_query = " OR ".join(f'"{token}"' for token in tokens)
+        # Identifiers as prefixes: the index keeps "._-+" inside tokens, so "V4+DMA" and a
+        # sentence-final "V4." are tokens of their own that the phrase "v4" does not find.
+        match_query = " OR ".join(
+            f'"{token}"*' if is_identifier(token) else f'"{token}"' for token in tokens
+        )
         with self.connect() as connection:
             rows = connection.execute(
                 """

@@ -19,7 +19,7 @@ RetrieveFlow
     ├── vector search  ← approximate nearest-neighbour (ChromaDB)
     ├── graph keyword  ← FTS5 / BM25 over title/text (production)
     ├── like fallback  ← token-wise LIKE kept for reference/testing
-    ├── exact-word lexical rerank + dedup → ranked RetrievalBundle
+    ├── term-match lexical rerank + dedup → ranked RetrievalBundle
     └── source expansion ← chunk → parent src: nodes
     ├── cross-encoder rerank ← reorder full merged candidate pool
     ├── reserve new-source slot ← last of top-k goes to an unseen paper
@@ -76,7 +76,7 @@ Hybrid retrieval over the dual-store. Called with a query string, returns a `Ret
 
 1. **Vector search** — top-k approximate nearest-neighbour over embeddings
 2. **Graph keyword** — SQLite FTS5/BM25 query over node title and text to fetch lexical candidates on the production path
-3. **Lexical rerank** — exact word-token overlap over title and text removes partial-word false positives before merge
+3. **Lexical rerank** — how many question terms the title and text contain, before merge (`rca/retrieval/terms.py`, step 35; the FTS query uses the same terms). Words match whole words only. Identifiers (a term with a digit or `+ - . _ /`) match as written in many ways: `YOLO+VLM` = `YOLO + VLM` = `YOLO–VLM`; 2-character ones (`V4`, `F1`, `3D`) and references (`Table 3`, `Fig. 2`) count; one of 8+ characters with letters and digits is found glued to the word before it (PDF text: "InSelfCheckoutEasy2"); numbers and `C++` only as written. In FTS, identifiers are prefixes (`"v4"*`), because the index keeps `._-+` inside tokens (`V4+DMA`, a sentence-final `V4.`). FTS cannot find glued words
 4. **Merge** — deduplicates by node ID, scores merged by max, sorted descending
 5. **Source expansion** — follows chunk → source edges and appends parent `src:` nodes
 6. **Cross-encoder rerank** — reranks the merged candidate set with `cross-encoder/ms-marco-MiniLM-L-6-v2`, preserving the original retrieval score scale for downstream context selection. The API loads the model at startup. If it cannot load or score, retrieval returns the hits unranked, `RetrievalBundle.rerank_error` is set, the answer carries the label `rerank_unavailable`, and `/status` warns that results are not reranked and the no-match gate is off; a failed load is retried at most once a minute, and the next successful rerank clears the warning
@@ -174,7 +174,7 @@ User query
     ├─ VectorStore.query(rewritten_query, limit=10)        → vector_hits
     ├─ GraphStore.search_nodes(rewritten_query, limit=10)  → keyword_hits (FTS5 production)
     ├─ GraphStore.search_nodes_like(query, limit=10)       → like_hits (reference only)
-    ├─ exact-word lexical rerank over title/text           → rescored_hits
+    ├─ term-match lexical rerank over title/text           → rescored_hits
     ├─ RetrieveFlow._expand_to_sources(...)                → source_hits
     │
     ├─ merge(vector_hits, rescored_hits, source_hits) → RetrievalBundle
