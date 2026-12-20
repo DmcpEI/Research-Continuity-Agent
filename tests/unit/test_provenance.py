@@ -173,3 +173,30 @@ def test_git_state_hashes_uncommitted_changes_when_dirty() -> None:
         assert len(state["diff_sha256"]) == 16
     else:
         assert state["diff_sha256"] is None
+
+
+def test_provenance_records_the_system_at_the_start_and_the_end_of_a_run(monkeypatch) -> None:
+    # Step 38: swap and models loaded explain slow or failing runs at scale.
+    calls = []
+
+    def snapshot(url):
+        calls.append(url)
+        return {"swap_used_mb": len(calls), "ollama": {"url": url, "loaded": []}}
+
+    monkeypatch.setattr(provenance, "system_snapshot", snapshot)
+    settings = SimpleNamespace(
+        llm_backend="ollama",
+        llm_base_url="http://localhost:11434",
+        generation_model="g",
+        agent_model="a",
+        embedding_model="e",
+        reranker_model="cross-encoder/ms-marco-MiniLM-L-6-v2",
+    )
+    monkeypatch.setattr(provenance, "ollama_models", lambda url, names: {"models": {}})
+    monkeypatch.setattr(provenance, "hf_model_revision", lambda name: None)
+
+    result = provenance.finish_provenance(provenance.collect_provenance(settings))
+
+    assert result["system_start"]["swap_used_mb"] == 1
+    assert result["system_end"]["swap_used_mb"] == 2
+    assert calls == ["http://localhost:11434", "http://localhost:11434"]

@@ -89,6 +89,10 @@ def collect_row(flow: GenerateFlow, pair: dict) -> dict:
         "stage_max_scores": stage_max,
         "query_len_tokens": len(query.split()),
         "expected_source_hit": bool(expected & set(sources)) if expected else None,
+        # Step 38: a multi-paper question is found only when every one of its papers is.
+        "all_expected_sources_hit": expected <= set(sources) if expected else None,
+        "n_expected_sources": len(expected),
+        "top_hit_sources": sources,  # one per hit, so a paper can repeat
         "latency_ms": (perf_counter() - started) * 1000.0,
     }
 

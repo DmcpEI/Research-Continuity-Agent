@@ -178,6 +178,7 @@ def test_retrieval_summary_counts_hits_and_gate_refusals_within_a_split():
     assert summary == {
         "answerable": 3,
         "hit_at_5": "2/3",
+        "multi_paper_all_sources_at_5": None,  # these rows predate step 38
         "answerable_refused_before_answer": "2/3",
         "unanswerable": 3,
         "unanswerable_refused_before_answer": "1/3",
@@ -295,3 +296,17 @@ def test_summarize_judges_a_features_file_at_the_gate_of_the_reranker_input_it_r
             "answerable_refused_before_answer"
         ]
     assert refused == {"excerpt": "0/1", "window": "1/1", "old": "0/1"}
+
+
+def test_retrieval_summary_counts_multi_paper_questions_only_when_every_paper_is_found():
+    rows = [
+        {**_row("m1", True, True, 2.0), "n_expected_sources": 2, "all_expected_sources_hit": False},
+        {**_row("m2", True, True, 2.0), "n_expected_sources": 2, "all_expected_sources_hit": True},
+        {**_row("s1", True, True, 2.0), "n_expected_sources": 1, "all_expected_sources_hit": True},
+    ]
+    summary = rs.retrieval_summary(rows, {"m1", "m2", "s1"})
+    assert summary["hit_at_5"] == "3/3"
+    assert summary["multi_paper_all_sources_at_5"] == "1/2"
+    # Files from before step 38 do not record it.
+    old = rs.retrieval_summary([_row("m1", True, True, 2.0)], {"m1"})
+    assert old["multi_paper_all_sources_at_5"] is None

@@ -7,11 +7,13 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from statistics import median
 from time import perf_counter
 from typing import Any, Literal
 
@@ -333,6 +335,8 @@ def aggregate_results(results: list[EvaluationCaseResult]) -> dict[str, Any]:
             "answerable_abstentions": 0,
             "average_keyword_hit_rate": 0.0,
             "average_latency_ms": 0.0,
+            "first_latency_ms": None,
+            "warm_latency_ms_median": None,
             "outcome_counts": {},
             "failure_label_counts": {},
             "failure_stage_counts": {},
@@ -368,6 +372,12 @@ def aggregate_results(results: list[EvaluationCaseResult]) -> dict[str, Any]:
         "answerable_abstentions": sum(result.abstained for result in answerable),
         "average_keyword_hit_rate": sum(result.keyword_hits for result in results) / total,
         "average_latency_ms": sum(result.latency_ms for result in results) / total,
+        # Step 38: the first question loads the reranker and the embedding model (the generation
+        # model was loaded by the ping, llm_ping_ms); the rest show steady-state time.
+        "first_latency_ms": results[0].latency_ms,
+        "warm_latency_ms_median": (
+            median(result.latency_ms for result in results[1:]) if total > 1 else None
+        ),
         "outcome_counts": dict(
             sorted(Counter(result.outcome or "unknown" for result in results).items())
         ),
@@ -482,7 +492,10 @@ def print_summary(summary: dict[str, Any], total_cases: int) -> None:
         )
 
 
-def validate_eval_llm(flow: GenerateFlow) -> None:
+def validate_eval_llm(flow: GenerateFlow) -> float:
+    """Ping the generation model; the time it took (ms) is its cold start, recorded as
+    llm_ping_ms (step 38): it loads the model before the first question."""
+    started = time.perf_counter()
     try:
         flow.llm.chat([ChatMessage(role="user", content="ping")])
     except Exception as exc:
@@ -494,6 +507,7 @@ def validate_eval_llm(flow: GenerateFlow) -> None:
             "Check RCA_GENERATION_MODEL or available local models. "
             f"Error: {type(exc).__name__}: {exc}"
         ) from exc
+    return (time.perf_counter() - started) * 1000.0
 
 
 def fetch_available_ollama_models(base_url: str = "http://localhost:11434") -> set[str]:
@@ -587,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
         rewrite_settings.openai_chat_model = rewrite_model
         flow.rewrite_llm = get_llm_client(rewrite_settings)
     try:
-        validate_eval_llm(flow)
+        llm_ping_ms = validate_eval_llm(flow)
     except RuntimeError as exc:
         print(str(exc))
         return 2
@@ -627,6 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         "question_ids": [pair.id for pair in golden_pairs],
         "cases": len(golden_pairs),
         "run_config": run_config,
+        "llm_ping_ms": llm_ping_ms,
         "provenance": finish_provenance(provenance, vector_store),
         "trace_dir": str(trace_dir),
         "summary": summary,

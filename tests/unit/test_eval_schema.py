@@ -337,3 +337,80 @@ def test_feature_collection_refuses_a_bundle_the_reranker_did_not_rank() -> None
     pair = {"id": "q1", "question": "What is JamPacker?", "difficulty": "easy"}
     with pytest.raises(SystemExit, match="reranker"):
         features.collect_row(StubFlow(), pair)
+
+
+def test_the_summary_separates_the_first_answer_from_the_warm_ones() -> None:
+    # Step 38: the first question loads the models (cold); the rest show steady-state time.
+    harness = load_module(ROOT / "eval" / "harness.py", "eval_harness_cold_warm")
+
+    def result(qid: str, latency: float):
+        return harness.EvaluationCaseResult(
+            id=qid,
+            question="q?",
+            difficulty="easy",
+            category="method",
+            answerable=True,
+            expected_source="src:pdf/a",
+            answer="a",
+            grounded=True,
+            abstained=False,
+            citations=["src:pdf/a"],
+            source_correct=True,
+            keyword_hits=1.0,
+            latency_ms=latency,
+        )
+
+    summary = harness.aggregate_results(
+        [result("a", 900.0), result("b", 10.0), result("c", 30.0), result("d", 20.0)]
+    )
+    assert summary["first_latency_ms"] == 900.0
+    assert summary["warm_latency_ms_median"] == 20.0
+    single = harness.aggregate_results([result("a", 900.0)])
+    assert single["first_latency_ms"] == 900.0 and single["warm_latency_ms_median"] is None
+
+
+def test_feature_rows_say_whether_every_expected_paper_was_retrieved() -> None:
+    # Step 38: hit@5 counted a two-paper question as found when one paper was (cross-004).
+    from rca.flows.retrieve_flow import RetrievalBundle
+
+    features = load_module(ROOT / "eval" / "collect_retrieval_features.py", "eval_collect_strict")
+
+    class StubRetrieve:
+        def retrieve(self, query, limit=5, trace=None, query_type=None):
+            hits = [
+                RetrievalHit(
+                    node_id=node_id,
+                    score=0.9,
+                    title="t",
+                    excerpt="e",
+                    metadata={"rerank_score": 1.0},
+                )
+                for node_id in ("chk:pdf/a:0000", "chk:pdf/a:0001", "chk:pdf/c:0002")
+            ]
+            return RetrievalBundle(query=query, hits=hits)
+
+    class StubFlow:
+        retrieve_flow = StubRetrieve()
+
+        def _rewrite_query(self, query, trace):
+            return query
+
+        def _select_context_hits(self, bundle):
+            return bundle.hits
+
+    both = {
+        "id": "q",
+        "question": "Compare A and B?",
+        "difficulty": "hard",
+        "expected_sources": ["src:pdf/a", "src:pdf/b"],
+    }
+    row = features.collect_row(StubFlow(), both)
+    assert row["expected_source_hit"] is True and row["all_expected_sources_hit"] is False
+    assert row["n_expected_sources"] == 2
+    assert row["top_hit_sources"] == ["src:pdf/a", "src:pdf/a", "src:pdf/c"]
+    found = features.collect_row(
+        StubFlow(), both | {"expected_sources": ["src:pdf/a", "src:pdf/c"]}
+    )
+    assert found["all_expected_sources_hit"] is True
+    none = features.collect_row(StubFlow(), {"id": "n", "question": "x?", "difficulty": "easy"})
+    assert none["all_expected_sources_hit"] is None and none["n_expected_sources"] == 0

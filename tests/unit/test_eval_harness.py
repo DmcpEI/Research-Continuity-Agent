@@ -50,7 +50,7 @@ def test_harness_uses_split_models_for_generation_and_rewrite(tmp_path: Path) ->
     harness.GenerateFlow = FakeFlow
     harness.get_llm_client = lambda settings: FakeLLM(settings.generation_model)
     harness.fetch_available_ollama_models = lambda base_url: set()
-    harness.validate_eval_llm = lambda flow: None
+    harness.validate_eval_llm = lambda flow: 1234.0  # the ping's time
     harness.print_summary = lambda summary, total: None
 
     exit_code = harness.main(
@@ -73,6 +73,8 @@ def test_harness_uses_split_models_for_generation_and_rewrite(tmp_path: Path) ->
 
     run_files = list(output_dir.glob("run_*.json"))
     assert len(run_files) == 1
+    # Step 38: the ping loads the generation model before question 1 (its cold start).
+    assert json.loads(run_files[0].read_text())["llm_ping_ms"] == 1234.0
     payload = json.loads(run_files[0].read_text(encoding="utf-8"))
     assert payload["run_config"]["resolved_model"] == "gemma4:e4b"
     assert payload["run_config"]["resolved_rewrite_model"] == "qwen2.5:3b"
@@ -287,3 +289,12 @@ def test_run_config_lists_the_answer_outcomes_this_code_can_produce() -> None:
 
     assert config["answer_outcomes"] == [outcome.value for outcome in AnswerOutcome]
     assert "partial" in config["answer_outcomes"]
+
+
+def test_the_llm_check_reports_how_long_the_ping_took() -> None:
+    import time
+    from types import SimpleNamespace
+
+    harness = _load_harness_module()
+    flow = SimpleNamespace(llm=SimpleNamespace(chat=lambda messages: time.sleep(0.02)))
+    assert harness.validate_eval_llm(flow) >= 20.0

@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from rca.telemetry.system import system_snapshot
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Settings that change retrieval or generation results; recorded verbatim.
@@ -189,11 +191,19 @@ def collect_provenance(
         "settings": {name: getattr(settings, name, None) for name in RESULT_SETTINGS},
         "code": git_state(),
         "python": platform.python_version(),
+        "system_start": system_snapshot(_ollama_url(settings)),
     }
 
 
+def _ollama_url(settings: Any) -> str | None:
+    return settings.llm_base_url if getattr(settings, "llm_backend", None) == "ollama" else None
+
+
 def finish_provenance(provenance: dict[str, Any], vector_store: Any = None) -> dict[str, Any]:
-    """Add the end-of-run index snapshot and flag a backend change during the run."""
+    """Add the end-of-run index and system snapshots and flag a backend change during the run."""
+    start_system = provenance.get("system_start") or {}
+    url = (start_system.get("ollama") or {}).get("url")
+    provenance = provenance | {"system_end": system_snapshot(url)} if start_system else provenance
     if vector_store is None:
         return provenance | {"index_end": None, "index_degraded_during_run": None}
     end = index_snapshot(vector_store)

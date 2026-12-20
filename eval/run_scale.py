@@ -193,10 +193,17 @@ def retrieval_summary(rows: list[dict], ids: set[str], gate: float = GATE) -> di
     if scored and all(r["rerank_max"] is None for r in scored):
         raise ValueError("No row has rerank scores: the reranker was off, so the gate never ran.")
 
+    multi = [r for r in answerable if r.get("n_expected_sources", 0) > 1]
     return {
         "answerable": len(answerable),
         "hit_at_5": _fraction(
             sum(bool(r["expected_source_hit"]) for r in answerable), len(answerable)
+        ),
+        # Step 38: every paper of a multi-paper question; None for files from before.
+        "multi_paper_all_sources_at_5": (
+            _fraction(sum(bool(r["all_expected_sources_hit"]) for r in multi), len(multi))
+            if multi
+            else None
         ),
         "answerable_refused_before_answer": _fraction(refused(answerable), len(answerable)),
         "unanswerable": len(unanswerable),

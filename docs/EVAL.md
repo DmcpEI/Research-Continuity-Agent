@@ -546,6 +546,7 @@ Every eval artifact (harness `run_*.json`, `ablations.json`, `retrieval_features
 | `settings` | retrieval/generation settings that change results (reranker, limits, reserve slot, chunking) |
 | `code` | git commit, whether the tree was dirty, and a hash of the uncommitted diff |
 | `index_start` / `index_end` | vector backend and record count at run start and end |
+| `system_start` / `system_end` | (step 38) machine model, CPU and RAM; swap used, memory pressure (`normal`/`warn`/`critical`) and free %; the process's memory and peak; Ollama's loaded models with their sizes (`rca/telemetry/system.py`; `null` where a reading cannot be taken). The harness run adds `llm_ping_ms` (the check before the first question, which loads the generation model) and its summary `first_latency_ms` (the first question, which loads the reranker and the embedding model) and `warm_latency_ms_median` |
 | `index_degraded_during_run` | `true` if the backend, its warning or its count of fallback calls changed between start and end, so a store that fell back and recovered mid-run still counts (a run that started on the JSON fallback shows that in `index_start` instead) |
 
 Compare two runs only when `corpus_version`, the model digests, the reranker revision, and `settings` match; treat any run with `index_degraded_during_run: true`, or `index_start.backend` other than `chroma`, as invalid. The fingerprint hashes node content instead of `source_revisions` because sources ingested before revision tracking have no revision rows (24 of the current 25).
@@ -1587,6 +1588,52 @@ cut-off recording (step 31), which `eval/scorecard.py` now requires. The next pu
 the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignored).
 
 ---
+
+## Scale round 2 (step 38)
+
+Question: step 16 measured 2,500 papers with the code of the time (pypdf text, no page numbers,
+sections, named-paper or identifier retrieval, window reranking) and counted a two-paper question
+as found when one of its papers was retrieved. What does the current pipeline do at that size,
+measured strictly, and what does the machine go through? Result: **at 2,492 papers retrieval
+still finds every expected paper, and answers are close to the 25-paper library; the rerank gate
+refuses fewer unanswerable questions before generation (2/27 against 5/27), and the run swaps.**
+
+Set-up: `eval/external/scale/lib2500x`, built from lib25x (with section metadata from its stored
+chunks) plus the same 2,467 distractors read again from step 16's PDFs through `IngestFlow`:
+2,492 papers, 143,377 chunks (step 16: 144,318), 0 failed, 67 minutes, peak 1.5 GB; graph 545 MB,
+vectors 2.0 GB. The 25-paper row is the same lib25x copy. Same code, settings and Ollama models
+(qwen3.5:4b, nomic-embed-text) for both; one run per size.
+
+| | 25 papers | 2,492 papers | 2,492, step 16 |
+|---|---|---|---|
+| Retrieval: an expected paper in the top 5, dev / test | 65/65 / 28/28 | 65/65 / 28/28 | 61/62 / 28/28 |
+| Retrieval: every paper of a multi-paper question, dev / test | 6/6 / 1/2 | 6/6 / 2/2 | 5/5 / 1/2 (from the harness files) |
+| Gate: unanswerable refused before generation, dev | 5/27 | 2/27 | 0/27 |
+| Dev (92): grounded / citations right / unanswerable refused | 67.4% / 60/61 / 26/27 | 66.3% / 56/58 / 24/27 | 64.0% / 53/55 / 23/27 (89 questions) |
+| Answered with the expected citation, dev / test | 60/65 / 27/28 | 56/65 / 27/28 | 53/62 / 24/28 |
+| Dev: answerable questions refused | 4 | 7 | 7 |
+| Test (40): grounded / citations right / unanswerable refused | 70.0% / 27/28 / 12/12 | 67.5% / 27/28 / 12/12 | 60.0% / 24/24 / 12/12 |
+| Test: answerable questions refused | 0 | 0 | 4 |
+| Answer time, mean dev / test | 7.7 / 8.0 s | 8.3 / 8.4 s | 11.3 / 8.9 s |
+| First question / median of the rest (dev) | 9.3 / 7.5 s | 10.3 / 7.9 s | not recorded |
+| Process peak memory, harness dev | 0.64 GB | 1.16 GB | not recorded |
+| Swap used, start to end of each harness run | 8.8 to 14.1 GB | 11.5 to 12.2 GB | not recorded |
+
+- Memory: every run ended with memory pressure at "warn" and 9 to 14 GB of swap on the 18 GB
+  machine, at both sizes: the swap comes from Ollama's two models (4.2 GB loaded) next to the
+  user's other programs, not from the library. The larger library adds about 0.5 GB to the process; the
+  cross-encoder adds 85 MB.
+- Cold start: the LLM check took 0.1 s in every run, so the generation model was already loaded
+  (Ollama keeps it 5 minutes): these runs have no cold generation. The first question's extra
+  2 to 6 s is most likely the reranker loading (3.2 s alone) and the first embedding.
+- The strict measure found one real miss: `cross-008` (grocery bagging and AutoBag) at 25 papers.
+  AutoBag, named in the question, is missing from the context, which has another bagging paper
+  instead; the answer covers one paper. Same in the step 36 and 37 runs. At 2,492 papers the
+  slot goes to AutoBag. Open for a later step.
+- The gate refuses fewer unanswerable questions at scale because distractors give some of them a
+  higher reranker score; generation still refuses 24 of 27 at 2,492 papers.
+- Scripts and runs: `eval/external/scale/s38/` (build, measure, reranker memory),
+  `eval/external/scale/runs/s38_25`, `eval/external/scale/runs/s38_2500`.
 
 ## Sections (step 37)
 
