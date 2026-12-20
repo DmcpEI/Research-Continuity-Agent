@@ -1,0 +1,339 @@
+[
+  {
+    "id": "ident-001",
+    "question": "What does strategy V4 combine in the dense robotic packing experiments?",
+    "expected_keywords": [
+      "V2",
+      "V3",
+      "robust planning",
+      "closed-loop vision"
+    ],
+    "expected_source": "src:pdf/dense_robotic_packing_of_irregular_and_novel_3d_objects",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-002",
+    "question": "What does V4+DMA use instead of object identification and 6-D pose estimation?",
+    "expected_keywords": [
+      "dynamic model acquisition"
+    ],
+    "expected_source": "src:pdf/dense_robotic_packing_of_irregular_and_novel_3d_objects",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-003",
+    "question": "Which depth cameras are used together with the Realsense SR300 on the UR5e packing system?",
+    "expected_keywords": [
+      "Ensenso N35",
+      "stereo"
+    ],
+    "expected_source": "src:pdf/dense_robotic_packing_of_irregular_and_novel_3d_objects",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-004",
+    "question": "Which supervised baseline does LLaMA-33B with constrained decoding beat on closed information extraction?",
+    "expected_keywords": [
+      "GenIE",
+      "T5-base",
+      "REBEL"
+    ],
+    "expected_source": "src:pdf/grammar-constrained_decoding_for_structured_nlp_tasks_without_finetuning",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-005",
+    "question": "What are NegBLIP and NegBLIP2 in the SGVL experiments?",
+    "expected_keywords": [
+      "NegCLIP",
+      "negative text augmentations",
+      "BLIP"
+    ],
+    "expected_source": "src:pdf/incorporating_structured_representations_into_pretrained_vision-language_models_using_scene_graphs",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-006",
+    "question": "How does Jampack compare with EP-FFD and LCGA?",
+    "expected_keywords": [
+      "number of bins",
+      "bin utilization"
+    ],
+    "expected_source": "src:pdf/jampacker_an_efficient_and_reliable_robotic_bin_packing_system_for_cuboid_objects",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-007",
+    "question": "What does an ICP-BCP pair represent in Jampack?",
+    "expected_keywords": [
+      "contiguous free space",
+      "back-left-bottom",
+      "front-right-top"
+    ],
+    "expected_source": "src:pdf/jampacker_an_efficient_and_reliable_robotic_bin_packing_system_for_cuboid_objects",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-008",
+    "question": "What success rate does MoMa-LLM reach in simulation compared with ESC-Interactive?",
+    "expected_keywords": [
+      "97.7",
+      "95.4"
+    ],
+    "expected_source": "src:pdf/language-grounded_dynamic_scene_graphs_for_interactive_object_search_with_mobile_manipulation",
+    "difficulty": "hard",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-009",
+    "question": "What does Graph2NL do in the GPT-2 task planning work?",
+    "expected_keywords": [
+      "scene graph",
+      "natural language"
+    ],
+    "expected_source": "src:pdf/learning_to_reason_over_scene_graphs_a_case_study_of_finetuning_gpt-2_into_a_robot_language_model_for_grounded_task_planning",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-010",
+    "question": "Why does MOO use the OWL-ViT detector?",
+    "expected_keywords": [
+      "in the wild",
+      "publicly available"
+    ],
+    "expected_source": "src:pdf/open-world_object_manipulation_using_pre-trained_vision-language_models",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-011",
+    "question": "Which skill templates, inspired by RT-1, does MOO focus on?",
+    "expected_keywords": [
+      "pick X",
+      "move X near Y",
+      "knock X over",
+      "place X upright"
+    ],
+    "expected_source": "src:pdf/open-world_object_manipulation_using_pre-trained_vision-language_models",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-012",
+    "question": "What best average length do the M-3B-IFT and G-4B-IFT backbones reach on CALVIN?",
+    "expected_keywords": [
+      "4.09",
+      "3.79"
+    ],
+    "expected_source": "src:pdf/vision-language_foundation_models_as_effective_robot_imitators",
+    "difficulty": "hard",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-013",
+    "question": "What micro F1 does Qwen3-VL-8B-Instruct reach with and without YOLO in the packing matching mode?",
+    "expected_keywords": [
+      "0.344",
+      "0.315"
+    ],
+    "expected_source": "src:pdf/robotic_grocery_bagging-structured_perception_for_packing_relevant_inventory_generation",
+    "difficulty": "hard",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-014",
+    "question": "Which model has the highest micro F1 in Table 2 of the grocery bagging study?",
+    "expected_keywords": [
+      "Gemini",
+      "0.382"
+    ],
+    "expected_source": "src:pdf/robotic_grocery_bagging-structured_perception_for_packing_relevant_inventory_generation",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-015",
+    "question": "Which item is given the wrong category in SelfCheckoutMedium4?",
+    "expected_keywords": [
+      "shower gel",
+      "hygiene",
+      "personal_care"
+    ],
+    "expected_source": "src:pdf/robotic_grocery_bagging-structured_perception_for_packing_relevant_inventory_generation",
+    "difficulty": "hard",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-016",
+    "question": "What condition does the SayPlan instruction about object J64M add?",
+    "expected_keywords": [
+      "below 0 degrees",
+      "Celsius"
+    ],
+    "expected_source": "src:pdf/sayplan_grounding_large_language_models_using_3d_scene_graphs_for_scalable_robot_task_planning",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-017",
+    "question": "What gripper is mounted on the Staubli TX90 in the stable bin packing work?",
+    "expected_keywords": [
+      "vacuum gripper",
+      "30 cm",
+      "2 cm"
+    ],
+    "expected_source": "src:pdf/stable_bin_packing_of_non-convex_3d_objects_with_a_robot_manipulator",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-018",
+    "question": "What maximum load capacity do the STEP SR20E and ER20 robots have?",
+    "expected_keywords": [
+      "20 kg"
+    ],
+    "expected_source": "src:pdf/comprehensive_review_of_robotized_freight_packing",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-019",
+    "question": "What load range do the Universal Robots arms cover, from the UR3 to the UR10?",
+    "expected_keywords": [
+      "3 kg",
+      "10 kg"
+    ],
+    "expected_source": "src:pdf/comprehensive_review_of_robotized_freight_packing",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-020",
+    "question": "What do the AB-ACH and AB-ECH ablations of AutoBag each use?",
+    "expected_keywords": [
+      "convex hull elongation",
+      "convex hull area"
+    ],
+    "expected_source": "src:pdf/autobag_learning_to_open_plastic_bags_and_insert_objects",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-021",
+    "question": "Which robot is used with the overhead RealSense D435 in the SLIP-Bagging experiments?",
+    "expected_keywords": [
+      "YuMi",
+      "ABB",
+      "bimanual"
+    ],
+    "expected_source": "src:pdf/bagging_by_learning_to_singulate_layers_using_interactive_perception",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-022",
+    "question": "Besides CLOTH3D, which objects are used for the simulation tests of the bagging strategy?",
+    "expected_keywords": [
+      "YCB"
+    ],
+    "expected_source": "src:pdf/bag_all_you_need_learning_a_generalizable_bagging_strategy_for_heterogeneous_objects",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-023",
+    "question": "What roles do BLIP-2 and GPT-4 play in the initial state estimator?",
+    "expected_keywords": [
+      "captioning",
+      "captions",
+      "PDDL initial state"
+    ],
+    "expected_source": "src:pdf/vision-language_interpreter_for_robot_task_planning",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-024",
+    "question": "What is the NO-LLM setup in the AMRA* planning experiments?",
+    "expected_keywords": [
+      "without LLM heuristics",
+      "all levels"
+    ],
+    "expected_source": "src:pdf/optimal_scene_graph_planning_with_large_language_model_guidance",
+    "difficulty": "medium",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-025",
+    "question": "What framework does R2SGrasp use to reduce the gap between simulation and reality?",
+    "expected_keywords": [
+      "Real-to-Sim",
+      "6-DoF"
+    ],
+    "expected_source": "src:pdf/multimodal_fusion_and_vision_language_models_a_survey_for_robot_vision",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-026",
+    "question": "What does the PR2 robot do in the retail shelf experiments?",
+    "expected_keywords": [
+      "shopping rack",
+      "disorganized items",
+      "designated positions"
+    ],
+    "expected_source": "src:pdf/ai-powered_robotic_systems_for_intelligent_retail",
+    "difficulty": "easy",
+    "category": "identifier"
+  },
+  {
+    "id": "ident-neg-001",
+    "question": "What payload does the UR16e reach in the review of robotized freight packing?",
+    "expected_keywords": [
+      "not reported",
+      "cannot answer",
+      "UR16e"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported"
+  },
+  {
+    "id": "ident-neg-002",
+    "question": "Which YOLOv8 model size does the YOLO+VLM grocery bagging pipeline use?",
+    "expected_keywords": [
+      "not reported",
+      "cannot answer",
+      "YOLOv8"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported"
+  },
+  {
+    "id": "ident-neg-003",
+    "question": "What F1 does Vicuna-33B reach with grammar-constrained decoding on entity disambiguation?",
+    "expected_keywords": [
+      "not reported",
+      "cannot answer",
+      "Vicuna-33B"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported"
+  }
+]
