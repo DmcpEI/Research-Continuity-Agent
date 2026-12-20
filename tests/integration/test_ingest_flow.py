@@ -610,3 +610,21 @@ def test_a_lone_surrogate_at_the_edge_keeps_the_page_numbers(tmp_path, pages) ->
     [chunk] = [flow.graph_store.get_node(chunk_id) for chunk_id in result.chunk_ids]
     first_with_words = 1 if pages[0].strip("\ud835") else 2
     assert (chunk.metadata["page_start"], chunk.metadata["page_end"]) == (first_with_words, 3)
+
+
+def test_a_passage_records_when_it_comes_from_the_references(tmp_path) -> None:
+    # Step 37: reference lists took context slots; retrieval can only down-weight what ingest marks.
+    body = " ".join(f"Body sentence {n} about packing groceries." for n in range(60))
+    refs = "\n".join(f"[{n}] A. Author. Paper {n}. In Proc. ICRA, 2019." for n in range(60))
+    note = tmp_path / "paper.md"
+    note.write_text(f"# Paper\n\n{body}\n\nReferences\n{refs}\n", encoding="utf-8")
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+
+    result = flow.ingest_path(note)
+
+    chunks = [flow.graph_store.get_node(chunk_id) for chunk_id in result.chunk_ids]
+    assert "section" not in chunks[0].metadata
+    assert chunks[-1].metadata["section"] == "references"
+    for chunk in chunks:
+        if chunk.metadata.get("section") == "references":
+            assert chunk.text.count("Proc. ICRA") > chunk.text.count("Body sentence")

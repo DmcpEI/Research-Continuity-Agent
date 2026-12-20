@@ -1588,6 +1588,40 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## Sections (step 37)
+
+A paper's bibliography matches a question's words (it lists the papers the question names)
+without answering it, and took context slots: 50 of 804 on the dev, identifier and test questions
+(step 36 code). Ingest now records a passage's `section`: `references` for a passage after a
+references heading line that reads like a bibliography, `appendix` after an appendix heading that
+follows the references, `contents` for a contents page; retrieval puts references and contents
+last (also for the reserved slot and a named paper's passages) unless the question asks about
+references. Measured on scratch copies of lib25x and the QASPER library with the metadata added
+from their stored chunks (each paper's text rebuilt from its chunks; identical to the extractor
+for the 24 lib25x papers with a PDF on disk):
+
+| | without sections | with sections |
+|---|---|---|
+| References or contents passages in the context (804 slots) | 50 | 0 |
+| Dev: expected keywords in the context / answered correctly | 70.6% / 59/65 | 71.2% / 59/65 |
+| Identifier questions: expected keywords in the context / correct | 87.8% / 24/26 | 89.7% / 25/26 |
+| Test: expected keywords in the context / correct / unanswerable refused | 76.6% / 26/28 / 12/12 | 76.6% / 26/28 / 12/12 |
+| QASPER, paper named (retrieval only): evidence in the context | 58/109 | 60/109 |
+
+- Detection: a references heading was found in 25 of 25 lib25x papers and 40 of 40 QASPER papers
+  (after adding "Bibliographical References"). A labelled sample of 45 passages (15 references, 10
+  appendix, 15 body, 5 contents) was 45/45 right. The bibliography test (at least 2.5 years and 1
+  publication word such as "Proc.", "arXiv", "pp." per 1,000 characters) kept 511 of 529 reference
+  passages and let 47 of 2,392 body passages through; it only applies after a references heading,
+  and a sample of 14 passages it rejected there were all appendix text (tables, code, prompts).
+- Changes read one by one: `ident-009` (step 36's loss) is answered again, its Graph2NL passages
+  back in the context; `review-002` (same context) and `synth-004` (a bibliography passage
+  replaced by a body passage; the answer used "[4]" instead of RCA's citation markers) are
+  generation noise. 34 of 161 contexts changed.
+- The rerank gate still reads the whole pool, bibliography included.
+- Sources added before this change have no sections until they are read again.
+- Scripts and runs: `eval/external/scale/s37/`, `eval/external/scale/runs/s37_*`.
+
 ## What the reranker reads (step 36)
 
 The cross-encoder read each passage's first 240 characters, so a passage whose answer sits further

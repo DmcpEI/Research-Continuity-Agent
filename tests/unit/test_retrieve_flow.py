@@ -825,7 +825,9 @@ def test_named_reference_reads_a_quoted_title_and_returns_the_rest_of_the_questi
     assert named_reference("How do VLMs help robots?", TITLES) is None
 
 
-def _flow_for_named_paper(vector_ids, within_ids):
+def _flow_for_named_paper(vector_ids, within_ids, sections=None):
+    sections = sections or {}
+
     class StubVectorStore:
         backend_warning = None
 
@@ -854,7 +856,14 @@ def _flow_for_named_paper(vector_ids, within_ids):
         def get_node(self, node_id):
             if node_id.startswith("src:"):
                 return None
-            return Node(id=node_id, kind=NodeKind.chunk, title=node_id, text=f"text of {node_id}")
+            metadata = {"section": sections[node_id]} if node_id in sections else {}
+            return Node(
+                id=node_id,
+                kind=NodeKind.chunk,
+                title=node_id,
+                text=f"text of {node_id}",
+                metadata=metadata,
+            )
 
         def list_edges(self, node_id):
             return []
@@ -1114,3 +1123,72 @@ def test_the_reranker_reads_windows_without_the_questions_stopwords(tmp_path) ->
         data_dir=tmp_path, graph_db_path=tmp_path / "g.sqlite3", vector_dir=tmp_path / "v"
     )
     assert RetrieveFlow(settings=settings)._reranker.stopwords == frozenset(STOPWORDS)
+
+
+def test_reference_lists_and_contents_pages_go_below_every_other_passage() -> None:
+    # Step 37: a bibliography matches a question's words without answering it.
+    ids = [f"chk:pdf/sgvl:000{i}" for i in range(7)]
+    sections = {ids[0]: "references", ids[2]: "contents", ids[3]: "appendix"}
+    flow = _flow_for_named_paper(ids, [], sections)
+
+    hits = [h.node_id for h in flow.retrieve("How does SGVL fuse scene graphs?", limit=5).hits]
+    few = [h.node_id for h in flow.retrieve("How does SGVL fuse scene graphs?", limit=7).hits]
+
+    assert hits == [ids[1], ids[3], ids[4], ids[5], ids[6]]  # appendices are not down-weighted
+    assert few[-2:] == [ids[0], ids[2]]  # kept, last, when there is room
+    assert flow.retrieve("How does SGVL fuse scene graphs?", limit=5).rerank_max == 0.9
+
+
+def test_a_question_about_references_keeps_them_where_they_rank() -> None:
+    ids = [f"chk:pdf/sgvl:000{i}" for i in range(7)]
+    flow = _flow_for_named_paper(ids, [], {ids[0]: "references"})
+
+    for question in (
+        "Which references does SGVL cite for scene graphs?",
+        "What bibliography entry is [12]?",
+    ):
+        assert flow.retrieve(question, limit=5).hits[0].node_id == ids[0], question
+
+
+def test_a_named_papers_reference_list_does_not_take_its_slot() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"{survey}:0000", "chk:pdf/sgvl:0001", f"{survey}:0001", "chk:pdf/sgvl:0002"]
+    within_ids = [f"{survey}:0230", f"{survey}:0042", f"{survey}:0007", f"{survey}:0000"]
+    flow = _flow_for_named_paper(vector_ids, within_ids, {f"{survey}:0230": "references"})
+
+    hits = [h.node_id for h in flow.retrieve("SGVL and the VLM survey on fusion?", limit=4).hits]
+
+    assert f"{survey}:0230" not in hits
+    assert hits[0] == f"{survey}:0042" and hits[2] == f"{survey}:0007"
+
+
+def test_the_reserved_slot_does_not_go_to_another_papers_reference_list() -> None:
+    # Step 37: another paper's bibliography names the paper asked about, and adds nothing.
+    ids = [f"chk:pdf/sgvl:000{i}" for i in range(6)] + ["chk:pdf/other:0050"]
+    flow = _flow_for_named_paper(ids, [], {"chk:pdf/other:0050": "references"})
+
+    hits = [h.node_id for h in flow.retrieve("How does SGVL fuse scene graphs?", limit=5).hits]
+    asked = [h.node_id for h in flow.retrieve("Which papers cite SGVL?", limit=5).hits]
+
+    assert hits == ids[:5]
+    assert asked[-1] == "chk:pdf/other:0050"  # a question about citations may still get it
+
+
+def test_robotics_uses_of_reference_keep_the_reference_list_last() -> None:
+    # Review of step 37: "reference frame" is not a question about the bibliography.
+    from rca.flows.retrieve_flow import asks_for_references
+
+    for question in (
+        "Which reference frame does SGVL use?",
+        "How is the reference trajectory tracked?",
+        "Is there a reference implementation?",
+    ):
+        assert not asks_for_references(question), question
+    for question in (
+        "Which references does it list?",
+        "Which works are referenced for grasping?",
+        "Who is cited for bin packing?",
+        "What does the reference list include?",
+        "Show the bibliography entry for SayPlan.",
+    ):
+        assert asks_for_references(question), question

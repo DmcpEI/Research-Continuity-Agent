@@ -19,6 +19,7 @@ from rca.extractors.experiment_extractor import ExperimentExtractor
 from rca.extractors.git_extractor import GitExtractor
 from rca.extractors.note_extractor import NoteExtractor
 from rca.extractors.pdf_extractor import PDFExtractor
+from rca.extractors.sections import chunk_section, section_spans
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorStore
 
@@ -173,11 +174,13 @@ class IngestFlow:
             vector_metadatas: list[dict[str, Any]] = []
 
             page_starts = self._page_starts(payload)
+            spans = section_spans(payload["content"].strip())
             for index, (chunk_text, start, end) in enumerate(
                 self._chunk_content(payload["content"])
             ):
                 chunk_id = make_chunk_id(source_id, index)
                 pages = self._pages_of(page_starts, start, end) if page_starts else {}
+                section = chunk_section(spans, chunk_text, start, end)
                 chunk_ids.append(chunk_id)
 
                 chunk_nodes.append(
@@ -192,6 +195,7 @@ class IngestFlow:
                             "kind": payload["metadata"]["kind"],
                             "revision_id": revision_id,
                             **pages,
+                            **({"section": section} if section else {}),
                         },
                     )
                 )

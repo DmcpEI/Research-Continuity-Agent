@@ -72,14 +72,41 @@ def _source_of(node_id: str) -> str:
     return node_id
 
 
+# Passages that match a question's words without answering it (step 37): a bibliography lists the
+# papers a question names, a contents page its topics.
+_BACK_MATTER = frozenset({"references", "contents"})
+# Not a bare "reference": robotics questions ask about reference frames and trajectories.
+_ASKS_FOR_REFERENCES = re.compile(
+    r"\b(?:cit(?:e[sd]?|ing|ations?)|references|referenced|bibliograph\w*"
+    r"|reference (?:list|section|entry|entries))\b",
+    re.I,
+)
+
+
+def asks_for_references(query: str) -> bool:
+    return bool(_ASKS_FOR_REFERENCES.search(query))
+
+
+def demote_back_matter(hits: list[RetrievalHit], query: str) -> list[RetrievalHit]:
+    """Hits from a references list or a contents page after every other hit, in their order;
+    unchanged when the question asks about references or citations."""
+    if asks_for_references(query):
+        return hits
+    return sorted(hits, key=lambda hit: hit.metadata.get("section") in _BACK_MATTER)
+
+
 def reserve_new_source(
-    hits: list[RetrievalHit], n: int, min_rerank_score: float | None = None
+    hits: list[RetrievalHit],
+    n: int,
+    min_rerank_score: float | None = None,
+    skip_back_matter: bool = False,
 ) -> list[RetrievalHit]:
     """Top n hits, where the last slot goes to the best-ranked paper not in the first n-1.
 
     Applies whenever hit n would repeat a paper already in the first n-1, even if those
     already span several papers. Candidates whose rerank_score is at or below
-    min_rerank_score are skipped (hits without a rerank score are not filtered). Falls
+    min_rerank_score are skipped (hits without a rerank score are not filtered), and so are
+    references and contents passages with skip_back_matter (step 37). Falls
     back to plain truncation when hit n is already a new paper or no candidate qualifies.
     """
     if n <= 1 or len(hits) <= n:
@@ -91,6 +118,8 @@ def reserve_new_source(
 
     def qualifies(hit: RetrievalHit) -> bool:
         if _source_of(hit.node_id) in seen:
+            return False
+        if skip_back_matter and hit.metadata.get("section") in _BACK_MATTER:
             return False
         score = hit.metadata.get("rerank_score")
         return min_rerank_score is None or score is None or score > min_rerank_score
@@ -392,7 +421,12 @@ class RetrieveFlow:
         rerank_max: float | None = None
 
         def truncate(hits: list[RetrievalHit], n: int) -> list[RetrievalHit]:
-            top = reserve_new_source(hits, n, reserve_floor) if reserve else hits[:n]
+            hits = demote_back_matter(hits, query)
+            top = (
+                reserve_new_source(hits, n, reserve_floor, not asks_for_references(query))
+                if reserve
+                else hits[:n]
+            )
             if reference is None:
                 return top
             # After a failed pool rerank no hit carries a score, so the gate cannot fire; scoring
@@ -476,7 +510,8 @@ class RetrieveFlow:
         slots = slots or [len(top) - 1]
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
         found: list[RetrievalHit] = []
-        for result in self.vector_store.query(search, limit=len(slots), source_id=source_id):
+        # Twice as many as the slots, so the paper's reference list can give way (step 37).
+        for result in self.vector_store.query(search, limit=2 * len(slots), source_id=source_id):
             node = self.graph_store.get_node(result.id)
             if node is None:
                 continue
@@ -492,7 +527,9 @@ class RetrieveFlow:
                     metadata={**node.metadata, "named_paper": True},
                 )
             )
-            hit_stages[node.id] = "named_paper"
+        found = demote_back_matter(found, query)[: len(slots)]
+        for hit in found:
+            hit_stages[hit.node_id] = "named_paper"
         if not found:
             return top
         # Slots the search could not fill keep the paper's own hits, skipping any placed again.
