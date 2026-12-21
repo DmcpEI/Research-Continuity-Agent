@@ -1589,6 +1589,68 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## Distractors close to the golden papers (step 40b)
+
+Question: step 16's distractors are a random sample of arXiv cs.RO/CV/CL papers, mostly far from
+the 25 golden papers. Do papers on the same topics (packing, grasping, VLAs, scene graphs, LLM
+planning) hurt more? Result: **in one run each, near distractors took nearly twice as many of the
+top five slots as random ones (18% against 10%), and the expected citation barely moved (near vs
+random: dev 59 vs 57 of 65, test 27 vs 28 of 28). What moved is what the answers cite: 8 of 91
+shown answers cite a near distractor, against 2 of 87 random, and two of the eight credit a golden
+paper with a distractor's work.**
+
+Set-up: two libraries of 225 papers, each the 25 golden papers plus 200 distractors, read from
+step 16's PDFs (no downloads). `lib225hard` ("near"): the 200 papers whose opening passage is
+nearest to any golden paper's opening (cosine of chunk-0000 embeddings over all 2,467 of step 38's
+distractors; similarity 0.85 for the nearest, 0.72 at rank 200). `lib225rand`: the first 200 of
+step 16's list. 15 papers are in both. Same code for both (after step 38a), one run each, golden
+harness dev and test, plus retrieval features on every question.
+
+| | 25 papers (step 38, before 38a) | 225, random | 225, near |
+|---|---:|---:|---:|
+| Top-5 slots from distractors, 132 questions (one paper can fill several) | 0% | 10% (67/660, 30 questions) | 18% (120/660, 54 questions) |
+| Expected paper retrieved, answerable | 93/93 | 93/93 | 93/93 |
+| Multi-paper, every paper in the top 5 | 7/8 | 8/8 | 7/8 |
+| Answered or partial, citing every expected paper, dev | 60/65 | 57/65 | 59/65 |
+| Same, test | 27/28 | 28/28 | 27/28 |
+| Unanswerable refused, dev | 26/27 | 26/27 | 24/27 |
+| Unanswerable refused, test | 12/12 | 12/12 | 12/12 |
+| Shown answers citing a distractor | | 2/87 | 8/91 |
+| Sentences citing a paper that never says it / only in another passage (step 40c), of checkable | | 1 + 1 of 146 | 2 + 1 of 156 |
+| Mean time per question, dev | | 7.7 s | 8.1 s |
+
+"Citing every expected paper" does not check extra citations, so an answer that also cites a
+distractor still counts. Reading the differences:
+- **What near distractors were cited for.** Of the 8 answers: `para-007` credits MoMa-LLM with
+  what two near distractors say (a functional scene graph paper and a crop-field object search
+  that uses DistilBERT), and `moma-001` cites LLM+MAP for MoMa-LLM's assumptions and gives it
+  LLM+MAP's PDDL planning; both are wrong. `vilain-001`, `vilain-002` and `cross-006` cite a survey
+  of embodied multimodal models that reports ViLaIn's results: second hand but correct.
+  `autobag-004` mentions a peg-insertion paper's MELFA RV-4FRL arm in a sentence whose markers
+  point to AutoBag and grocery bagging, while saying only the YuMi is AutoBag's. `neg-012` and
+  `neg-031` are below. The random library's two (`vlmsurvey-005`, `slip-001`) say the passage is
+  about other work.
+- **Citation changes between random and near.** `synth-004` lost its citation (the model wrote
+  "[4]" instead of a passage marker, so the reply is `unverified`). `sgvl-005` and `para-007`
+  gained one, but `para-007`'s answer is partly built on near distractors (above).
+- **The multi-paper miss is a near tie, not a distractor.** `alias-001` asks how the GCD paper
+  relates to JSONSchemaBench. JSONSchemaBench held only the fifth slot at 25 papers and with random
+  distractors; with near ones another GCD passage took it. No distractor is in its top five.
+- **The two extra unanswerable replies are correct but cited.** `neg-012` (JSONSchemaBench's
+  licence) and `neg-031` (6D pose on YCB-Video) both say the context does not hold the answer, then
+  cite what it does hold: `neg-012` three unrelated near distractors along with JSONSchemaBench,
+  `neg-031` LuciBot, a near distractor holding four of its five slots. The facts check passed
+  both. Step 38a saw the same `neg-012` reply at 2,492 papers; in the random run a JSONSchemaBench
+  passage was also in `neg-012`'s top five and it was refused, so this is partly the facts check
+  varying between runs.
+- The rerank gate reads the same scores: median top rerank score 4.57 for answerable questions
+  in both libraries, 1.80 (random) and 1.88 (near) for unanswerable ones.
+
+One run each, so a difference of one or two questions is inside the noise. A second set, about 40
+robotics questions over the near distractors (named, unnamed, numeric, multi-paper with golden
+papers, 4 unanswerable checked absent), is drafted with an evidence passage each and waits for a
+human keep/fix/drop review before it is used.
+
 ## Wrong-paper attribution (step 40c)
 
 Question: in step 25, `neg-025` said "ViLaIn is evaluated ... on a Franka Emika Panda robot arm"
