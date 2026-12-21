@@ -1589,6 +1589,61 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## QASPER among distractors (step 39)
+
+Question: QASPER's 40 papers (NLP, 2016-2020) were always searched on their own. How much of the
+evidence recall survives other papers in the library? Result: **with the paper named, little is
+lost (evidence in the context 60 to 55 of 109 at 2,500 papers: 6 lost, 1 gained, within chance,
+exact paired p about 0.13); as written, half (29 to 14: 15 lost, none gained).** With the paper
+named, the paper is always in the context but holds fewer of the five slots.
+
+Set-up: the 40 papers (step 37's copy with section metadata), then nested libraries of 250,
+1,000 and 2,500: each the previous one plus the next of step 16's distractors in its order (the
+first 2,460 of 2,467; arXiv cs.RO, cs.CV and cs.CL, Q1 2025; none is a QASPER paper), read from step 16's PDFs through `IngestFlow` (0 failed, 70 minutes).
+Retrieval only at every size in both question forms, each question's query rewrite cached so
+every size searches with the same queries; full answers with the paper named at 40 and 2,500.
+Same code (step 38a) and models; one run each. Scripts: `eval/external/scale/s39/`.
+
+| Papers in the library | 40 | 250 | 1,000 | 2,500 |
+|---|---|---|---|---|
+| Paper named: evidence in the context (109 answerable) | 60 | 59 | 56 | 55 |
+| Paper named: share of the context from distractors | 0% | 14% | 21% | 26% |
+| Paper named: share of the context not from the asked paper | 11% | 17% | 23% | 27% |
+| As written: evidence in the context | 29 | 20 | 17 | 14 |
+| As written: the paper in the context (117) | 59 | 44 | 34 | 30 |
+| As written: share of the context from distractors | 0% | 62% | 77% | 83% |
+| As written: share of the context not from the asked paper | 65% | 76% | 82% | 85% |
+| Retrieval process peak memory, paper named | 0.92 GiB | 1.00 GiB | 1.60 GiB | 2.00 GiB |
+
+Full answers, paper named:
+
+| | 40 papers | 2,500 papers |
+|---|---|---|
+| Answerable answered citing its paper (95% interval) | 99/117 (77-90%) | 94/117 (72-87%) |
+| of which a reply noting a gap | 12 | 5 |
+| Answerable refused | 18/117 (10-23%) | 22/117 (13-27%) |
+| Answerable, reply not verified | 0 | 1 |
+| Unanswerable refused | 4/12 (14-61%) | 5/12 (19-68%) |
+| Evidence in the cited passages | 49/93 | 46/88 |
+| Answer token F1, answerable | 0.109 | 0.100 |
+| Median time per question | 7.8 s | 8.1 s |
+| Swap, start to end; memory pressure at the end | 11.0 to 16.4 GiB; warn | 11.5 to 16.3 GiB; warn |
+
+- Why the named form loses: the named paper's passages fill the slots its own hits hold in the
+  ranked pool, and other papers win more of those slots as the library grows (own share of the
+  context 0.89 to 0.73). The six questions that lose their evidence at 2,500 papers all lost
+  slots of their paper (own share 0.6-1.0 to 0.2-0.6); their best rerank score did not change. A question that names one paper would keep its evidence if that paper
+  held more slots; step 21 left other papers' slots alone for questions that compare papers. Open.
+- The rerank gate refused no question before the answer model at either size: the extra
+  refusals came after the answer model ran (its reply or RCA's checks). 16 answerable questions
+  changed outcome, 14 of them with no evidence in the context at either size, but 14 of the 16
+  also had a different context (distractor passages): with one run per size, run noise and the
+  distractors cannot be told apart. The answered-citing drop is within the intervals, and it is
+  in replies noting a gap (12 to 5); plain answers went 87 to 89.
+- As written, distractors take most of the context; the QASPER questions do not name their
+  paper. The 25 golden papers among the same distractors (step 38) kept every expected paper in
+  the top 5; not measured here, but most golden questions name their paper or its method.
+
 ## Papers named by their short name (step 38a)
 
 Step 38's strict measure showed `cross-008` ("the grocery bagging paper and AutoBag") missing
@@ -1650,13 +1705,13 @@ vectors 2.0 GB. The 25-paper row is the same lib25x copy. Same code, settings an
 | Test: answerable questions refused | 0 | 0 | 4 |
 | Answer time, mean dev / test | 7.7 / 8.0 s | 8.3 / 8.4 s | 11.3 / 8.9 s |
 | First question / median of the rest (dev) | 9.3 / 7.5 s | 10.3 / 7.9 s | not recorded |
-| Process peak memory, harness dev | 0.64 GB | 1.16 GB | not recorded |
-| Swap used, start to end of each harness run | 8.8 to 14.1 GB | 11.5 to 12.2 GB | not recorded |
+| Process peak memory, harness dev | 0.62 GiB | 1.13 GiB | not recorded |
+| Swap used, start to end of each harness run | 8.6 to 13.7 GiB | 11.2 to 11.9 GiB | not recorded |
 
-- Memory: every run ended with memory pressure at "warn" and 9 to 14 GB of swap on the 18 GB
-  machine, at both sizes: the swap comes from Ollama's two models (4.2 GB loaded) next to the
-  user's other programs, not from the library. The larger library adds about 0.5 GB to the process; the
-  cross-encoder adds 85 MB.
+- Memory: every run ended with memory pressure at "warn" and 9 to 14 GiB of swap on the 18 GiB
+  machine, at both sizes: the swap comes from Ollama's two models (4.1 GiB loaded) next to the
+  user's other programs, not from the library. The larger library adds about 0.5 GiB to the process; the
+  cross-encoder adds 85 MiB.
 - Cold start: the LLM check took 0.1 s in every run, so the generation model was already loaded
   (Ollama keeps it 5 minutes): these runs have no cold generation. The first question's extra
   2 to 6 s is most likely the reranker loading (3.2 s alone) and the first embedding.
