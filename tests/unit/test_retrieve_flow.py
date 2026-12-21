@@ -838,9 +838,10 @@ def _flow_for_named_paper(vector_ids, within_ids, sections=None):
         def query(self, query, limit=10, source_id=None):
             if source_id is not None:
                 self.within_query = (query, source_id)
+                ids = within_ids.get(source_id, []) if isinstance(within_ids, dict) else within_ids
                 return [
                     VectorQueryResult(id=i, score=0.4, document="x", metadata={})
-                    for i in within_ids[:limit]
+                    for i in ids[:limit]
                 ]
             return [
                 VectorQueryResult(
@@ -1192,3 +1193,146 @@ def test_robotics_uses_of_reference_keep_the_reference_list_last() -> None:
         "Show the bibliography entry for SayPlan.",
     ):
         assert asks_for_references(question), question
+
+
+def test_a_camel_case_name_that_starts_one_title_names_that_paper() -> None:
+    # Step 38a: "AutoBag" in cross-008 named nothing, so the paper could lose its only slot.
+    from rca.flows.retrieve_flow import short_named_sources
+
+    titles = TITLES | {
+        "src:pdf/autobag": "AutoBag: Learning to Open Plastic Bags and Insert Objects",
+        "src:pdf/open": "Open-World_Object_Manipulation_using_Pre-Trained_Models",
+        "src:pdf/jam": "Jampacker_An_Efficient_and_Reliable_Robotic_Bin_Packing_System",
+    }
+    assert short_named_sources("Compare AutoBag and SayPlan.", titles) == [
+        ("src:pdf/autobag", "Compare and SayPlan."),
+        ("src:pdf/sayplan", "Compare AutoBag and ."),
+    ]
+    assert short_named_sources("How does JamPacker pack?", titles) == [
+        ("src:pdf/jam", "How does pack?")
+    ]
+    # lower case, plain or hyphenated words, and words later in a title name nothing
+    assert short_named_sources("autobag and Open-World manipulation, Grounding?", titles) == []
+    # two titles start with it: ambiguous
+    twins = titles | {"src:pdf/sayplan2": "SayPlan_2_Faster_Planning"}
+    assert short_named_sources("What is SayPlan?", twins) == []
+    assert short_named_sources("SayPlan vs SayPlan?", titles) == [("src:pdf/sayplan", "vs ?")]
+
+
+def test_retrieve_places_a_second_named_paper_without_taking_the_firsts_slot() -> None:
+    # cross-008: "the grocery bagging paper and AutoBag" kept only the first paper.
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"chk:pdf/sgvl:000{i}" for i in range(5)]
+    within = {SURVEY: [f"{survey}:0042"], "src:pdf/sayplan": ["chk:pdf/sayplan:0003"]}
+    flow = _flow_for_named_paper(vector_ids, within)
+
+    hits = flow.retrieve("How do the VLM survey and SayPlan use graphs?", limit=5).hits
+
+    assert [h.node_id for h in hits] == [
+        "chk:pdf/sgvl:0000",
+        "chk:pdf/sgvl:0001",
+        "chk:pdf/sgvl:0002",
+        "chk:pdf/sayplan:0003",
+        f"{survey}:0042",
+    ]
+    assert flow.vector_store.within_query == (
+        "How do the VLM survey and use graphs?",
+        "src:pdf/sayplan",
+    )
+    assert hits[3].metadata["named_paper"] is True
+
+
+def test_retrieve_brings_in_a_paper_named_by_its_short_name_only_when_missing() -> None:
+    vector_ids = ["chk:pdf/sayplan:0000"] + [f"chk:pdf/sgvl:000{i}" for i in range(4)]
+    flow = _flow_for_named_paper(vector_ids, {"src:pdf/sayplan": ["chk:pdf/sayplan:0042"]})
+
+    hits = flow.retrieve("What does SayPlan search over?", limit=3).hits
+    missed = (
+        _flow_for_named_paper(
+            [f"chk:pdf/sgvl:000{i}" for i in range(5)],
+            {"src:pdf/sayplan": ["chk:pdf/sayplan:0042"]},
+        )
+        .retrieve("What does SayPlan search over?", limit=3)
+        .hits
+    )
+
+    # already in the top: its ranked passage stays (a search inside it read worse, step 38a)
+    assert [h.node_id for h in hits] == [
+        "chk:pdf/sayplan:0000",
+        "chk:pdf/sgvl:0000",
+        "chk:pdf/sgvl:0001",
+    ]
+    assert [h.node_id for h in missed] == [
+        "chk:pdf/sgvl:0000",
+        "chk:pdf/sgvl:0001",
+        "chk:pdf/sayplan:0042",
+    ]
+    # one slot is the best hit and the gate's score: never traded for the named paper
+    alone = (
+        _flow_for_named_paper(
+            [f"chk:pdf/sgvl:000{i}" for i in range(5)],
+            {"src:pdf/sayplan": ["chk:pdf/sayplan:0042"]},
+        )
+        .retrieve("What does SayPlan search over?", limit=1)
+        .hits
+    )
+    assert [h.node_id for h in alone] == ["chk:pdf/sgvl:0000"]
+
+
+def test_short_names_many_papers_use_are_terms_and_name_nothing() -> None:
+    from rca.flows.retrieve_flow import short_named_sources
+
+    titles = TITLES | {"src:pdf/lidar": "LiDAR_Gaussian_Splatting_for_Driving"}
+    mentions = {"lidar": 180, "sayplan": 10}
+    common = lambda name: mentions.get(name.lower(), 0) > 20  # noqa: E731
+    assert short_named_sources("How does SayPlan use LiDAR?", titles, common) == [
+        ("src:pdf/sayplan", "How does use LiDAR?")
+    ]
+
+
+def test_a_named_paper_in_the_top_keeps_its_slot_whatever_the_order_of_names() -> None:
+    # Review of step 38a: the reference (always placed first) took SayPlan's only slot.
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"chk:pdf/sgvl:000{i}" for i in range(4)] + ["chk:pdf/sayplan:0007"]
+    within = {SURVEY: [f"{survey}:0042"], "src:pdf/sayplan": ["chk:pdf/sayplan:0042"]}
+    flow = _flow_for_named_paper(vector_ids, within)
+
+    hits = flow.retrieve("How do SayPlan and the VLM survey use graphs?", limit=5).hits
+
+    assert [h.node_id for h in hits] == [
+        "chk:pdf/sgvl:0000",
+        "chk:pdf/sgvl:0001",
+        "chk:pdf/sgvl:0002",
+        f"{survey}:0042",
+        "chk:pdf/sayplan:0007",
+    ]
+
+
+def test_a_second_named_paper_takes_a_slot_from_one_that_holds_several() -> None:
+    # Review of step 38a: the reference held every slot after the first, so SayPlan was dropped.
+    survey = f"chk:{SURVEY[4:]}"
+    vector_ids = [f"{survey}:000{i}" for i in range(5)]
+    within = {
+        SURVEY: [f"{survey}:004{i}" for i in range(5)],
+        "src:pdf/sayplan": ["chk:pdf/sayplan:0042"],
+    }
+    flow = _flow_for_named_paper(vector_ids, within)
+
+    hits = flow.retrieve("How do the VLM survey and SayPlan use graphs?", limit=5).hits
+
+    assert [h.node_id for h in hits][-1] == "chk:pdf/sayplan:0042"
+    assert sum(h.node_id.startswith(survey) for h in hits) == 4
+
+
+def test_a_passage_a_short_name_brings_in_never_moves_the_gate() -> None:
+    # A short name can still be a term the count missed: its passage must not open the gate.
+    flow = _flow_for_named_paper(
+        [f"chk:pdf/sgvl:000{i}" for i in range(5)], {"src:pdf/sayplan": ["chk:pdf/sayplan:0042"]}
+    )
+    flow._reranker.placed_score = 4.0
+
+    bundle = flow.retrieve("What does SayPlan search over?", limit=5)
+
+    assert bundle.hits[-1].node_id == "chk:pdf/sayplan:0042"
+    assert "rerank_score" not in bundle.hits[-1].metadata
+    assert bundle.top_rerank_score() < 4.0

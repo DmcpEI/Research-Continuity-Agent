@@ -1589,6 +1589,40 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## Papers named by their short name (step 38a)
+
+Step 38's strict measure showed `cross-008` ("the grocery bagging paper and AutoBag") missing
+AutoBag at 25 papers since step 36: only "the ... paper" and quoted titles named a paper, so
+AutoBag came in only through the reserved slot, which another bagging paper won. A camel-case word
+that starts exactly one title now names that paper when it is missing from the top 5
+(docs/ARCHITECTURE.md, 6e). Same query rewrites, before and after:
+
+| | before | after |
+|---|---|---|
+| 25 papers, test: every expected paper in the top 5 | 27/28 | 28/28 |
+| 25 papers: contexts changed (dev, identifiers, test; 161 questions) | | 2 (`cross-008`, `neg-023`) |
+| 2,492 papers: contexts changed | | 3 (`neg-012`, `neg-021`, `neg-023`) |
+| Keywords in the context, any set and size | | unchanged except `cross-008` 0.17 to 0.50 |
+| End to end, 25 papers test: `cross-008` | partial, one paper cited | answered citing both |
+| End to end, answered with the expected citation: 25 test / 2,492 test / 2,492 dev | 27/28 / 27/28 / 56/65 | 26/28 / 26/28 / 57/65 |
+| End to end, unanswerable refused: 25 test / 2,492 test / 2,492 dev | 12/12 / 12/12 / 24/27 | 12/12 / 12/12 / 24/27 |
+
+- The end-to-end changes outside `cross-008` and `neg-012` (`review-002`, `synth-004`, `para-007`,
+  `neg-026`) have the same context before and after: generation noise (step 37 saw the first two
+  flip too).
+- `neg-012` ("What license is the JSONSchemaBench dataset released under?", unreported) now has
+  the paper's own passage: the reply says the code is Apache-2.0 and the dataset's licence is not
+  stated, cited, so it counts as a gap-noted answer instead of a refusal. Before, the context held
+  other papers' licences and the reply refused.
+- A first version also refilled a short-named paper's existing slots from a search inside it
+  (step 21's treatment): it lost keywords on 10 single-paper questions (`autobag-001` 0.67 to
+  0.17, dev 0.528 to 0.513), so a paper already in the top keeps its passages.
+- At 2,492 papers 402 titles start with a unique camel-case word, many of them terms (LiDAR,
+  LoRA, GenAI, NeurIPS). A word in chunks of more than 20 papers is not a name: coined names in
+  the golden set appear in 2 to 10 papers (AutoBag 4, SayPlan 10), terms in 31 to 468 (GenAI 31,
+  ReAct 100, LiDAR 180, NeurIPS 468).
+- Scripts and runs: `eval/external/scale/s38a/`, `eval/external/scale/runs/s38a_*`.
+
 ## Scale round 2 (step 38)
 
 Question: step 16 measured 2,500 papers with the code of the time (pypdf text, no page numbers,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from time import perf_counter
 from typing import Any
 
@@ -203,14 +204,62 @@ def named_reference(query: str, titles: dict[str, str]) -> tuple[str, str] | Non
     return None
 
 
+# A coined name in camel case (AutoBag, JamPacker, RoboFlamingo): a lower-case letter followed by a
+# capital. Not hyphenated words (Open-World, AI-powered), which start ordinary titles too.
+_CAMEL_NAME = re.compile(r"(?<![\w-])[A-Za-z0-9]*[a-z][A-Z][A-Za-z0-9]*(?![\w-])")
+
+
+# A word chunks of more papers than this use is a term (LiDAR: 180 of 2,492 papers, NeurIPS: 468),
+# not one paper's name (SayPlan: 10, AutoBag: 4).
+MAX_NAME_MENTIONS = 20
+
+
+def short_named_sources(
+    query: str, titles: dict[str, str], is_common: Callable[[str], bool] | None = None
+) -> list[tuple[str, str]]:
+    """Papers a question names by a camel-case short name equal (in any case) to the first word
+    of exactly one title ("AutoBag: Learning to Open Plastic Bags"), each with the question
+    without that name, in question order (step 38a). is_common rules out a word used as a term."""
+    names = list(dict.fromkeys(_CAMEL_NAME.findall(query)))
+    if not names:
+        return []
+    starts: dict[str, list[str]] = {}
+    for source_id, title in titles.items():
+        first = re.split(r"[\s_:,;.]+", title.strip(), maxsplit=1)[0].lower()
+        starts.setdefault(first, []).append(source_id)
+    found: list[tuple[str, str]] = []
+    for name in names:
+        sources = starts.get(name.lower(), [])
+        if (
+            len(sources) == 1
+            and sources[0] not in {s for s, _ in found}
+            and not (is_common and is_common(name))
+        ):
+            rest = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", "", query)
+            found.append((sources[0], " ".join(rest.split())))
+    return found
+
+
 def named_source(query: str, titles: dict[str, str]) -> str | None:
     """The paper a question names (see named_reference), without the rest of the question."""
     reference = named_reference(query, titles)
     return reference[0] if reference else None
 
 
+def _free_slot(hits: list[RetrievalHit], held: set[str]) -> int | None:
+    """The last slot after the first whose paper is not in held (another named paper's); else
+    the last one of a paper that holds several, so each named paper keeps at least one."""
+    sources = [_source_of(hit.node_id) for hit in hits]
+    free = (i for i in range(len(hits) - 1, 0, -1) if sources[i] not in held)
+    shared = (i for i in range(len(hits) - 1, 0, -1) if sources.count(sources[i]) > 1)
+    return next(free, next(shared, None))
+
+
 def keep_named_source(
-    hits: list[RetrievalHit], ranked: list[RetrievalHit], source_id: str | None
+    hits: list[RetrievalHit],
+    ranked: list[RetrievalHit],
+    source_id: str | None,
+    held: frozenset[str] = frozenset(),
 ) -> list[RetrievalHit]:
     """Give the last slot to the named paper's best-ranked hit when none of hits is from it.
 
@@ -218,13 +267,17 @@ def keep_named_source(
     paper, and its best chunk can score low (the survey in cross-004: -9.98).
 
     Since step 21 RetrieveFlow fills the slot with the paper's own passages first; this is the
-    fallback when the search inside the paper finds nothing.
+    fallback when the search inside the paper finds nothing. Slots of the papers in held (named
+    earlier in the question) are not taken (step 38a).
     """
     # One slot is the best hit (and the rerank gate's score): never trade it for the named paper.
     if source_id is None or len(hits) < 2 or any(_source_of(h.node_id) == source_id for h in hits):
         return hits
     named = next((hit for hit in ranked if _source_of(hit.node_id) == source_id), None)
-    return hits if named is None else [*hits[:-1], named]
+    slot = _free_slot(hits, set(held))
+    if named is None or slot is None:
+        return hits
+    return [*hits[:slot], named, *hits[slot + 1 :]]
 
 
 class RetrievalHit(BaseModel):
@@ -410,12 +463,29 @@ class RetrieveFlow:
             reserve_floor = self.RESERVE_FLOORS[reranker_input]
 
         list_titles = getattr(self.graph_store, "list_source_titles", None)
-        reference = (
-            named_reference(query, list_titles())
-            if list_titles is not None
-            and (_DOCUMENT_REFERENCE.search(query) or _QUOTED_TITLE.search(query))
-            else None
-        )
+        # (paper, question without its name, only when missing), in question order
+        named: list[tuple[str, str, bool]] = []
+        if list_titles is not None and (
+            _DOCUMENT_REFERENCE.search(query)
+            or _QUOTED_TITLE.search(query)
+            or _CAMEL_NAME.search(query)
+        ):
+            titles = list_titles()
+            reference = named_reference(query, titles)
+            named = [(*reference, False)] if reference else []
+            # A short name only brings a missing paper in: when the paper already has slots, its
+            # ranked passages beat a search inside it (autobag-001: keywords 0.67 -> 0.17).
+            count = getattr(self.graph_store, "count_sources_mentioning", None)
+            is_common = (
+                (lambda name: count(name, MAX_NAME_MENTIONS + 1) > MAX_NAME_MENTIONS)
+                if count is not None
+                else None
+            )
+            named += [
+                (source_id, rest, True)
+                for source_id, rest in short_named_sources(query, titles, is_common)
+                if source_id not in {n[0] for n in named}
+            ]
 
         rerank_error: str | None = None  # read by truncate: set if the pool rerank fails
         rerank_max: float | None = None
@@ -427,13 +497,24 @@ class RetrieveFlow:
                 if reserve
                 else hits[:n]
             )
-            if reference is None:
-                return top
             # After a failed pool rerank no hit carries a score, so the gate cannot fire; scoring
             # the placed passages alone would hand it one.
             scorer = reranker if rerank_error is None else None
-            placed = self._fill_named_slots(top, *reference, query, scorer, hit_stages)
-            return keep_named_source(placed, hits, reference[0])
+            # Named papers already in the top, and those placed, keep their slots.
+            present = {_source_of(h.node_id) for h in top}
+            held = frozenset(n[0] for n in named if n[0] in present)
+            for source_id, rest, only_missing in named:
+                if only_missing and source_id in present:
+                    continue
+                # A short name may still be a term: its passage is not scored, so the gate
+                # never reads it (step 21's reference is).
+                fill_scorer = None if only_missing else scorer
+                top = self._fill_named_slots(
+                    top, source_id, rest, query, fill_scorer, hit_stages, held - {source_id}
+                )
+                top = keep_named_source(top, hits, source_id, held)
+                held |= {source_id}
+            return top
 
         if reranker is not None:
             try:
@@ -500,14 +581,20 @@ class RetrieveFlow:
         query: str,
         reranker: CrossEncoderReranker | None,
         hit_stages: dict[str, str],
+        held: frozenset[str] = frozenset(),
     ) -> list[RetrievalHit]:
-        """The named paper's slots in top (the positions its hits hold, else the last) get its own
-        chunks, nearest to the rest of the question: the title in the question pulls the paper's
-        opening first, while the passage that answers rarely holds the title (step 21)."""
+        """The named paper's slots in top (the positions its hits hold, else the last one no paper
+        in held holds) get its own chunks, nearest to the rest of the question: the title in the
+        question pulls the paper's opening first, while the passage that answers rarely holds
+        the title (step 21)."""
         if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
             return top
         slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
-        slots = slots or [len(top) - 1]
+        if not slots:
+            free = _free_slot(top, set(held))
+            if free is None:
+                return top
+            slots = [free]
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
         found: list[RetrievalHit] = []
         # Twice as many as the slots, so the paper's reference list can give way (step 37).

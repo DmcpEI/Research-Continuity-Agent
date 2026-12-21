@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -698,6 +699,25 @@ class GraphStore:
                 "SELECT id, title FROM nodes WHERE id >= 'src:' AND id < 'src;'"
             ).fetchall()
         return {row["id"]: row["title"] for row in rows}
+
+    def count_sources_mentioning(self, word: str, cap: int) -> int:
+        """How many sources have a chunk containing word (up to cap): many means a common term
+        rather than one paper's name (step 38a)."""
+        if not re.fullmatch(r"[A-Za-z0-9]+", word):
+            return 0
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT DISTINCT json_extract(n.metadata, '$.source_id')
+                    FROM nodes_fts JOIN nodes AS n ON n.rowid = nodes_fts.rowid
+                    WHERE nodes_fts MATCH ? AND n.kind = 'chunk'
+                    LIMIT ?
+                )
+                """,
+                (f'"{word}"', cap),
+            ).fetchone()
+        return int(row[0])
 
     def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
         tokens = self._tokenize_query(query)

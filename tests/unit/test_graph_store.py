@@ -256,6 +256,33 @@ def test_list_source_titles_returns_sources_only(tmp_path) -> None:
     assert store.list_source_titles() == {source_id: "A_Survey"}
 
 
+def test_count_sources_mentioning_counts_papers_not_chunks_up_to_a_cap(tmp_path) -> None:
+    # Step 38a: a word many papers use is a term (LiDAR), not the short name of one paper.
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    for name, texts in {
+        "A": ["uses LiDAR", "LiDAR again"],
+        "B": ["LiDAR maps"],
+        "C": ["none"],
+    }.items():
+        source_id = make_source_id("pdf", name)
+        store.upsert_node(Node(id=source_id, kind=NodeKind.paper, title=f"{name} LiDAR"))
+        for i, text in enumerate(texts):
+            store.upsert_node(
+                Node(
+                    id=make_chunk_id(source_id, i),
+                    kind=NodeKind.chunk,
+                    title=name,
+                    text=text,
+                    metadata={"source_id": source_id},
+                )
+            )
+
+    assert store.count_sources_mentioning("LiDAR", cap=10) == 2  # titles do not count
+    assert store.count_sources_mentioning("lidar", cap=1) == 1  # stops at the cap
+    assert store.count_sources_mentioning("AutoBag", cap=10) == 0
+    assert store.count_sources_mentioning('Auto"Bag', cap=10) == 0  # never an FTS syntax error
+
+
 class _TracingStore(GraphStore):
     """Records every SQL statement the store runs."""
 
