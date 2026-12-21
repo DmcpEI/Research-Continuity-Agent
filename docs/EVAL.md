@@ -1594,31 +1594,56 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 Question: in step 25, `neg-025` said "ViLaIn is evaluated ... on a Franka Emika Panda robot arm"
 and cited a RoboFlamingo passage; RoboFlamingo never mentions ViLaIn. Citation accuracy counted it
 as fine (the cited paper is a library paper and was in the context) and no other measure saw it.
-How often does an answer put one paper's fact on another? Result: **rarely, as far as a simple
-check can see: one flagged sentence in each of two runs, both real (1 of 36 and 1 of 148 checkable
-cited sentences).** It is a lower bound.
+How often does an answer put one paper's fact on another? Result: **one or two sentences per run
+cite a paper that never discusses what they name (in 40 to 156 checkable cited sentences), up to
+one more cites a paper that discusses it only in another passage, and one to four cite a paper
+that reports another paper's result second hand.** It is a lower bound.
 
-The check (`eval/attribution.py RUN.json ... --graph-db LIB/graph.sqlite3`): for each sentence
-that ends in citation markers, take its numbers (two digits or a decimal) and names (capitalised
-words no context passage writes in lower case, not short acronyms such as LLM). A token is
-misattributed when another paper's context passage has it and the cited paper has it nowhere:
-not in the cited passages, its title or any of its other passages. Comparing whole papers, not
-the cited chunk, matters: `autobag-004` put YuMi in a sentence citing an AutoBag chunk without it,
-and another AutoBag chunk has it. A rounded number (85% for 85.3%) and a name's stem
-(OpenVLA-based for OpenVLA) count as cited. A sentence with no such token is not counted.
+The check (`eval/attribution.py RUN.json ... --graph-db LIB/graph.sqlite3`) reads each sentence
+that ends in citation markers. Two rules flag it:
+- **A fact from another paper.** Its numbers (two digits or a decimal) and names (capitalised
+  words no context passage writes in lower case, not short acronyms such as LLM) are in another
+  paper's context passage and nowhere in the cited paper (its passages, title or other text).
+  Comparing whole papers matters: `autobag-004` put YuMi in a sentence citing an AutoBag chunk
+  without it, and another AutoBag chunk has it. A rounded number (85% for 85.3%) and a name's stem
+  (OpenVLA-based for OpenVLA) count as cited.
+- **A paper named but not cited.** It names a paper by the coined name the paper uses for itself
+  (MoMa-LLM, ViLaIn, AutoBag) and cites only other papers. A paper owns a mixed-case coined name
+  that is in its title or opening passage, in at least three of its passages, and in at least
+  twice as many as in any other paper of the library; so baselines a paper tests (LLaVA, Hydra)
+  and all-caps headings are not owned, and the result does not depend on which runs are read. This catches what the first rule cannot: the cited
+  paper mentions the named one in its related work, so every word is "in the cited paper".
 
-| Run | Answers with context | Checkable cited sentences | Flagged | Real on reading |
+Each flag gets a kind: **second hand** when the cited passages themselves discuss every flagged
+name (a survey reporting ViLaIn's 99%: valid, not the primary source); **wrong chunk** when only
+other passages of the cited paper do; **wrong paper** otherwise. Every answer with markers is
+checked, unverified ones too, since they are shown.
+
+| Run | Checkable cited sentences | Wrong paper | Wrong chunk | Second hand |
 |---|---:|---:|---:|---:|
-| Step 25, test (25 papers) | 40 | 36 | 1 (`neg-025`: ViLaIn) | 1 |
-| Step 38, dev + test (25 papers) | 132 | 148 | 1 (`cross-005`: Voronoi graphs cited to SayPlan) | 1 |
+| Step 25, test (25 papers) | 40 | 1 (`neg-025`) | 0 | 3 |
+| Step 38, dev + test (25 papers) | 151 | 1 (`cross-005`) | 1 (`cross-005`) | 4 |
+| Step 40b, 225 papers, random distractors | 146 | 1 (`cross-002`) | 1 (`cross-005`) | 1 |
+| Step 40b, 225 papers, near distractors | 156 | 2 (`para-007`, `autobag-004`) | 1 (`cross-005`) | 4 |
 
-What it misses, found by reading: `cross-005`'s sentence describing SayPlan's subgraph search
-cites only MoMa-LLM, and `cross-006`'s sentence on LLM+P cites only ViLaIn. Both are comparisons
-whose markers cover one side, and both are missed because the cited paper names the other method
-in its related work. A name some passage writes in lower case ("Atlas") is never checked, and
-"Fig. 3" or "et al." ends a sentence early. 15 random unflagged sentences had no wrong-paper claim,
-but most had no token to check: the count says how often a checkable fact moved between papers,
-not how often a claim did.
+Every wrong-paper flag was read and is real: `para-007` (near library) credits MoMa-LLM with what
+a near distractor on functional scene graphs says; `cross-002` gives Jampacker's goals citing only
+Stable Bin Packing. Wrong chunk needs reading: in step 38, "SayPlan focuses on identifying relevant
+subgraphs ... collapsing of nodes" cites MoMa-LLM passage 15, and MoMa-LLM's passage 8 says it
+almost word for word (supported, wrong passage); with distractors, "SayPlan relies on a classical
+path planner" cites MoMa-LLM, which mentions SayPlan but never its path planner (a real error).
+Second-hand flags are mostly comparison answers citing the paper that describes the other one
+(`cross-008` cites grocery bagging and SLIP for AutoBag's materials; with AutoBag itself missing
+from that context, as step 38a found). A negated mention ("not attributed to the AutoBag system")
+also counts as discussing.
+
+What it misses, found by reading: a sentence that does not name the paper ("The framework
+generates a PDDL representation", in near `moma-001`, is LLM+MAP's method cited as MoMa-LLM's);
+names no paper owns (`cross-006`'s "approaches like LLM+P", cited to ViLaIn); a coined name
+capitalised after a hyphen (Self-Refine) is never owned; a model a paper builds on can be owned by
+it (OpenVLA by the OpenVLA-OFT paper); a name some passage writes in lower case ("Atlas") is not
+checked by the first rule; and "Fig. 3" or "et al." end a sentence early. 15 random unflagged
+sentences from step 38 had no wrong-paper claim, but most had no token to check.
 
 ## QASPER among distractors (step 39)
 

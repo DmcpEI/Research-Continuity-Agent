@@ -12,6 +12,17 @@ lower case ("Atlas"/"atlas") is never checked; "Fig. 3" or "et al." ends a sente
 rounded number ("85%" for "85.3%") and a name's stem ("OpenVLA-based" for "OpenVLA") count as
 cited. Every answer with markers is checked, unverified ones too: they are shown.
 
+A second rule (step 40b) catches what the first cannot: a sentence that names a paper by the coined
+name it uses for itself ("MoMa-LLM ... generates PDDL" citing LLM+MAP, which mentions MoMa-LLM in
+its related work) without citing that paper. A paper owns a mixed-case coined name that is in its
+title or opening passage (where papers name themselves, unlike the baselines they test), in at
+least three of its passages, and in at least twice as many as in any other paper of the library.
+A flag is "second hand" when the cited passages themselves discuss every flagged name (a survey
+reporting ViLaIn's results: valid, not the primary source), "wrong chunk" when only other passages
+of the cited paper do, and "wrong paper" otherwise. Limits: a coined name capitalised after a hyphen
+(Self-Refine) is never owned; a model a paper builds on can be owned by it (OpenVLA by OpenVLA-OFT);
+a negated mention still counts as discussing.
+
     uv run python eval/attribution.py RUN.json [RUN.json ...] --graph-db LIB/graph.sqlite3
 """
 
@@ -22,6 +33,7 @@ import json
 import re
 import sqlite3
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +47,7 @@ _ID = re.compile(r"\[\[([^\]]+)\]\]")
 # Two digits or a decimal: a single digit matches too much ("2 arms").
 _NUMBER = re.compile(r"(?<![\w.\[])(?:\d{2,}(?:\.\d+)?|\d\.\d+)(?![\w\]]|\.\d)")
 _BRACKETS = re.compile(r"\[[^\]]*\]")
+_URL = re.compile(r"\S+://\S+|www\.\S+")  # a project URL writes the name in lower case
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")  # 2,075 -> 2075
 _MARKDOWN = re.compile(r"[*#`>]|^\s*(?:[-+]|\d+[.)])\s+")
 _ACRONYM = re.compile(r"[A-Z]{2,4}s?")  # LLM, VLMs, GCD: shared by many papers
@@ -65,8 +78,16 @@ def _source(node_id: str) -> str:
     return node_id
 
 
-def _coined(word: str) -> bool:
-    return any(c.isupper() or c.isdigit() for c in word[1:])
+def _coined(word: str, after_hyphen: bool = True) -> bool:
+    """ViLaIn, MoMa-LLM, GPT-4o; with after_hyphen=False, not a title phrase capitalised after a
+    hyphen (Zero-Shot), which is how own_names reads it."""
+    return any(
+        c.isdigit() or (c.isupper() and (after_hyphen or p != "-")) for p, c in zip(word, word[1:])
+    )
+
+
+def _clean(text: str) -> str:
+    return _URL.sub(" ", _THOUSANDS.sub("", text))
 
 
 def _tokens(sentence: str, passages: list[str]) -> list[str]:
@@ -104,29 +125,57 @@ def _cited(text: str, token: str) -> bool:
     return "-" in token and not stem.isdigit() and _contains(text, stem)
 
 
+def own_names(chunks: dict[str, list[str]]) -> dict[str, str]:
+    """Coined name (lower case) -> the paper that uses it for itself (see the module docstring).
+    chunks: source id -> its title, then its passages in order (so the front is the title and the
+    opening passage)."""
+    counts: dict[str, Counter[str]] = {}
+    for source, texts in chunks.items():
+        for text in texts:
+            # mixed case: not an all-caps heading ("STRUCTURE") or acronym
+            words = _NAME.findall(_clean(text))
+            for word in {w.lower() for w in words if _coined(w, False) and not w.isupper()}:
+                counts.setdefault(word, Counter())[source] += 1
+    owners = {}
+    for word, per in counts.items():
+        (top, n), *rest = per.most_common(2) + [("", 0)]
+        front = _clean(" ".join(chunks[top][:2])).lower()
+        if n >= 3 and n >= 2 * rest[0][1] and _contains(front, word):
+            owners[word] = top
+    return owners
+
+
 def check_answer(
-    answer: str, passages: dict[str, str], papers: dict[str, str] | None = None
+    answer: str,
+    passages: dict[str, str],
+    papers: dict[str, str] | None = None,
+    owners: dict[str, str] | None = None,
 ) -> list[dict]:
     """One check per cited sentence whose cited passages are in the context (passages). What a
     cited paper says anywhere (papers: source id -> title and full text) counts as cited: the
     question is the paper, not the chunk."""
-    lowered = {i: _THOUSANDS.sub("", text).lower() for i, text in passages.items()}
-    raw = [_THOUSANDS.sub("", text) for text in passages.values()]
+    raw = {i: _clean(text) for i, text in passages.items()}
+    lowered = {i: text.lower() for i, text in raw.items()}
     checks = []
     for sentence, ids in cited_sentences(answer):
         cited = [i for i in ids if i in lowered]
         if not cited:
             continue
         sources = {_source(i) for i in cited}
-        whole = " ".join((papers or {}).get(s, "").replace("_", " ") for s in sources)
-        cited_text = " ".join(lowered[i] for i in cited) + " " + _THOUSANDS.sub("", whole).lower()
+        whole = _clean(
+            " ".join((papers or {}).get(s, "").replace("_", " ") for s in sources)
+        ).lower()
+        passage_text = " ".join(lowered[i] for i in cited)
+        cited_text = passage_text + " " + whole
         others = [t for i, t in lowered.items() if _source(i) not in sources]
         misattributed, checkable = [], False
-        for token in _tokens(_THOUSANDS.sub("", sentence), raw):
+        for token in _tokens(_THOUSANDS.sub("", sentence), list(raw.values())):
             in_cited = _cited(cited_text, token)
             elsewhere = any(_contains(t, token) for t in others)
             checkable |= in_cited or elsewhere
-            if elsewhere and not in_cited:
+            owner = (owners or {}).get(token)
+            checkable |= owner is not None
+            if (elsewhere and not in_cited) or (owner is not None and owner not in sources):
                 misattributed.append(token)
         checks.append(
             {
@@ -134,16 +183,31 @@ def check_answer(
                 "cited_sources": sorted(sources),
                 "checkable": checkable,
                 "misattributed": misattributed,
+                "kind": _kind(misattributed, passage_text, whole),
             }
         )
     return checks
 
 
+def _kind(tokens: list[str], passage_text: str, whole: str) -> str | None:
+    if not tokens:
+        return None
+    if all(_contains(passage_text, t) for t in tokens):
+        return "second hand"
+    if all(_contains(passage_text + " " + whole, t) for t in tokens):
+        return "wrong chunk"
+    return "wrong paper"
+
+
 def attribution_rate(answers: list[list[dict]]) -> dict[str, int]:
     checked = [c for checks in answers for c in checks if c["checkable"]]
+    kinds = Counter(c["kind"] for c in checked)
     return {
         "checked": len(checked),
         "misattributed": sum(bool(c["misattributed"]) for c in checked),
+        "wrong_paper": kinds["wrong paper"],
+        "wrong_chunk": kinds["wrong chunk"],
+        "second_hand": kinds["second hand"],
     }
 
 
@@ -155,19 +219,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     db = sqlite3.connect(f"file:{args.graph_db}?mode=ro", uri=True)
 
-    papers: dict[str, str] = {}
+    # Every paper: its title (underscores read as spaces), then its passages in order. The source
+    # node's own text repeats its first passage, so it is left out.
+    papers: dict[str, list[str]] = {
+        source: [(title or "").replace("_", " ")]
+        for source, title in db.execute(
+            "SELECT id, title FROM nodes WHERE id >= 'src:' AND id < 'src;'"
+        )
+    }
+    for chunk_id, text in db.execute(
+        "SELECT id, text FROM nodes WHERE id >= 'chk:' AND id < 'chk;' ORDER BY id"
+    ):
+        papers.setdefault(_source(chunk_id), [""]).append(text or "")
+    owners = own_names(papers)
 
-    def paper(source: str) -> str:
-        if source not in papers:
-            prefix = "chk:" + source.removeprefix("src:")
-            rows = db.execute(  # a range, not LIKE: "_" in a slug is a LIKE wildcard
-                "SELECT title, text FROM nodes WHERE id = ? OR (id >= ? AND id < ?)",
-                (source, prefix + ":", prefix + ";"),
-            )
-            papers[source] = " ".join(f"{title or ''} {text or ''}" for title, text in rows)
-        return papers[source]
-
-    answers, flagged = [], []
+    cases = []
     for run in args.runs:
         for result in json.loads(run.read_text())["results"]:
             ids = context_node_ids(result, run.parent)
@@ -179,14 +245,19 @@ def main(argv: list[str] | None = None) -> int:
                     f"SELECT id, text FROM nodes WHERE id IN ({','.join('?' * len(ids))})", ids
                 )
             }
-            sources = {_source(i) for i in passages}
-            checks = check_answer(result["answer"], passages, {s: paper(s) for s in sources})
-            answers.append(checks)
-            flagged += [{"id": result["id"], **c} for c in checks if c["misattributed"]]
+            cases.append((result, passages))
+    answers, flagged = [], []
+    for result, passages in cases:
+        whole = {s: " ".join(papers.get(s, [])) for s in {_source(i) for i in passages}}
+        checks = check_answer(result["answer"], passages, whole, owners)
+        answers.append(checks)
+        flagged += [{"id": result["id"], **c} for c in checks if c["misattributed"]]
     summary = attribution_rate(answers) | {"answers": len(answers)}
     print(json.dumps(summary))
     for item in flagged:
-        print(f"- {item['id']}: {item['misattributed']} | {item['sentence'][:160]}")
+        print(
+            f"- {item['id']} ({item['kind']}): {item['misattributed']} | {item['sentence'][:160]}"
+        )
     if args.output:
         args.output.write_text(json.dumps({"summary": summary, "flagged": flagged}, indent=1))
     return 0
