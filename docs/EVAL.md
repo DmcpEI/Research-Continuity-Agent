@@ -1589,6 +1589,37 @@ the new rows. Rescoring script: `eval/external/scale/s32/rescore.py` (git-ignore
 
 ---
 
+## Wrong-paper attribution (step 40c)
+
+Question: in step 25, `neg-025` said "ViLaIn is evaluated ... on a Franka Emika Panda robot arm"
+and cited a RoboFlamingo passage; RoboFlamingo never mentions ViLaIn. Citation accuracy counted it
+as fine (the cited paper is a library paper and was in the context) and no other measure saw it.
+How often does an answer put one paper's fact on another? Result: **rarely, as far as a simple
+check can see: one flagged sentence in each of two runs, both real (1 of 36 and 1 of 148 checkable
+cited sentences).** It is a lower bound.
+
+The check (`eval/attribution.py RUN.json ... --graph-db LIB/graph.sqlite3`): for each sentence
+that ends in citation markers, take its numbers (two digits or a decimal) and names (capitalised
+words no context passage writes in lower case, not short acronyms such as LLM). A token is
+misattributed when another paper's context passage has it and the cited paper has it nowhere:
+not in the cited passages, its title or any of its other passages. Comparing whole papers, not
+the cited chunk, matters: `autobag-004` put YuMi in a sentence citing an AutoBag chunk without it,
+and another AutoBag chunk has it. A rounded number (85% for 85.3%) and a name's stem
+(OpenVLA-based for OpenVLA) count as cited. A sentence with no such token is not counted.
+
+| Run | Answers with context | Checkable cited sentences | Flagged | Real on reading |
+|---|---:|---:|---:|---:|
+| Step 25, test (25 papers) | 40 | 36 | 1 (`neg-025`: ViLaIn) | 1 |
+| Step 38, dev + test (25 papers) | 132 | 148 | 1 (`cross-005`: Voronoi graphs cited to SayPlan) | 1 |
+
+What it misses, found by reading: `cross-005`'s sentence describing SayPlan's subgraph search
+cites only MoMa-LLM, and `cross-006`'s sentence on LLM+P cites only ViLaIn. Both are comparisons
+whose markers cover one side, and both are missed because the cited paper names the other method
+in its related work. A name some passage writes in lower case ("Atlas") is never checked, and
+"Fig. 3" or "et al." ends a sentence early. 15 random unflagged sentences had no wrong-paper claim,
+but most had no token to check: the count says how often a checkable fact moved between papers,
+not how often a claim did.
+
 ## QASPER among distractors (step 39)
 
 Question: QASPER's 40 papers (NLP, 2016-2020) were always searched on their own. How much of the
