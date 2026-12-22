@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from rca.extractors.table_headers import Rule, with_table_headers
+
 # PDFium serves one thread at a time per process (pypdfium2's documentation), and uploads are
 # extracted in FastAPI's thread pool.
 _PDFIUM_LOCK = threading.Lock()
@@ -57,6 +59,32 @@ def clean_page_text(text: str) -> str:
     return _CONTROL.sub(" ", text)
 
 
+def _page_text(page: Any, text_page: Any) -> str:
+    """The page's text, with each stacked table header rebuilt as one line above its rows."""
+    import pypdfium2 as pdfium
+    from pypdfium2.raw import FPDF_PAGEOBJ_PATH
+
+    raw = text_page.get_text_range()
+    if len(raw) != text_page.count_chars():
+        return raw  # characters cannot be matched to their boxes
+
+    def rules() -> list[Rule]:
+        boxes = [
+            shape.get_bounds()
+            for shape in page.get_objects(filter=[FPDF_PAGEOBJ_PATH], max_depth=3)
+        ]
+        return [
+            (left, right, bottom)
+            for left, bottom, right, top in boxes
+            if top - bottom < 2 and right - left > 8
+        ]
+
+    try:
+        return with_table_headers(raw, text_page.get_charbox, rules)
+    except pdfium.PdfiumError:
+        return raw  # a box or a shape PDFium cannot read: the text alone, as before
+
+
 class PDFExtractor:
     """Extract page text from PDFs without any model inference.
 
@@ -65,7 +93,7 @@ class PDFExtractor:
     there, so whole lines came out as "Thisensuredconsistentperformance" (step 24).
     """
 
-    name = "pdfium"
+    name = "pdfium+table-headers"
 
     def extract(self, path: str | Path) -> dict[str, Any]:
         pdf_path = Path(path)
@@ -103,7 +131,7 @@ class PDFExtractor:
                     try:
                         text_page = page.get_textpage()
                         try:
-                            raw = text_page.get_text_range()
+                            raw = _page_text(page, text_page)
                         finally:
                             text_page.close()
                     finally:

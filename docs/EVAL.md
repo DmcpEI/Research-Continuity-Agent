@@ -1821,10 +1821,65 @@ is cited correctly). Its 5 second-hand flags are one
 answer about OpenVLA, the known limit where the OFT paper is taken as that name's owner.
 
 The sixth miss, `rob-014`, is a refusal: the appendix passage with the training cost was not
-retrieved. PDF text flattens a table into one line, so the model must match numbers to columns by
-position; that is the likely cause of `rob-022` and part of `rob-018`, not tested here. `rob-018`
-and `rob-031` also took the wrong table, and `rob-012` copied every number correctly and compared them
-wrongly.
+retrieved. `rob-022` misread a header that PDF text breaks into pieces (fixed since, see
+[Tables with stacked headers](#tables-with-stacked-headers-step-41t); an earlier version of this page
+said tables come out as one line, which is not so: each row keeps its line). `rob-018` and `rob-031`
+also took the wrong table, and `rob-012` copied every number correctly and compared them wrongly.
+
+## Tables with stacked headers (step 41t)
+
+Question: PDF text keeps a table's rows on their own lines, but a header of two or more lines comes
+out in pieces ("Method Partial Success Rates Overall / SR / Partial / SR Step / FindObj Pick
+FindRex"). Can the header be rebuilt, and does the model then read the table right?
+
+`rca/extractors/table_headers.py` rebuilds it from where the words and the drawn lines sit on the page,
+as one line in the old header's place: `Columns: Method | FindObj Partial Success Rates | ... |
+Overall SR | Step`. An old header line is dropped only when all its words are in the new one. When the
+layout is unclear (no line drawn under the header, a column without a name, two equal names, a group
+name that could cover different columns) the text stays as it was.
+
+**Can the model read a cell?** 160 tables, one per paper, from the 2,467 arXiv papers; `qwen3.5:4b` is
+shown the table and asked for one cell by its row and column names, one run:
+
+| Header shown | right |
+|---|---:|
+| As PDF text gives it | 87 of 160 (54%) |
+| One line added, the broken header kept | 110 |
+| The broken header replaced, group name first | 111 |
+| The broken header replaced, the column's own name first (shipped) | 111 (69%) |
+
+The new line helps (39 tables gained, 15 lost, p 0.0015); how it is laid out makes no difference here.
+The question's column name and the right answer come from the rebuilt header, so this covers only
+tables the code can rebuild; it ran on an earlier version of the code, before the reviews' fixes to
+which tables qualify. Replacing rather than adding was chosen on `rob-022`: with both headers in its context the model
+still read the broken one. Own name first rests on one more question, `rob-018`, so weakly.
+
+**Do whole answers improve?** The 225-paper library with 65 PDFs read again (113 headers), against the
+same library before:
+- Robotics, 37 questions, one run: `rob-022` goes from the partial success rates (49.4%, 38.2%) to the
+  overall ones (15.8%, 11.6%), in all three extra runs too (none of three before). No other answer
+  changes from right to wrong or back, so 28 of 33 answer the question instead of 27 (one reader, the
+  assistant). `rob-018` still opens with the right 100% and 35% and then contradicts itself, and
+  `rob-012` and `rob-031` fail as before: comparing numbers and picking the table are the model's limits.
+- Golden test split, one run each: answered with the expected citation 27 of 28 before, 28 after,
+  unanswerable refused 12 of 12 both times. The one difference (`review-002`) had the same papers in its
+  context, and only one of the 15 papers these questions expect has a rebuilt header, so this shows no
+  harm, not a gain. The dev split was not rerun.
+
+**Is the rebuilt header right?** On all 2,467 papers it rebuilds 1,131 headers in 565 papers and drops
+2,995 old lines; no word is lost and nothing else in the text changes. Read against the page image: 40
+of 40 random ones right (the assistant), then 32 of 32 others (a separate reviewer). Before that, two
+rounds of review found wrong ones that random samples had missed (rows of settings read as a header,
+rows left above their own header, captions, neighbouring names merged), so a few more are likely.
+Reading a PDF takes about 22% longer, 9 ms per paper on average.
+
+**Known limits.** About 8 good headers without a line under them are left broken. Known and still wrong
+or short: a caption's last words read as a column name (1 paper), a group's name missing from its last
+column (1), and names cut short because PDF text joins them to the next page column (5). Rows of a long table that
+fall in a later passage have no header. Not reached: tables whose cells are words, and the 2,163
+of 38,376 pages where PDFium's text and character positions disagree. On made-up pages only: rows of
+settings followed by a drawn line are read as a header, and a heading directly above a table without
+a top line is taken into it.
 
 ## Wrong-paper attribution (step 40c)
 

@@ -74,3 +74,30 @@ def _with_xref(pdf: bytes) -> bytes:
         xref,
     )
     return out
+
+
+def make_table_pdf(
+    words: list[tuple[float, float, str]],
+    rules: list[tuple[float, float, float]] = (),
+    vertical: tuple[str, ...] = (),
+    shades: list[tuple[float, float, float, float]] = (),
+) -> bytes:
+    """One page with each (x, y, text) put where it says, and each (left, right, y) line drawn.
+    The texts in vertical are written upwards. Each (left, right, y, height) is a grey box."""
+
+    def escaped(text: str) -> str:
+        return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    old = b"BT /F1 10 Tf 40 700 Td (X) Tj ET"
+    stream = "\n".join(
+        [
+            f"BT /F1 10 Tf {'0 1 -1 0' if text in vertical else '1 0 0 1'} {x} {y} Tm"
+            f" ({escaped(text)}) Tj ET"
+            for x, y, text in words
+        ]
+        + [f"0.9 g {left} {y} {right - left} {height} re f" for left, right, y, height in shades]
+        + [f"0.5 w {left} {y} m {right} {y} l S" for left, right, y in rules]
+    ).encode()
+    pdf = make_pdf(["X"]).replace(old, stream)
+    pdf = pdf.replace(b"<< /Length %d >>" % len(old), b"<< /Length %d >>" % len(stream))
+    return _with_xref(pdf)

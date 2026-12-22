@@ -45,7 +45,7 @@ def test_extraction_records_which_extractor_read_the_text(tmp_path) -> None:
     path = tmp_path / "paper.pdf"
     path.write_bytes(make_pdf(["Page one."]))
 
-    assert PDFExtractor().extract(path)["metadata"]["text_extractor"] == "pdfium"
+    assert PDFExtractor().extract(path)["metadata"]["text_extractor"] == "pdfium+table-headers"
 
 
 def test_several_threads_extract_the_same_text_as_one(tmp_path) -> None:
