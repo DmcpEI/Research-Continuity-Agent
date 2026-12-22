@@ -142,7 +142,7 @@ CREATE TABLE source_revisions (              -- append-only revision history
     ingest_name     TEXT NOT NULL,           -- normalized file name
     title           TEXT NOT NULL,
     file_sha256     TEXT,
-    content_sha256  TEXT NOT NULL,           -- hash of normalized extracted text
+    content_sha256  TEXT NOT NULL,           -- hash of normalized extracted text (PDF: before table headers are rebuilt; after, in rows from step 41t)
     metadata        TEXT NOT NULL DEFAULT '{}',
     created_at      TEXT NOT NULL,
     UNIQUE (source_id, revision_number)

@@ -59,12 +59,11 @@ def clean_page_text(text: str) -> str:
     return _CONTROL.sub(" ", text)
 
 
-def _page_text(page: Any, text_page: Any) -> str:
-    """The page's text, with each stacked table header rebuilt as one line above its rows."""
+def _rebuild_table_headers(raw: str, page: Any, text_page: Any) -> str:
+    """The page's raw text, with each stacked table header rebuilt as one line above its rows."""
     import pypdfium2 as pdfium
     from pypdfium2.raw import FPDF_PAGEOBJ_PATH
 
-    raw = text_page.get_text_range()
     if len(raw) != text_page.count_chars():
         return raw  # characters cannot be matched to their boxes
 
@@ -105,6 +104,7 @@ class PDFExtractor:
             ) from exc
 
         pages: list[str] = []
+        plain_pages: list[str] = []
         sections: list[dict[str, Any]] = []
         # Read by Python, not opened by PDFium: given a path, PDFium kept the file open when
         # loading failed after parsing (a bad page tree), one handle per such upload.
@@ -131,7 +131,8 @@ class PDFExtractor:
                     try:
                         text_page = page.get_textpage()
                         try:
-                            raw = _page_text(page, text_page)
+                            plain = text_page.get_text_range()
+                            raw = _rebuild_table_headers(plain, page, text_page)
                         finally:
                             text_page.close()
                     finally:
@@ -139,6 +140,7 @@ class PDFExtractor:
                     text = clean_page_text(raw).strip()
                     if text:
                         pages.append(text)
+                        plain_pages.append(text if raw == plain else clean_page_text(plain).strip())
                         sections.append(
                             {"heading": f"Page {index + 1}", "text": text, "page": index + 1}
                         )
@@ -148,6 +150,9 @@ class PDFExtractor:
         return {
             "title": pdf_path.stem,
             "content": "\n\n".join(pages).strip(),
+            # What a copy of the paper is known by: the text before any step that rewrites it, so a
+            # new rewriting step does not make a paper already in the library look like another.
+            "identity_text": "\n\n".join(plain_pages).strip(),
             "sections": sections,
             "metadata": {
                 "kind": "pdf",

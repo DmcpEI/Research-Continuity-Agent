@@ -80,6 +80,7 @@ class ResolvedSource:
     matched_by: str
     matched_revision: SourceRevision | None = None
     record_revision: bool = True
+    older_copy: bool = False  # a copy of an older version: the library keeps its current text
 
 
 class IngestFlow:
@@ -117,17 +118,20 @@ class IngestFlow:
             )
         ingest_name = self._normalize_ingest_name(source_path)
         file_sha256 = self._file_sha256(source_path)
-        content_sha256 = self._content_sha256(payload["content"])
+        content_sha256 = self._content_sha256(payload.get("identity_text", payload["content"]))
         resolution = self._resolve_source(
             source_path=source_path,
             kind=payload["metadata"]["kind"],
             ingest_name=ingest_name,
             file_sha256=file_sha256,
-            content_sha256=content_sha256,
+            # Step 41t (6c051f6) stored the hash of the text with its headers rebuilt.
+            text_hashes=(content_sha256, self._content_sha256(payload["content"])),
             text_extractor=payload["metadata"].get("text_extractor"),
         )
-        if resolution.ingest_status is IngestStatus.unchanged and (
-            self.graph_store.source_is_incomplete(resolution.source_id)
+        if (
+            resolution.ingest_status is IngestStatus.unchanged
+            and not resolution.older_copy
+            and self.graph_store.source_is_incomplete(resolution.source_id)
         ):
             # A failed ingest left other content in the graph than this committed file, so
             # "unchanged" would keep it: rewrite the source and commit a new revision.
@@ -329,57 +333,40 @@ class IngestFlow:
         kind: str,
         ingest_name: str,
         file_sha256: str | None,
-        content_sha256: str,
+        text_hashes: tuple[str, ...],
         text_extractor: str | None = None,
     ) -> ResolvedSource:
         source_path_str = str(source_path)
 
         file_match = self.graph_store.find_revision_by_file_hash(file_sha256)
-        if (
-            file_match is not None
-            and text_extractor is not None
-            and file_match.metadata.get("text_extractor") != text_extractor
-        ):
-            # The same file, read by another extractor (every PDF before step 24, whose words
-            # could run together): read it again rather than keep the old text.
-            return ResolvedSource(
-                source_id=file_match.source_id,
-                ingest_status=IngestStatus.updated,
-                matched_by="file_hash",
-                matched_revision=file_match,
-                record_revision=True,
-            )
-        stale = file_match and self._resolve_older_version(
-            file_match, "file_hash", source_path_str, ingest_name
-        )
-        if stale:
-            return stale
         if file_match is not None:
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
             )
-            return ResolvedSource(
-                source_id=file_match.source_id,
-                ingest_status=IngestStatus.unchanged,
-                matched_by="file_hash",
-                matched_revision=file_match,
-                record_revision=should_record,
+            return self._resolve_known_text(
+                file_match,
+                "file_hash",
+                source_path_str,
+                ingest_name,
+                kind,
+                text_hashes,
+                text_extractor,
+                should_record,
             )
 
-        content_match = self.graph_store.find_revision_by_content_hash(content_sha256)
-        stale = content_match and self._resolve_older_version(
-            content_match, "content_hash", source_path_str, ingest_name
-        )
-        if stale:
-            return stale
-        if content_match is not None:
-            return ResolvedSource(
-                source_id=content_match.source_id,
-                ingest_status=IngestStatus.unchanged,
-                matched_by="content_hash",
-                matched_revision=content_match,
-                record_revision=True,
-            )
+        for text_hash in text_hashes:
+            content_match = self.graph_store.find_revision_by_content_hash(text_hash)
+            if content_match is not None:
+                return self._resolve_known_text(
+                    content_match,
+                    "content_hash",
+                    source_path_str,
+                    ingest_name,
+                    kind,
+                    text_hashes,
+                    text_extractor,
+                    True,
+                )
 
         path_match = self.graph_store.find_revision_by_path(source_path_str)
         if path_match is not None:
@@ -417,34 +404,55 @@ class IngestFlow:
             record_revision=True,
         )
 
-    def _resolve_older_version(
-        self, match: SourceRevision, matched_by: str, source_path: str, ingest_name: str
-    ) -> ResolvedSource | None:
-        """How to add a file whose text matches an older revision; None when it is current.
+    def _resolve_known_text(
+        self,
+        match: SourceRevision,
+        matched_by: str,
+        source_path: str,
+        ingest_name: str,
+        kind: str,
+        text_hashes: tuple[str, ...],
+        text_extractor: str | None,
+        record_unchanged: bool,
+    ) -> ResolvedSource:
+        """How to add a file whose bytes or text match a revision already recorded.
 
-        The same file (same path or name as the current revision) going back to earlier text
-        (A -> B -> A) is a revert: read it again. A copy of the old text kept elsewhere (a backup)
-        changes nothing and records nothing, so the library keeps the live file's text. A
-        revision whose source was removed (a late commit after a delete) is never current."""
-        latest = self.graph_store.find_latest_revision_for_source(match.source_id)
-        source_exists = self.graph_store.get_node(match.source_id) is not None
-        if source_exists and latest is not None and latest.content_sha256 == match.content_sha256:
-            return None
-        revert = latest is None or source_path == latest.path or ingest_name == latest.ingest_name
-        if not source_exists or revert:
-            return ResolvedSource(
-                source_id=match.source_id,
-                ingest_status=IngestStatus.updated,
-                matched_by=matched_by,
-                matched_revision=match,
-                record_revision=True,
+        An older revision: the same file (the path the current text was read from, or the name of
+        the latest revision) going back to earlier text (A -> B -> A) is a revert: read it again. A
+        copy of the old text kept elsewhere (a backup) changes nothing and records nothing, so the
+        library keeps the live file's text. The current one is read again if its text came from
+        another extractor for this kind of file (every PDF before step 24, whose words could run
+        together), and is unchanged otherwise. A revision whose source was removed (a late commit
+        after a delete) is never current."""
+        revisions = self.graph_store.list_source_revisions(match.source_id)
+        latest = revisions[-1] if revisions else match  # removed since the match was read
+        # An "unchanged" revision is another file with the same text; it wrote nothing.
+        written = [r for r in revisions if r.ingest_status is not IngestStatus.unchanged]
+        writer = written[-1] if written else latest
+        source = self.graph_store.get_node(match.source_id)
+        older_copy = False
+        # The match may hold another extractor's hash of the text that is current now.
+        if source is not None and latest.content_sha256 in (match.content_sha256, *text_hashes):
+            read_again = (
+                writer.metadata.get("kind") == kind
+                and writer.metadata.get("text_extractor") != text_extractor
             )
+            record = read_again or record_unchanged
+        else:
+            read_again = record = (
+                source is None or ingest_name == latest.ingest_name or source_path == writer.path
+            )
+            if not read_again:
+                match = latest
+                # Unless a failed ingest left this very text in the graph: then finish that one.
+                older_copy = source.metadata.get("content_sha256") not in text_hashes
         return ResolvedSource(
             source_id=match.source_id,
-            ingest_status=IngestStatus.unchanged,
+            ingest_status=IngestStatus.updated if read_again else IngestStatus.unchanged,
             matched_by=matched_by,
-            matched_revision=latest,
-            record_revision=False,
+            matched_revision=match,
+            record_revision=record,
+            older_copy=older_copy,
         )
 
     @staticmethod

@@ -389,6 +389,25 @@ def test_upload_that_fails_after_the_graph_write_is_flagged_and_repaired_by_reup
     assert source["incomplete"] is False
 
 
+def test_uploading_a_backup_of_an_old_version_leaves_no_file_behind(tmp_path: Path) -> None:
+    # The backup changes and records nothing, so no source pointed at its stored file: each upload
+    # left one more, which removing the source did not delete.
+    client, flow, uploads = _upload_client(tmp_path)
+    paper = tmp_path / "paper.pdf"
+    paper.write_bytes(b"%PDF version ONE")
+    source_id = flow.ingest_path(paper).source_id
+    paper.write_bytes(b"%PDF version TWO")
+    flow.ingest_path(paper)
+
+    for _ in range(2):
+        response = _upload(client, "old.pdf", b"%PDF version ONE")
+        assert response.status_code == 200, response.text
+        assert response.json()["source_id"] == source_id
+        assert response.json()["ingest_status"] == "unchanged"
+
+    assert list(uploads.iterdir()) == []
+
+
 def test_a_stored_file_changed_on_disk_is_not_reused_for_an_upload(tmp_path: Path) -> None:
     client, flow, uploads = _upload_client(tmp_path)
     _upload(client, "paper.pdf", b"%PDF version ONE")

@@ -1,7 +1,7 @@
 import pytest
 
 from rca.extractors.pdf_extractor import PDFExtractor
-from tests.pdf_fixtures import make_pdf, make_pdf_with_word_gaps
+from tests.pdf_fixtures import make_pdf, make_pdf_with_word_gaps, make_table_pdf
 
 
 def test_pdf_extractor_counts_pages_without_text(tmp_path) -> None:
@@ -150,3 +150,20 @@ def test_a_password_protected_pdf_says_so(tmp_path) -> None:
 
     with pytest.raises(UnreadablePDFError, match="locked.pdf is password-protected"):
         PDFExtractor().extract(path)
+
+
+def test_identity_text_is_the_cleaned_text_before_table_headers_are_rebuilt(tmp_path) -> None:
+    # A copy of a paper is known by this text, so it must be what the extractor before step 41t gave.
+    words = [(40, 700, "Method"), (160, 700, "Max"), (220, 700, "Big"), (160, 686, "Find")]
+    words += [(220, 686, "Pick"), (40, 670, "Alpha"), (160, 670, "49.2"), (220, 670, "42.8")]
+    words += [(40, 656, "Beta"), (160, 656, "50.1"), (220, 656, "43.9")]
+    rules = [(40, 250, 714), (40, 250, 682)]
+    (tmp_path / "ruled.pdf").write_bytes(make_table_pdf(words, rules))
+    (tmp_path / "plain.pdf").write_bytes(make_table_pdf(words, []))
+
+    ruled = PDFExtractor().extract(tmp_path / "ruled.pdf")
+    plain = PDFExtractor().extract(tmp_path / "plain.pdf")
+
+    assert "Columns:" in ruled["content"] and "Columns:" not in plain["content"]
+    assert ruled["identity_text"] == plain["identity_text"] == plain["content"]
+    assert "\r" not in ruled["identity_text"]

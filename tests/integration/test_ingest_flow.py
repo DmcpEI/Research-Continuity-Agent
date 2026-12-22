@@ -7,6 +7,7 @@ import pytest
 from rca.config.settings import Settings
 from rca.contracts.ids import make_source_id
 from rca.contracts.nodes import Node, NodeKind
+from rca.extractors.pdf_extractor import PDFExtractor
 from rca.flows.ingest_flow import IngestFlow
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.store.vector_store import VectorStore
@@ -375,7 +376,6 @@ def test_a_pdf_whose_text_has_broken_math_characters_is_ingested(tmp_path) -> No
     # surrogate cannot be encoded as UTF-8, so hashing or storing the text failed.
     from types import SimpleNamespace
 
-    from rca.extractors.pdf_extractor import PDFExtractor
     from tests.pdf_fixtures import make_pdf
 
     path = tmp_path / "math.pdf"
@@ -417,7 +417,6 @@ def test_a_pdf_read_by_another_extractor_is_read_again_when_added_again(
     # matched by its hash was skipped as unchanged, so adding it again could not fix it.
     from types import SimpleNamespace
 
-    from rca.extractors.pdf_extractor import PDFExtractor
     from tests.pdf_fixtures import make_pdf_with_word_gaps
 
     path = tmp_path / "paper.pdf"
@@ -515,7 +514,279 @@ def test_an_old_copy_under_another_name_leaves_the_current_version_alone(tmp_pat
     assert ingest_flow.ingest_path(note_path).ingest_status == "unchanged"
 
 
-def test_a_revision_whose_source_was_removed_does_not_make_its_file_unaddable(tmp_path) -> None:
+def _table_paper(rules: bool, note: str = "", copy: bool = False) -> bytes:
+    """A PDF with a table whose header takes two lines. Without its drawn lines the header is not
+    rebuilt, so its text is what the extractor before step 41t read."""
+    from tests.pdf_fixtures import make_table_pdf
+
+    words = [(40, 700, "Method"), (160, 700, "Max"), (220, 700, "Big")]
+    words += [(160, 686, "Find"), (220, 686, "Pick"), (40, 670, "Alpha"), (160, 670, "49.2")]
+    words += [(220, 670, "42.8"), (40, 656, "Beta"), (160, 656, "50.1"), (220, 656, "43.9")]
+    if note:
+        words.insert(0, (40, 760, note))
+    lines = [(40, 250, 714), (40, 250, 682)] if rules else []
+    return make_table_pdf(words, lines) + (b"\n% saved again\n" if copy else b"")
+
+
+def _flows_before_and_after_table_headers(tmp_path):
+    """The same library, used by the extractor before step 41t and by today's."""
+    from types import SimpleNamespace
+
+    def old_extract(path):
+        plain = tmp_path / "plain.pdf"
+        plain.write_bytes(_table_paper(rules=False, note=path.with_suffix(".note").read_text()))
+        old = PDFExtractor().extract(plain)
+        metadata = old["metadata"] | {"text_extractor": "pdfium", "path": str(path)}
+        return {
+            "title": path.stem,
+            "content": old["content"],
+            "sections": old["sections"],
+            "metadata": metadata,
+        }
+
+    settings = _settings_for(tmp_path)
+    before = IngestFlow(settings=settings, pdf_extractor=SimpleNamespace(extract=old_extract))
+    return before, IngestFlow(settings=settings)
+
+
+def _write_paper(path: Path, note: str = "", copy: bool = False) -> Path:
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(_table_paper(rules=True, note=note, copy=copy))
+    path.with_suffix(".note").write_text(note)
+    return path
+
+
+def _stored_text(flow: IngestFlow, source_id: str) -> str:
+    ids = flow.graph_store.list_source_chunk_ids(source_id)
+    return " ".join(flow.graph_store.get_node(chunk_id).text for chunk_id in ids)
+
+
+def test_a_copy_of_a_paper_read_by_an_older_extractor_is_the_same_source(tmp_path) -> None:
+    before, after = _flows_before_and_after_table_headers(tmp_path)
+    created = before.ingest_path(_write_paper(tmp_path / "paper.pdf"))
+    copy = _write_paper(tmp_path / "download (1).pdf", copy=True)
+    assert "Columns:" not in _stored_text(after, created.source_id)
+
+    again = after.ingest_path(copy)
+
+    assert again.source_id == created.source_id and again.ingest_status == "updated"
+    assert "Columns: Method | Max Find | Big Pick" in _stored_text(after, created.source_id)
+    # Read by today's extractor now, both files are unchanged.
+    assert after.ingest_path(copy).ingest_status == "unchanged"
+    original = after.ingest_path(tmp_path / "paper.pdf")
+    assert (original.source_id, original.ingest_status) == (created.source_id, "unchanged")
+
+
+@pytest.mark.parametrize("copy", [False, True], ids=["same_bytes", "other_bytes"])
+def test_a_backup_of_an_old_version_read_by_an_older_extractor_changes_nothing(
+    tmp_path, copy
+) -> None:
+    before, after = _flows_before_and_after_table_headers(tmp_path)
+    paper = tmp_path / "paper.pdf"
+    created = before.ingest_path(_write_paper(paper))
+    current = before.ingest_path(_write_paper(paper, note="Second edition"))
+
+    backup = after.ingest_path(_write_paper(tmp_path / "old" / "backup.pdf", copy=copy))
+
+    assert (backup.source_id, backup.ingest_status) == (created.source_id, "unchanged")
+    assert backup.revision_id == current.revision_id
+    assert "Second edition" in _stored_text(after, created.source_id)
+
+
+def test_a_file_put_back_to_an_old_version_is_read_again_by_the_new_extractor(tmp_path) -> None:
+    before, after = _flows_before_and_after_table_headers(tmp_path)
+    paper = tmp_path / "paper.pdf"
+    created = before.ingest_path(_write_paper(paper))
+    before.ingest_path(_write_paper(paper, note="Second edition"))
+
+    back = after.ingest_path(_write_paper(paper))
+
+    assert (back.source_id, back.ingest_status) == (created.source_id, "updated")
+    text = _stored_text(after, created.source_id)
+    assert "Second edition" not in text and "Columns:" in text
+
+
+def _by_step_41t(flow: IngestFlow) -> IngestFlow:
+    """The flow of step 41t (6c051f6), which stored the hash of the text with rebuilt headers."""
+    from types import SimpleNamespace
+
+    def extract(path):
+        payload = PDFExtractor().extract(path)
+        del payload["identity_text"]
+        return payload
+
+    return IngestFlow(settings=flow.settings, pdf_extractor=SimpleNamespace(extract=extract))
+
+
+@pytest.mark.parametrize("original_again", [False, True])
+def test_a_copy_of_a_paper_added_by_step_41t_is_the_same_source(tmp_path, original_again) -> None:
+    after = IngestFlow(settings=_settings_for(tmp_path))
+    paper = _write_paper(tmp_path / "paper.pdf")
+    created = _by_step_41t(after).ingest_path(paper)
+    if original_again:
+        assert after.ingest_path(paper).ingest_status == "unchanged"
+
+    for name in ("copy one.pdf", "copy two.pdf"):
+        copy = after.ingest_path(_write_paper(tmp_path / name, copy=True))
+        assert (copy.source_id, copy.ingest_status) == (created.source_id, "unchanged")
+    # The copies stored the hash without headers; the original is still the current text.
+    assert after.ingest_path(paper).ingest_status == "unchanged"
+
+
+def test_a_backup_of_an_old_version_added_by_step_41t_changes_nothing(tmp_path) -> None:
+    after = IngestFlow(settings=_settings_for(tmp_path))
+    paper = tmp_path / "paper.pdf"
+    created = _by_step_41t(after).ingest_path(_write_paper(paper))
+    after.ingest_path(_write_paper(paper, note="Second edition"))
+
+    backup = after.ingest_path(_write_paper(tmp_path / "backup.pdf", copy=True))
+
+    assert (backup.source_id, backup.ingest_status) == (created.source_id, "unchanged")
+    assert "Second edition" in _stored_text(after, created.source_id)
+
+
+@pytest.mark.parametrize("put_back", ["paper.pdf", "download.pdf"])
+def test_a_file_put_back_is_a_revert_even_after_a_copy_of_the_newer_text_was_added(
+    tmp_path, put_back
+) -> None:
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    paper = tmp_path / "paper.pdf"
+    created = flow.ingest_path(_write_paper(paper))
+    flow.ingest_path(_write_paper(paper, note="Second edition"))
+    alias = _write_paper(tmp_path / "download.pdf", note="Second edition", copy=True)
+    assert flow.ingest_path(alias).ingest_status == "unchanged"
+
+    back = flow.ingest_path(_write_paper(tmp_path / put_back))
+
+    assert (back.source_id, back.ingest_status) == (created.source_id, "updated")
+    assert "Second edition" not in _stored_text(flow, created.source_id)
+
+
+def test_an_old_copy_with_the_papers_former_name_is_a_backup(tmp_path) -> None:
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    paper = tmp_path / "paper.pdf"
+    created = flow.ingest_path(_write_paper(paper))
+    flow.ingest_path(_write_paper(paper, note="Second edition"))
+    flow.ingest_path(paper.rename(tmp_path / "final.pdf"))
+
+    backup = flow.ingest_path(_write_paper(tmp_path / "archive" / "paper.pdf"))
+
+    assert (backup.source_id, backup.ingest_status) == (created.source_id, "unchanged")
+    assert "Second edition" in _stored_text(flow, created.source_id)
+
+
+def test_a_failed_revert_is_repaired_by_the_same_file_under_another_name(
+    tmp_path, monkeypatch
+) -> None:
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    paper = tmp_path / "paper.pdf"
+    created = flow.ingest_path(_write_paper(paper))
+    flow.ingest_path(_write_paper(paper, note="Second edition"))
+    with monkeypatch.context() as patch:
+        patch.setattr(flow.vector_store, "upsert_texts", lambda *_a, **_k: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            flow.ingest_path(_write_paper(paper))
+    assert flow.graph_store.source_is_incomplete(created.source_id)
+
+    again = flow.ingest_path(paper.rename(tmp_path / "download.pdf"))
+
+    assert (again.source_id, again.ingest_status) == (created.source_id, "updated")
+    assert not flow.graph_store.source_is_incomplete(created.source_id)
+
+
+@pytest.mark.parametrize("read_since", [False, True])
+def test_a_file_first_read_by_pypdf_is_current_when_its_text_is(tmp_path, read_since) -> None:
+    # Its own revision holds pypdf's hash, even when the text was read since from another file.
+    from types import SimpleNamespace
+
+    before, after = _flows_before_and_after_table_headers(tmp_path)
+    old = PDFExtractor().extract(_write_paper(tmp_path / "paper.pdf"))
+    old = old | {"content": old["identity_text"].replace(" ", ""), "sections": []}
+    del old["identity_text"], old["metadata"]["text_extractor"]
+    pypdf = IngestFlow(
+        settings=after.settings, pdf_extractor=SimpleNamespace(extract=lambda _path: old)
+    )
+    created = pypdf.ingest_path(tmp_path / "paper.pdf")
+    if read_since:
+        before.ingest_path(_write_paper(tmp_path / "paper.pdf", copy=True))
+
+    again = after.ingest_path(_write_paper(tmp_path / "download.pdf"))
+
+    assert (again.source_id, again.ingest_status) == (created.source_id, "updated")
+    assert "Columns:" in _stored_text(after, created.source_id)
+
+
+def test_a_copy_with_other_bytes_is_recorded_so_its_next_version_updates_the_paper(
+    tmp_path,
+) -> None:
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    created = flow.ingest_path(_write_paper(tmp_path / "paper.pdf"))
+    copy = tmp_path / "download.pdf"
+    flow.ingest_path(_write_paper(copy, copy=True))
+
+    newer = flow.ingest_path(_write_paper(copy, note="Second edition"))
+
+    assert (newer.source_id, newer.ingest_status) == (created.source_id, "updated")
+
+
+def test_a_backup_added_after_a_failed_ingest_does_not_replace_the_text(
+    tmp_path, monkeypatch
+) -> None:
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    paper = tmp_path / "paper.pdf"
+    created = flow.ingest_path(_write_paper(paper))
+    flow.ingest_path(_write_paper(paper, note="Second edition"))
+    with monkeypatch.context() as patch:
+        patch.setattr(flow.vector_store, "upsert_texts", lambda *_a, **_k: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            flow.ingest_path(_write_paper(paper, note="Third edition"))
+
+    backup = flow.ingest_path(_write_paper(tmp_path / "backup.pdf"))
+
+    assert backup.ingest_status == "unchanged"
+    assert "Third edition" in _stored_text(flow, created.source_id)
+    # Still flagged, and adding the live file finishes the job.
+    assert flow.graph_store.source_is_incomplete(created.source_id)
+    _write_paper(paper, note="Third edition")
+    assert flow.ingest_path(paper).ingest_status == "updated"
+    assert not flow.graph_store.source_is_incomplete(created.source_id)
+
+
+@pytest.mark.parametrize("note_first", [True, False])
+def test_a_note_and_a_pdf_with_the_same_text_do_not_replace_each_other(
+    tmp_path, note_first
+) -> None:
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    paper = _write_paper(tmp_path / "paper.pdf")
+    note = tmp_path / "copied text.txt"
+    note.write_text(PDFExtractor().extract(paper)["identity_text"], encoding="utf-8")
+    first, second = (note, paper) if note_first else (paper, note)
+
+    created = flow.ingest_path(first)
+    again = flow.ingest_path(second)
+
+    assert (again.source_id, again.ingest_status) == (created.source_id, "unchanged")
+    assert ("Columns:" in _stored_text(flow, created.source_id)) is not note_first
+
+
+def test_a_note_with_a_papers_text_does_not_hide_which_extractor_read_the_paper(tmp_path) -> None:
+    before, after = _flows_before_and_after_table_headers(tmp_path)
+    paper = _write_paper(tmp_path / "paper.pdf")
+    created = before.ingest_path(paper)
+    note = tmp_path / "copied text.txt"
+    note.write_text(PDFExtractor().extract(paper)["identity_text"], encoding="utf-8")
+    assert after.ingest_path(note).ingest_status == "unchanged"
+
+    again = after.ingest_path(paper)
+
+    assert (again.source_id, again.ingest_status) == (created.source_id, "updated")
+    assert "Columns:" in _stored_text(after, created.source_id)
+
+
+@pytest.mark.parametrize("name", ["orphan.md", "a copy.md"])
+def test_a_revision_whose_source_was_removed_does_not_make_its_file_unaddable(
+    tmp_path, name
+) -> None:
     # A concurrent ingest can commit its revision row after the source was removed: the file then
     # matched a "current" revision, resolved as unchanged and wrote nothing.
     settings = _settings_for(tmp_path)
@@ -528,7 +799,7 @@ def test_a_revision_whose_source_was_removed_does_not_make_its_file_unaddable(tm
     store.delete_source(first.source_id)
     store.insert_source_revision(revision)  # the late commit record
 
-    again = ingest_flow.ingest_path(note_path)
+    again = ingest_flow.ingest_path(note_path.rename(tmp_path / name))
 
     assert again.ingest_status != "unchanged" and again.chunk_ids
     assert store.get_node(first.source_id) is not None
@@ -563,7 +834,6 @@ def test_a_passage_without_pages_records_none(tmp_path) -> None:
     # A note has no pages, and a PDF whose sections do not join to its text gets no guess.
     from types import SimpleNamespace
 
-    from rca.extractors.pdf_extractor import PDFExtractor
     from tests.pdf_fixtures import make_pdf
 
     note = tmp_path / "plain.md"
@@ -591,7 +861,6 @@ def test_a_lone_surrogate_at_the_edge_keeps_the_page_numbers(tmp_path, pages) ->
     # page's own text, so the pages no longer joined to the content and every page number was lost.
     from types import SimpleNamespace
 
-    from rca.extractors.pdf_extractor import PDFExtractor
     from tests.pdf_fixtures import make_pdf
 
     path = tmp_path / "edge.pdf"

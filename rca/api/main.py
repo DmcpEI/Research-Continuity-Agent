@@ -28,6 +28,7 @@ from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
+from rca.contracts.revisions import IngestStatus
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
@@ -651,6 +652,11 @@ def create_app(
             if written is None or written.metadata.get("latest_path") != str(candidate):
                 candidate.unlink(missing_ok=True)
             raise
+        unchanged = result.ingest_status == IngestStatus.unchanged
+        if unchanged and store.find_revision_by_path(str(candidate)) is None:
+            # A copy of an older version records nothing: no source points at this file, so
+            # removing the source would leave it behind.
+            candidate.unlink(missing_ok=True)
         return result
 
     @router.post("/sources/ingest")
