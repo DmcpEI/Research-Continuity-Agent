@@ -1770,10 +1770,61 @@ distractor still counts. Reading the differences:
 - The rerank gate reads the same scores: median top rerank score 4.57 for answerable questions
   in both libraries, 1.80 (random) and 1.88 (near) for unanswerable ones.
 
-One run each, so a difference of one or two questions is inside the noise. A second set, about 40
-robotics questions over the near distractors (named, unnamed, numeric, multi-paper with golden
-papers, 4 unanswerable checked absent), is drafted with an evidence passage each and waits for a
-human keep/fix/drop review before it is used.
+One run each, so a difference of one or two questions is inside the noise. A second set of
+questions, about the near distractors themselves, is the next section.
+
+## Robotics questions over the near distractors (step 40b)
+
+Question: the golden questions were written about 25 papers the work was tuned on. How does RCA do
+on questions about the near distractors in the same 225-paper library? (20 papers in all; two of the
+two-paper questions also need a golden paper, SayPlan or RoboFlamingo.)
+
+`eval/robotics_questions.json`: 37 questions, 33 answerable (12 numeric, 12 naming the paper or
+method, 5 that name neither, 1 identifier, 3 needing two papers) and 4 unanswerable, checked absent
+from the paper. The assistant drafted 39 from passages of the papers, and the author left the keep
+or drop decision to it: two were dropped (one had no unique answer, one repeated a table with the
+keyword "2") and one was reworded. So no person checked them, and questions written from a passage
+are easier to retrieve than a reader's own. One run, `qwen3.5:4b`, the step 40d code. After the run,
+keywords that the question itself contains were removed from `rob-003` and `rob-022`, and the
+evidence quotes were left out of the committed file, so its hash differs from the run's.
+
+| | all 33 | numeric | names paper or method | unnamed | identifier | two papers |
+|---|---:|---:|---:|---:|---:|---:|
+| Every evidence passage in the context | 26 | 11/12 | 9/12 | 5/5 | 1/1 | 0/3 |
+| Answered citing every expected paper | 32 (85-99%) | 11/12 | 12/12 | 5/5 | 1/1 | 3/3 |
+| Answers the question, read against the passage | 27 (66-91%) | 8/12 | 11/12 | 5/5 | 1/1 | 2/3 |
+
+All 4 unanswerable questions were refused, no answer cited only other papers, and the median reply
+took 7.8 s (refusals included). The two-paper questions' evidence labels are mostly abstracts, so 0/3
+understates them: two were answered well from other passages.
+
+**Citing the right paper is not reading its table right.** Citation scoring passes 32 of
+33, and 31 also state an expected keyword. Reading them (one reader, not blind, and a second pass by a
+separate reviewer) finds 5 that are not right, all citing the right paper:
+- Four get a results table wrong. `rob-022` gives the partial success rates (49.4%,
+  38.2%) as the overall ones (15.8%, 11.6%). `rob-012` lists the four LIBERO suites correctly, then
+  names the one with a 3.2-point gain as the largest instead of the one with 15.3. `rob-018` first
+  gives 35% for SFT, then "corrects" it to 67.5%, another method's episode length in another table.
+  `rob-031` has the simulation average right, then lists the real-world table's baselines (0.14,
+  0.61, 0.73) as simulation results, and says "vision-language models" where the paper names GPT-4o.
+- One is incomplete: `rob-034` gives OpenVLA-OFT's results, not how it adapts the model.
+- Two of the 27 add a false side statement: `rob-002` calls 5.09 to 2.57 boxes a 53.3% reduction (it
+  is 49.5%; 53.3% is the success-rate gain), and `rob-033` says both methods fix biases that the paper
+  lists as SayPlan's limits.
+- `rob-025`'s 77.5% compares SAFER on DeepSeek-r1 with GPT-4o without SAFER, so the paper's own figure
+  mixes two changes; the question repeats the paper's wording.
+
+`eval/attribution.py` flags 2 of 73 checkable sentences as citing the wrong paper, both real and both
+in two-paper answers: `rob-015` states OpenVLA-OFT's L1 loss and cites only CoT-VLA, and `rob-034`
+describes RoboFlamingo and cites the OpenVLA-OFT and PointVLA papers (the other half of each sentence
+is cited correctly). Its 5 second-hand flags are one
+answer about OpenVLA, the known limit where the OFT paper is taken as that name's owner.
+
+The sixth miss, `rob-014`, is a refusal: the appendix passage with the training cost was not
+retrieved. PDF text flattens a table into one line, so the model must match numbers to columns by
+position; that is the likely cause of `rob-022` and part of `rob-018`, not tested here. `rob-018`
+and `rob-031` also took the wrong table, and `rob-012` copied every number correctly and compared them
+wrongly.
 
 ## Wrong-paper attribution (step 40c)
 

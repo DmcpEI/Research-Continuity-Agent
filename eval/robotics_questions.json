@@ -1,0 +1,568 @@
+[
+  {
+    "id": "rob-001",
+    "question": "In the collapse- and collision-aware shelf picking paper, by how much did the physics-aware approach improve the success rate relative to the base heuristics on the LSCD data subset?",
+    "expected_keywords": [
+      "61.2",
+      "LSCD"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/collapse_and_collision_aware_grasping_for_cluttered_shelf_picking_2503.22427v1:0026"
+    ],
+    "expected_source": "src:pdf/collapse_and_collision_aware_grasping_for_cluttered_shelf_picking_2503.22427v1"
+  },
+  {
+    "id": "rob-002",
+    "question": "On the OSCD subset, how many boxes did the physics-aware shelf picking approach remove on average, compared with the base heuristics?",
+    "expected_keywords": [
+      "2.57",
+      "5.09"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/collapse_and_collision_aware_grasping_for_cluttered_shelf_picking_2503.22427v1:0026"
+    ],
+    "expected_source": "src:pdf/collapse_and_collision_aware_grasping_for_cluttered_shelf_picking_2503.22427v1"
+  },
+  {
+    "id": "rob-003",
+    "question": "Which grasp planner reconstructs an approximate 3D scene in a physics simulation from a single image and depth map, so the robot can evaluate retrieval strategies before extracting a box?",
+    "expected_keywords": [
+      "collapse and collision"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_unnamed",
+    "evidence": [
+      "chk:pdf/collapse_and_collision_aware_grasping_for_cluttered_shelf_picking_2503.22427v1:0000"
+    ],
+    "expected_source": "src:pdf/collapse_and_collision_aware_grasping_for_cluttered_shelf_picking_2503.22427v1"
+  },
+  {
+    "id": "rob-004",
+    "question": "What two learning approaches does the robotic paper wrapping framework combine, and what does each provide?",
+    "expected_keywords": [
+      "imitation learning",
+      "reinforcement learning",
+      "human demonstrations",
+      "force control"
+    ],
+    "difficulty": "easy",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/robotic_paper_wrapping_by_learning_force_control_2503.15685v1:0000"
+    ],
+    "expected_source": "src:pdf/robotic_paper_wrapping_by_learning_force_control_2503.15685v1"
+  },
+  {
+    "id": "rob-005",
+    "question": "In the robotic paper wrapping ablation, for how many steps were the force control parameters fine-tuned in the real-world environment?",
+    "expected_keywords": [
+      "20k"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/robotic_paper_wrapping_by_learning_force_control_2503.15685v1:0028"
+    ],
+    "expected_source": "src:pdf/robotic_paper_wrapping_by_learning_force_control_2503.15685v1"
+  },
+  {
+    "id": "rob-006",
+    "question": "What average success rate does COMBO-Grasp report when conditioned on a desired grasp pose, and how did it do on the keyboard compared with the variant without a grasp pose?",
+    "expected_keywords": [
+      "68.3",
+      "keyboard",
+      "80%",
+      "40%"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/combo_grasp_learning_constraint_based_manipulation_for_bimanual_occluded_grasping_2502.08054v2:0037"
+    ],
+    "expected_source": "src:pdf/combo_grasp_learning_constraint_based_manipulation_for_bimanual_occluded_grasping_2502.08054v2"
+  },
+  {
+    "id": "rob-007",
+    "question": "Which bimanual system uses a constraint policy that predicts a support pose for the right arm so that the left arm can grasp an object whose grasp pose is occluded?",
+    "expected_keywords": [
+      "COMBO-Grasp",
+      "constraint policy",
+      "right arm",
+      "left arm"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_unnamed",
+    "evidence": [
+      "chk:pdf/combo_grasp_learning_constraint_based_manipulation_for_bimanual_occluded_grasping_2502.08054v2:0000"
+    ],
+    "expected_source": "src:pdf/combo_grasp_learning_constraint_based_manipulation_for_bimanual_occluded_grasping_2502.08054v2"
+  },
+  {
+    "id": "rob-008",
+    "question": "Which robot arms and grippers make up the COMBO-Grasp real-world system?",
+    "expected_keywords": [
+      "Kinova Gen3",
+      "2F-85"
+    ],
+    "difficulty": "easy",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/combo_grasp_learning_constraint_based_manipulation_for_bimanual_occluded_grasping_2502.08054v2:0015"
+    ],
+    "expected_source": "src:pdf/combo_grasp_learning_constraint_based_manipulation_for_bimanual_occluded_grasping_2502.08054v2"
+  },
+  {
+    "id": "rob-009",
+    "question": "What overall grasping accuracy did the recurrent-GAN volumetric reconstruction approach achieve on a dual-arm mobile manipulator, and over which tasks?",
+    "expected_keywords": [
+      "89%",
+      "lift",
+      "handle grasp",
+      "wrap grasp",
+      "press"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/volumetric_reconstruction_from_partial_views_for_task_oriented_grasping_2503.15167v1:0000"
+    ],
+    "expected_source": "src:pdf/volumetric_reconstruction_from_partial_views_for_task_oriented_grasping_2503.15167v1"
+  },
+  {
+    "id": "rob-010",
+    "question": "Which knowledge dataset does the task-oriented grasping work with the R-GAN use as prior knowledge for object affordances?",
+    "expected_keywords": [
+      "AffordPose"
+    ],
+    "difficulty": "easy",
+    "category": "robotics_identifier",
+    "evidence": [
+      "chk:pdf/volumetric_reconstruction_from_partial_views_for_task_oriented_grasping_2503.15167v1:0000"
+    ],
+    "expected_source": "src:pdf/volumetric_reconstruction_from_partial_views_for_task_oriented_grasping_2503.15167v1"
+  },
+  {
+    "id": "rob-011",
+    "question": "Which four design choices make up the Optimized Fine-Tuning (OFT) recipe for OpenVLA?",
+    "expected_keywords": [
+      "parallel decoding",
+      "action chunking",
+      "continuous action",
+      "L1 regression"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/fine_tuning_vision_language_action_models_optimizing_speed_and_success_2502.19645v2:0000"
+    ],
+    "expected_source": "src:pdf/fine_tuning_vision_language_action_models_optimizing_speed_and_success_2502.19645v2"
+  },
+  {
+    "id": "rob-012",
+    "question": "What average LIBERO success rate does CoT-VLA-7B report, and on which task suite is its gain over fine-tuned OpenVLA largest?",
+    "expected_keywords": [
+      "81.13",
+      "Long",
+      "69.0",
+      "53.7"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1:0018"
+    ],
+    "expected_source": "src:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1"
+  },
+  {
+    "id": "rob-013",
+    "question": "Which vision-language-action model predicts future image frames autoregressively as visual goals before generating a short action sequence?",
+    "expected_keywords": [
+      "CoT-VLA",
+      "visual chain-of-thought",
+      "future image frames"
+    ],
+    "difficulty": "easy",
+    "category": "robotics_unnamed",
+    "evidence": [
+      "chk:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1:0000"
+    ],
+    "expected_source": "src:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1"
+  },
+  {
+    "id": "rob-014",
+    "question": "How much compute was used to pre-train CoT-VLA?",
+    "expected_keywords": [
+      "12",
+      "A100",
+      "11K",
+      "GPU hours"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1:0055"
+    ],
+    "expected_source": "src:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1"
+  },
+  {
+    "id": "rob-015",
+    "question": "How do CoT-VLA and OpenVLA-OFT each change how an OpenVLA-style model produces its actions?",
+    "expected_keywords": [
+      "future image",
+      "visual chain-of-thought",
+      "parallel decoding",
+      "action chunking"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_multi",
+    "evidence": [
+      "chk:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1:0000",
+      "chk:pdf/fine_tuning_vision_language_action_models_optimizing_speed_and_success_2502.19645v2:0000"
+    ],
+    "expected_source": "src:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1",
+    "expected_sources": [
+      "src:pdf/cot_vla_visual_chain_of_thought_reasoning_for_vision_language_action_models_2503.22020v1",
+      "src:pdf/fine_tuning_vision_language_action_models_optimizing_speed_and_success_2502.19645v2"
+    ]
+  },
+  {
+    "id": "rob-016",
+    "question": "How many demonstrations per task does PointVLA use for few-shot multi-tasking, and on which two kinds of bimanual robots was it tested?",
+    "expected_keywords": [
+      "20 demonstrations",
+      "UR5e",
+      "Aloha"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/pointvla_injecting_the_3d_world_into_vision_language_action_models_2503.07511v1:0006"
+    ],
+    "expected_source": "src:pdf/pointvla_injecting_the_3d_world_into_vision_language_action_models_2503.07511v1"
+  },
+  {
+    "id": "rob-017",
+    "question": "How does PointVLA add point-cloud features to a pre-trained VLA without retraining the whole model?",
+    "expected_keywords": [
+      "3D features",
+      "less useful",
+      "additive",
+      "integrity"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/pointvla_injecting_the_3d_world_into_vision_language_action_models_2503.07511v1:0006"
+    ],
+    "expected_source": "src:pdf/pointvla_injecting_the_3d_world_into_vision_language_action_models_2503.07511v1"
+  },
+  {
+    "id": "rob-018",
+    "question": "What success rate does HIL-ConRFT reach on the Open Drawer task, and what does SFT reach there?",
+    "expected_keywords": [
+      "100",
+      "35"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/conrft_a_reinforced_fine_tuning_method_for_vla_models_via_consistency_policy_2502.05450v2:0019"
+    ],
+    "expected_source": "src:pdf/conrft_a_reinforced_fine_tuning_method_for_vla_models_via_consistency_policy_2502.05450v2"
+  },
+  {
+    "id": "rob-019",
+    "question": "Which reinforced fine-tuning method for VLA models uses an offline stage combining behavior cloning and Q-learning with a unified consistency-based objective?",
+    "expected_keywords": [
+      "ConRFT",
+      "consistency",
+      "behavior cloning",
+      "Q-learning"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_unnamed",
+    "evidence": [
+      "chk:pdf/conrft_a_reinforced_fine_tuning_method_for_vla_models_via_consistency_policy_2502.05450v2:0000"
+    ],
+    "expected_source": "src:pdf/conrft_a_reinforced_fine_tuning_method_for_vla_models_via_consistency_policy_2502.05450v2"
+  },
+  {
+    "id": "rob-020",
+    "question": "What three components does MoLe-VLA integrate for efficient robot manipulation?",
+    "expected_keywords": [
+      "dynamic layer",
+      "STAR",
+      "CogKD",
+      "self-knowledge distillation"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/mole_vla_dynamic_layer_skipping_vision_language_action_model_via_mixture_of_layers_for_efficient_robot_manipulation-374d9fdf:0000"
+    ],
+    "expected_source": "src:pdf/mole_vla_dynamic_layer_skipping_vision_language_action_model_via_mixture_of_layers_for_efficient_robot_manipulation-374d9fdf"
+  },
+  {
+    "id": "rob-021",
+    "question": "In MoLe-VLA's layer-skipping study, what mean accuracy over the ten tasks is reported when skipping 2 layers versus 30 layers?",
+    "expected_keywords": [
+      "65.2",
+      "38.4"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/mole_vla_dynamic_layer_skipping_vision_language_action_model_via_mixture_of_layers_for_efficient_robot_manipulation-374d9fdf:0058"
+    ],
+    "expected_source": "src:pdf/mole_vla_dynamic_layer_skipping_vision_language_action_model_via_mixture_of_layers_for_efficient_robot_manipulation-374d9fdf"
+  },
+  {
+    "id": "rob-022",
+    "question": "What overall success rate does MoManipVLA achieve on the OVMM benchmark, and what does the strongest baseline (KUZHUM) achieve?",
+    "expected_keywords": [
+      "15.8",
+      "11.6"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/momanipvla_transferring_vision_language_action_models_for_general_mobile_manipulation_2503.13446v1:0030"
+    ],
+    "expected_source": "src:pdf/momanipvla_transferring_vision_language_action_models_for_general_mobile_manipulation_2503.13446v1"
+  },
+  {
+    "id": "rob-023",
+    "question": "What does LLM+MAP combine with the language model, and what success rate does it reach on StackBlock-5 compared with o1 planning directly?",
+    "expected_keywords": [
+      "PDDL",
+      "97",
+      "88"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/llm_map_bimanual_robot_task_planning_using_large_language_models_and_planning_domain_definition_language_2503.17309v1:0003",
+      "chk:pdf/llm_map_bimanual_robot_task_planning_using_large_language_models_and_planning_domain_definition_language_2503.17309v1:0029"
+    ],
+    "expected_source": "src:pdf/llm_map_bimanual_robot_task_planning_using_large_language_models_and_planning_domain_definition_language_2503.17309v1"
+  },
+  {
+    "id": "rob-025",
+    "question": "By how much does SAFER reduce average safety violations when the planner is DeepSeek-r1, and when it is GPT-4o?",
+    "expected_keywords": [
+      "77.5%",
+      "47%"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/safety_aware_task_planning_via_large_language_models_in_robotics_2503.15707v1:0025"
+    ],
+    "expected_source": "src:pdf/safety_aware_task_planning_via_large_language_models_in_robotics_2503.15707v1"
+  },
+  {
+    "id": "rob-026",
+    "question": "In Anticipate & Act, how often did GPT-4 give the correct task order when it had contextual examples, and what was its miss ratio?",
+    "expected_keywords": [
+      "100%",
+      "0.06%"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/anticipate_act_integrating_llms_and_classical_planning_for_efficient_task_execution_in_household_environments_2502.02066v1:0019"
+    ],
+    "expected_source": "src:pdf/anticipate_act_integrating_llms_and_classical_planning_for_efficient_task_execution_in_household_environments_2502.02066v1"
+  },
+  {
+    "id": "rob-027",
+    "question": "What three inputs does FirePlace take to place a new 3D object into an existing scene?",
+    "expected_keywords": [
+      "3D scene",
+      "3D object",
+      "language prompt"
+    ],
+    "difficulty": "easy",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/fireplace_geometric_refinements_of_llm_common_sense_reasoning_for_3d_object_placement_2503.04919v1:0000"
+    ],
+    "expected_source": "src:pdf/fireplace_geometric_refinements_of_llm_common_sense_reasoning_for_3d_object_placement_2503.04919v1"
+  },
+  {
+    "id": "rob-028",
+    "question": "In FirePlace's user preference study, what win rate on physical plausibility did it get against LayoutGPT and against Holodeck, and how many participants took part?",
+    "expected_keywords": [
+      "76.02%",
+      "60.27%",
+      "30 participants"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/fireplace_geometric_refinements_of_llm_common_sense_reasoning_for_3d_object_placement_2503.04919v1:0028",
+      "chk:pdf/fireplace_geometric_refinements_of_llm_common_sense_reasoning_for_3d_object_placement_2503.04919v1:0027"
+    ],
+    "expected_source": "src:pdf/fireplace_geometric_refinements_of_llm_common_sense_reasoning_for_3d_object_placement_2503.04919v1"
+  },
+  {
+    "id": "rob-029",
+    "question": "What success rate did the cooking task planning work report for estimating target object node states from videos, and what were the two main causes of failure?",
+    "expected_keywords": [
+      "86%",
+      "predefined set",
+      "paraphrasing"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_numeric",
+    "evidence": [
+      "chk:pdf/cooking_task_planning_using_llm_and_verified_by_graph_network_2503.21564v1:0022"
+    ],
+    "expected_source": "src:pdf/cooking_task_planning_using_llm_and_verified_by_graph_network_2503.21564v1"
+  },
+  {
+    "id": "rob-030",
+    "question": "What task does OpenFunGraph address, and by how much does ConceptGraph* + IED fall behind it in R@3 on SceneFun3D and on FunGraph3D?",
+    "expected_keywords": [
+      "functional 3D scene graphs",
+      "22%",
+      "43%"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/open_vocabulary_functional_3d_scene_graphs_for_real_world_indoor_spaces_2503.19199v1:0000",
+      "chk:pdf/open_vocabulary_functional_3d_scene_graphs_for_real_world_indoor_spaces_2503.19199v1:0033"
+    ],
+    "expected_source": "src:pdf/open_vocabulary_functional_3d_scene_graphs_for_real_world_indoor_spaces_2503.19199v1"
+  },
+  {
+    "id": "rob-031",
+    "question": "Which model does AffordGrasp use for in-context affordance reasoning, and what average grasp success rate does it report in simulation against which baselines?",
+    "expected_keywords": [
+      "GPT-4o",
+      "0.85",
+      "GraspNet",
+      "ThinkGrasp"
+    ],
+    "difficulty": "medium",
+    "category": "robotics_named",
+    "evidence": [
+      "chk:pdf/affordgrasp_in_context_affordance_reasoning_for_open_vocabulary_task_oriented_grasping_in_clutter_2503.00778v1:0012",
+      "chk:pdf/affordgrasp_in_context_affordance_reasoning_for_open_vocabulary_task_oriented_grasping_in_clutter_2503.00778v1:0024"
+    ],
+    "expected_source": "src:pdf/affordgrasp_in_context_affordance_reasoning_for_open_vocabulary_task_oriented_grasping_in_clutter_2503.00778v1"
+  },
+  {
+    "id": "rob-032",
+    "question": "Which case study proposes three grippers with tactile, force-based strategies for robotic disassembly of waste electrical and electronic equipment?",
+    "expected_keywords": [
+      "WEEE",
+      "three grippers",
+      "tactile"
+    ],
+    "difficulty": "easy",
+    "category": "robotics_unnamed",
+    "evidence": [
+      "chk:pdf/grasping_in_uncertain_environments_a_case_study_for_industrial_robotic_recycling_2501.01799v1:0000"
+    ],
+    "expected_source": "src:pdf/grasping_in_uncertain_environments_a_case_study_for_industrial_robotic_recycling_2501.01799v1"
+  },
+  {
+    "id": "rob-033",
+    "question": "How do SayPlan and LLM+MAP each make LLM-generated robot plans more reliable?",
+    "expected_keywords": [
+      "3D scene graph",
+      "replanning",
+      "PDDL"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_multi",
+    "evidence": [
+      "chk:pdf/sayplan_grounding_large_language_models_using_3d_scene_graphs_for_scalable_robot_task_planning:0000",
+      "chk:pdf/llm_map_bimanual_robot_task_planning_using_large_language_models_and_planning_domain_definition_language_2503.17309v1:0003"
+    ],
+    "expected_source": "src:pdf/sayplan_grounding_large_language_models_using_3d_scene_graphs_for_scalable_robot_task_planning",
+    "expected_sources": [
+      "src:pdf/sayplan_grounding_large_language_models_using_3d_scene_graphs_for_scalable_robot_task_planning",
+      "src:pdf/llm_map_bimanual_robot_task_planning_using_large_language_models_and_planning_domain_definition_language_2503.17309v1"
+    ]
+  },
+  {
+    "id": "rob-034",
+    "question": "Compare how RoboFlamingo and OpenVLA-OFT adapt pre-trained vision-language models for robot control.",
+    "expected_keywords": [
+      "OpenFlamingo",
+      "policy head",
+      "parallel decoding",
+      "L1"
+    ],
+    "difficulty": "hard",
+    "category": "robotics_multi",
+    "evidence": [
+      "chk:pdf/vision-language_foundation_models_as_effective_robot_imitators:0006",
+      "chk:pdf/fine_tuning_vision_language_action_models_optimizing_speed_and_success_2502.19645v2:0000"
+    ],
+    "expected_source": "src:pdf/vision-language_foundation_models_as_effective_robot_imitators",
+    "expected_sources": [
+      "src:pdf/vision-language_foundation_models_as_effective_robot_imitators",
+      "src:pdf/fine_tuning_vision_language_action_models_optimizing_speed_and_success_2502.19645v2"
+    ]
+  },
+  {
+    "id": "rob-n01",
+    "question": "What does the wrapping paper and robot setup cost in the robotic paper wrapping study?",
+    "expected_keywords": [
+      "not reported"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported",
+    "notes": "Checked absent: no cost, price or currency in any body passage"
+  },
+  {
+    "id": "rob-n02",
+    "question": "On which robot was FirePlace deployed to place objects physically?",
+    "expected_keywords": [
+      "not reported"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported",
+    "notes": "Checked absent: no robot, humanoid or deployment in any body passage: FirePlace places objects in 3D scenes"
+  },
+  {
+    "id": "rob-n03",
+    "question": "Under which licence is the FunGraph3D dataset of OpenFunGraph released?",
+    "expected_keywords": [
+      "not reported"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported",
+    "notes": "Checked absent: no licence in any body passage"
+  },
+  {
+    "id": "rob-n04",
+    "question": "What grasp success rate does AffordGrasp report when Gemini replaces GPT-4o?",
+    "expected_keywords": [
+      "not reported"
+    ],
+    "expected_source": null,
+    "difficulty": "hard",
+    "category": "negative",
+    "answerable": false,
+    "negative_type": "unreported",
+    "notes": "Checked absent: GPT-4o only; no Gemini, Qwen or LLaVA in any passage"
+  }
+]
