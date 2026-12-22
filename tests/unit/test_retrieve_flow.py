@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.contracts.trace import QueryTrace
 from rca.flows.retrieve_flow import RetrievalHit, RetrieveFlow
@@ -825,8 +827,9 @@ def test_named_reference_reads_a_quoted_title_and_returns_the_rest_of_the_questi
     assert named_reference("How do VLMs help robots?", TITLES) is None
 
 
-def _flow_for_named_paper(vector_ids, within_ids, sections=None):
+def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None):
     sections = sections or {}
+    texts = texts or {}
 
     class StubVectorStore:
         backend_warning = None
@@ -862,7 +865,7 @@ def _flow_for_named_paper(vector_ids, within_ids, sections=None):
                 id=node_id,
                 kind=NodeKind.chunk,
                 title=node_id,
-                text=f"text of {node_id}",
+                text=texts.get(node_id, f"text of {node_id}"),
                 metadata=metadata,
             )
 
@@ -1002,6 +1005,223 @@ def test_a_question_that_is_only_the_reference_searches_the_paper_with_the_whole
     flow.retrieve("The VLM survey?", limit=2)
 
     assert flow.vector_store.within_query == ("The VLM survey?", SURVEY)
+
+
+REVIEW = "chk:pdf/review"
+REVIEW_PASSAGES = [f"{REVIEW}:00{n}" for n in range(40, 60)]
+
+
+def _hits_for(question, pool, sections=None, limit=5):
+    flow = _flow_for_named_paper(pool, {"src:pdf/review": REVIEW_PASSAGES}, sections)
+    return [hit.node_id for hit in flow.retrieve(question, limit=limit).hits]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What sensors does the freight packing review cover?",
+        'In the paper "Comprehensive Review of Robotized Freight Packing": which sensors?',
+        "In the freight packing review, how do methods compare with the baselines?",
+        "What does the freight packing review say about the authors' own study?",
+        "In the freight packing review, which gap does the freight packing review name?",
+        "Which gap does the freight packing review name, and does the same paper close it?",
+        # the query rewrite repeats the paper's own title; a review is about studies
+        "Gaps in the freight packing review? comprehensive review robotized freight packing gaps",
+        "How is stability handled in packing studies according to the freight packing review?",
+        "Which works better in the freight packing review, suction or fingers?",
+        "Does the freight packing review include any user studies?",
+        "What does the related work section of the freight packing review cover?",
+        "Explain what this paper proposes, the freight packing review.",
+        "Which library does the freight packing review use for the plots?",
+        "In the freight packing review, what is the contribution of this paper?",
+        # words other titles hold, but its own title too, or more than two of them
+        "Which robotized packing language does the freight packing review use?",
+    ],
+)
+def test_a_question_about_one_named_paper_gets_every_slot_from_it(question) -> None:
+    # Step 42: other papers held slots nobody asked for, more of them as the library grew.
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", f"{REVIEW}:0001", "chk:pdf/sayplan:0002"]
+
+    assert _hits_for(question, [*pool, "chk:pdf/automata:0003"]) == REVIEW_PASSAGES[:5]
+
+
+def test_the_best_passage_of_another_paper_keeps_the_first_slot() -> None:
+    # The question may be about it too (cross-004), or the name may be a wrong match.
+    pool = ["chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]
+
+    hits = _hits_for("What is the freight packing review about?", pool, limit=3)
+
+    assert hits == ["chk:pdf/sgvl:0001", *REVIEW_PASSAGES[:2]]
+    assert _hits_for("What is the freight packing review about?", pool, limit=1) == pool[:1]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # another paper by its short name, by a description, by a quoted title
+        "How do the freight packing review and SayPlan treat planning?",
+        "How do the freight packing review and the automata-based constraints paper differ?",
+        'How does the freight packing review relate to "Automata-based constraints for language '
+        'model decoding"?',
+        # a description no title, or more than one, matches
+        "How does the freight packing review relate to the palletizing survey?",
+        "How does the freight packing review relate to the language model paper?",
+        # the start of another paper's title, with no word that says it is a paper
+        "How does the freight packing review relate to Incorporating Structured Representations?",
+        # several papers
+        "What do other papers say about gaps in the freight packing review?",
+        "Which studies go beyond the freight packing review?",
+        "Do any recent papers disagree with the freight packing review?",
+        "How does the freight packing review compare with related work on grippers?",
+        "Besides the freight packing review, who measures stability?",
+        # a short name typed in lower case, and two title words in a row
+        "How does the freight packing review compare with sayplan?",
+        "How does the freight packing review relate to structured representations?",
+        "How do scene graphs relate to the freight packing review?",
+        "What in my library goes beyond the freight packing review?",
+    ],
+)
+def test_a_question_about_more_than_the_named_paper_keeps_the_others_slots(question) -> None:
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]
+
+    hits = _hits_for(question, pool, limit=4)
+
+    assert hits[0].startswith(REVIEW) and hits[1:] == pool[1:]
+
+
+def test_which_shared_title_words_mean_another_paper() -> None:
+    from rca.flows.retrieve_flow import asks_only_about, named_reference
+
+    titles = {
+        "src:a": "Freight packing with a gripper",
+        "src:b": "Dense stacking gripper",
+        "src:c": "Dense planning",
+        "src:d": "Dense maps",
+        "src:e": "Stacking cups",
+        "src:f": "Stacking chairs",
+    }
+    hits = [_hit("chk:b:0001", 0.5)]
+
+    def alone(question):
+        return asks_only_about(question, named_reference(question, titles), titles, hits)
+
+    # the named paper's own title holds the word too
+    assert alone("Which gripper does the freight packing paper use?")
+    # three titles hold each word, only one holds both in a row
+    assert alone("How dense is the stacking in the freight packing paper?")
+    assert not alone("How does the freight packing paper compare with dense stacking?")
+
+
+def test_a_very_long_question_is_judged_quickly() -> None:
+    # Each description in the question rebuilt it: 4.8 s at 128,000 characters.
+    from rca.flows.retrieve_flow import asks_only_about, named_reference
+
+    question = "the freight packing review " + "the zz qq paper " * 8000
+    started = time.perf_counter()
+
+    assert not asks_only_about(question, named_reference(question, TITLES), TITLES, [])
+    assert time.perf_counter() - started < 1.5
+
+
+def test_a_name_only_another_papers_passage_holds_keeps_that_papers_slot() -> None:
+    # RoboFlamingo, MoMa-LLM: names their papers' titles do not hold.
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+    texts = {"chk:pdf/sgvl:0001": "We call it SG-VL."}
+    question = "How does the freight packing review relate to SG-VL?"
+
+    def hits():
+        flow = _flow_for_named_paper(pool, {"src:pdf/review": REVIEW_PASSAGES}, texts=texts)
+        return [hit.node_id for hit in flow.retrieve(question, limit=3).hits]
+
+    assert hits() == [REVIEW_PASSAGES[0], *pool[1:]]
+    # the review writes about it too: its own passages can answer
+    texts[REVIEW_PASSAGES[1]] = "SG-VL is one of the reviewed methods."
+    assert hits() == REVIEW_PASSAGES[:3]
+
+
+@pytest.mark.parametrize("kind", ["study", "benchmark", "review"])
+def test_one_common_word_does_not_name_a_paper_well_enough_to_take_the_slots(kind) -> None:
+    # "the user study", "the KITTI benchmark": the only title with that word is an accident.
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+
+    assert _hits_for(f"How many people took part in the freight {kind}?", pool, limit=3) == [
+        REVIEW_PASSAGES[0],
+        *pool[1:],
+    ]
+    assert _hits_for("What is new in the freight paper?", pool, limit=3) == REVIEW_PASSAGES[:3]
+
+
+def test_a_paper_named_only_by_initials_does_not_take_the_others_slots() -> None:
+    # "the OVMM benchmark" matched Optimizing the Vocabulary of Multilingual Models (step 42).
+    survey = f"chk:{SURVEY[4:]}"
+    pool = [f"{survey}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+    within = {SURVEY: [f"{survey}:004{n}" for n in range(5)]}
+    flow = _flow_for_named_paper(pool, within)
+
+    by_initials = flow.retrieve("What datasets does the VLM survey cover?", limit=3).hits
+    by_words = flow.retrieve("What datasets does the multimodal fusion survey cover?", limit=3).hits
+
+    assert [h.node_id for h in by_initials] == [f"{survey}:0040", *pool[1:]]
+    assert [h.node_id for h in by_words] == within[SURVEY][:3]
+
+
+def test_a_short_name_alone_still_takes_one_slot() -> None:
+    # A search inside the paper did worse than its ranked passages there (step 38a).
+    pool = [f"chk:pdf/sgvl:000{n}" for n in range(4)]
+    within = {"src:pdf/sayplan": [f"chk:pdf/sayplan:004{n}" for n in range(5)]}
+    flow = _flow_for_named_paper(pool, within)
+
+    hits = flow.retrieve("What planner does SayPlan use?", limit=4).hits
+
+    assert [h.node_id for h in hits] == [*pool[:3], "chk:pdf/sayplan:0040"]
+
+
+def test_a_named_paper_with_few_passages_leaves_the_rest_to_the_others() -> None:
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]
+    flow = _flow_for_named_paper(pool, {"src:pdf/review": [f"{REVIEW}:0001", f"{REVIEW}:0000"]})
+
+    hits = flow.retrieve("What is the freight packing review about?", limit=4).hits
+
+    assert [h.node_id for h in hits] == [f"{REVIEW}:0001", f"{REVIEW}:0000", *pool[1:3]]
+
+
+def test_a_long_reference_list_does_not_take_the_named_papers_slots() -> None:
+    # Only twice as many passages as slots were read, so a bibliography that filled them stayed.
+    references = {passage: "references" for passage in REVIEW_PASSAGES[:12]}
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001"]
+
+    hits = _hits_for("What is the freight packing review about?", pool, references, limit=2)
+
+    assert hits == REVIEW_PASSAGES[12:14]
+
+
+def test_reference_passages_take_as_many_slots_as_the_paper_held_and_one_when_it_held_none() -> (
+    None
+):
+    others = ["chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]
+    question = "What is the freight packing review about?"
+    references = {passage: "references" for passage in REVIEW_PASSAGES}
+
+    none_held = _hits_for(question, others, references, limit=3)
+    two_held = _hits_for(question, [f"{REVIEW}:0000", f"{REVIEW}:0001", *others], references)
+
+    assert none_held == [others[0], REVIEW_PASSAGES[0], others[1]]
+    assert two_held[:2] == REVIEW_PASSAGES[:2]
+    assert REVIEW_PASSAGES[2] not in two_held
+
+
+def test_a_reference_list_does_not_take_other_papers_slots() -> None:
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+    question = "What is the freight packing review about?"
+    references = {passage: "references" for passage in REVIEW_PASSAGES}
+
+    # one reference passage, in the slot the paper held; its own ranked passage moves down one
+    assert _hits_for(question, pool, references, limit=3) == [REVIEW_PASSAGES[0], *pool[:2]]
+    del references[REVIEW_PASSAGES[7]], references[REVIEW_PASSAGES[9]]
+    body = [REVIEW_PASSAGES[7], REVIEW_PASSAGES[9]]
+    assert _hits_for(question, pool, references, limit=3) == [*body, pool[0]]
+    cited = "Which works are cited in the freight packing review?"
+    assert _hits_for(cited, pool, references, limit=3) == REVIEW_PASSAGES[:3]
 
 
 def _flow_with_vector_results(results, nodes):

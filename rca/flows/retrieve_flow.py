@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable
 from time import perf_counter
 from typing import Any
@@ -174,14 +175,27 @@ _QUOTED_TITLE = re.compile(
 )
 
 
+def _naming_words(match: re.Match[str]) -> list[str]:
+    """What the description of a _DOCUMENT_REFERENCE says ("freight", "packing"), without the
+    words that only point ("the other paper")."""
+    return [
+        w
+        for w in _content_words(match.group(1))
+        if len(w) > 1 and w not in _NOT_A_NAME and not w.isdigit()
+    ]
+
+
 def _without(query: str, match: re.Match[str]) -> str:
     return " ".join((query[: match.start()] + query[match.end() :]).split())
 
 
-def named_reference(query: str, titles: dict[str, str]) -> tuple[str, str] | None:
+def named_reference(
+    query: str, titles: dict[str, str], initials: bool = True
+) -> tuple[str, str] | None:
     """The paper a question names, and the question without the name: a quoted title whose words
     are exactly a stored title's, or a short description ("the VLM survey") that exactly one
-    title matches (with several, those whose title also holds the kind word)."""
+    title matches (with several, those whose title also holds the kind word). Without initials,
+    a description matches by whole words only ("the VLM survey" then names nothing)."""
     title_words = {source_id: _content_words(title) for source_id, title in titles.items()}
     for match in list(_QUOTED_TITLE.finditer(query))[:3]:  # each scans every title
         words = _content_words(match.group(1))
@@ -189,13 +203,10 @@ def named_reference(query: str, titles: dict[str, str]) -> tuple[str, str] | Non
         if len(exact) == 1:
             return exact[0], _without(query, match)
     for match in list(_DOCUMENT_REFERENCE.finditer(query))[:3]:
-        description, kind = match.group(1), match.group(2)
-        words = [
-            w
-            for w in _content_words(description)
-            if len(w) > 1 and w not in _NOT_A_NAME and not w.isdigit()
-        ]
-        matches = [s for s, tw in title_words.items() if all(_names_word(w, tw) for w in words)]
+        kind = match.group(2)
+        words = _naming_words(match)
+        named = _names_word if initials else lambda word, title: word in title
+        matches = [s for s, tw in title_words.items() if all(named(w, tw) for w in words)]
         if len(matches) > 1:
             kind_word = "study" if kind.lower().startswith("stud") else kind.lower().rstrip("s")
             matches = [s for s in matches if kind_word in title_words[s]]
@@ -244,6 +255,92 @@ def named_source(query: str, titles: dict[str, str]) -> str | None:
     """The paper a question names (see named_reference), without the rest of the question."""
     reference = named_reference(query, titles)
     return reference[0] if reference else None
+
+
+# "What do other papers say about ...": the answer is not in the named paper alone. Not a bare
+# "studies" (a review is about them), "any user studies" or "which works better". The last line
+# is "besides the freight packing review, ..." once the name is taken out.
+_SEVERAL_PAPERS = re.compile(
+    r"\b(?:(?:other|another|any|every|both|which|what|these|those|all|across|between)\s+"
+    r"(?:(?!(?:the|this|user|ablation|case|pilot|human|field)\b)[\w-]+\s+)?"
+    r"(?:papers?|surveys?|studies|reviews?|articles?|publications?)"
+    r"|(?:other|related)\s+(?:works?|research|authors)\b(?!\s+section)"
+    r"|(?:my|our)\s+(?:library|documents|collection|notes|sources)"
+    r"|(?:besides|apart\s+from|other\s+than)\s*(?:[,.?]|$))",
+    re.IGNORECASE,
+)
+# "the contribution of this paper" points back at the named paper.
+_POINTS_BACK = re.compile(r"\b(?:this|their|its|same)\b", re.IGNORECASE)
+# A name as papers coin them: two capitals or more (SGVL, RoboFlamingo, MoMa-LLM).
+_COINED_NAME = re.compile(r"(?<![\w-])(?=[\w-]*[A-Z][\w-]*[A-Z])[A-Za-z0-9][\w-]*")
+# A title word, or two in a row, held by at most this many titles says which paper is meant.
+_RARE_IN_TITLES = 2
+
+
+def _single_words_and_pairs(text: str) -> set[tuple[str, ...]]:
+    words = _content_words(text)
+    return {(word,) for word in words if len(word) > 2} | set(zip(words, words[1:], strict=False))
+
+
+def asks_only_about(
+    query: str, reference: tuple[str, str], titles: dict[str, str], hits: list[RetrievalHit]
+) -> bool:
+    """Whether a question seems to be about the paper it names and no other (step 42), so that
+    paper can take the slots of the others in hits. reference is what named_reference returned.
+    When it says no, the slots stay as they were."""
+    source_id, rest = reference
+    # Initials can match a title by accident ("the OVMM benchmark"), and so can one common word
+    # ("the user study", "the KITTI benchmark").
+    if named_reference(query, titles, initials=False) != reference or _SEVERAL_PAPERS.search(rest):
+        return False
+    for match in list(_DOCUMENT_REFERENCE.finditer(query))[:3]:  # as in named_reference
+        kind = match.group(2).lower()
+        if (
+            _without(query, match) == rest
+            and kind.startswith(("benchmark", "stud", "review"))
+            and len(_naming_words(match)) < 2
+        ):
+            return False
+    other = named_reference(rest, titles)
+    if other is not None:
+        return other[0] == source_id
+    if any(
+        match.group(2).lower().startswith(("paper", "survey", "review"))
+        and _naming_words(match)
+        and not _POINTS_BACK.search(match.group(1))
+        for match in _DOCUMENT_REFERENCE.finditer(rest)
+    ):
+        return False  # another paper, which no title or more than one matches
+    # Another paper by words of its title: "autobag", "dense robotic packing".
+    others = {_source_of(hit.node_id) for hit in hits} - {source_id}
+    asked = _single_words_and_pairs(rest) - _single_words_and_pairs(titles.get(source_id, ""))
+    shared = {
+        words
+        for paper in others
+        for words in asked & _single_words_and_pairs(titles.get(paper, ""))
+    }
+    if not shared:
+        return True
+    held_by = Counter(
+        words for title in titles.values() for words in shared & _single_words_and_pairs(title)
+    )
+    return all(count > _RARE_IN_TITLES for count in held_by.values())
+
+
+def names_another_paper(rest: str, own: list[RetrievalHit], others: list[RetrievalHit]) -> bool:
+    """Whether a coined name in the question is in a passage of others and in none of own: a paper
+    the question means although no title holds the name (RoboFlamingo, MoMa-LLM)."""
+    names = {name.lower() for name in _COINED_NAME.findall(rest)}
+    return any(
+        any(term_in_text(name, hit.text) for hit in others)
+        and not any(term_in_text(name, hit.text) for hit in own)
+        for name in names
+    )
+
+
+# How many passages of a named paper are read to fill its slots: enough to get past a reference
+# list, which matches a question's words better than the passage that answers it.
+NAMED_PAPER_FETCH = 20
 
 
 def _free_slot(hits: list[RetrievalHit], held: set[str]) -> int | None:
@@ -465,6 +562,7 @@ class RetrieveFlow:
         list_titles = getattr(self.graph_store, "list_source_titles", None)
         # (paper, question without its name, only when missing), in question order
         named: list[tuple[str, str, bool]] = []
+        titles: dict[str, str] = {}
         if list_titles is not None and (
             _DOCUMENT_REFERENCE.search(query)
             or _QUOTED_TITLE.search(query)
@@ -509,8 +607,13 @@ class RetrieveFlow:
                 # A short name may still be a term: its passage is not scored, so the gate
                 # never reads it (step 21's reference is).
                 fill_scorer = None if only_missing else scorer
+                alone = (
+                    not only_missing
+                    and len(named) == 1
+                    and asks_only_about(query, (source_id, rest), titles, top)
+                )
                 top = self._fill_named_slots(
-                    top, source_id, rest, query, fill_scorer, hit_stages, held - {source_id}
+                    top, source_id, rest, query, fill_scorer, hit_stages, held - {source_id}, alone
                 )
                 top = keep_named_source(top, hits, source_id, held)
                 held |= {source_id}
@@ -582,23 +685,19 @@ class RetrieveFlow:
         reranker: CrossEncoderReranker | None,
         hit_stages: dict[str, str],
         held: frozenset[str] = frozenset(),
+        alone: bool = False,
     ) -> list[RetrievalHit]:
         """The named paper's slots in top (the positions its hits hold, else the last one no paper
-        in held holds) get its own chunks, nearest to the rest of the question: the title in the
+        in held holds; every slot but another paper's first one when the question is about it
+        alone, step 42) get its own chunks, nearest to the rest of the question: the title in the
         question pulls the paper's opening first, while the passage that answers rarely holds
         the title (step 21)."""
         if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
             return top
-        slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
-        if not slots:
-            free = _free_slot(top, set(held))
-            if free is None:
-                return top
-            slots = [free]
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
         found: list[RetrievalHit] = []
-        # Twice as many as the slots, so the paper's reference list can give way (step 37).
-        for result in self.vector_store.query(search, limit=2 * len(slots), source_id=source_id):
+        limit = max(NAMED_PAPER_FETCH, 2 * len(top))
+        for result in self.vector_store.query(search, limit=limit, source_id=source_id):
             node = self.graph_store.get_node(result.id)
             if node is None:
                 continue
@@ -614,7 +713,21 @@ class RetrieveFlow:
                     metadata={**node.metadata, "named_paper": True},
                 )
             )
-        found = demote_back_matter(found, query)[: len(slots)]
+        found = demote_back_matter(found, query)
+        slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
+        others = [hit for hit in top if _source_of(hit.node_id) != source_id]
+        if alone and not names_another_paper(rest, found[: len(top)], others):
+            if not asks_for_references(query):
+                # A reference list only takes the slots the paper already held.
+                body = [hit for hit in found if hit.metadata.get("section") not in _BACK_MATTER]
+                found = found[: max(len(slots), len(body), 1)]
+            slots = sorted({*slots, *range(1, len(top))})
+        elif not slots:
+            free = _free_slot(top, set(held))
+            if free is None:
+                return top
+            slots = [free]
+        found = found[: len(slots)]
         for hit in found:
             hit_stages[hit.node_id] = "named_paper"
         if not found:

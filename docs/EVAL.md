@@ -1713,6 +1713,66 @@ labelled as having a gap, or refused when retrieval is weak or a citation fails.
 (four now refused, one with a real answer still shown). Not matched on purpose: "it does not ..."
 far from its subject and "not listed" without an adverb, mostly caveats after an answer.
 
+## More of the paper a question names (step 42)
+
+Step 39 left this open: as the library grows, other papers win the slots of the paper a question
+names. Also new here: people describe a paper more often than they quote its title, and that form
+had never been measured. "Described" below is made from the title, "In the Tweet2Vec Learning
+paper, ...", over the same QASPER questions.
+
+When the question is about the named paper alone, that paper now gets every slot but another
+paper's first one; the rule and its limits are in docs/ARCHITECTURE.md, 6f. Same cached query
+rewrites before and after, `qwen3.5:4b`, one run per version.
+
+Evidence in the context (answerable QASPER questions with text evidence; none lost it):
+
+| | before | after |
+|---|---|---|
+| Title quoted, 40 papers | 60/109 | 66/109 |
+| Title quoted, 150 papers | 237/442 | 265/442 |
+| Title quoted, 2,500 papers | 55/109 | 66/109 |
+| Described, 150 papers | 201/424 | 254/424 |
+| Described, 2,500 papers | 37/107 | 61/107 |
+
+Full answers at 2,500 papers:
+
+| | quoted, before | after | described, before | after |
+|---|---|---|---|---|
+| Answerable answered citing its paper | 87/117 | 98/117 (+13 -2, p 0.007) | 78/115 | 93/115 (+23 -8, p 0.011) |
+| Answerable refused | 30/117 | 17/117 | 33/115 | 17/115 |
+| Answered with the evidence in a cited passage | 42/117 | 53/117 | 32/115 | 45/115 |
+| Answer token F1 | 0.093 | 0.114 | 0.071 | 0.105 |
+| Unanswerable refused | not run | not run | 5/12 | 4/12 |
+
+Unanswerable questions at 150 papers: refused 20 to 21 of 33 quoted, 22 to 19 of 32 described
+(+0 -3, p 0.25). More passages of the right paper give the model more to say around a missing
+answer. Read one by one, 11 replies across these runs moved towards answering: 10 still say the
+paper does not state it and add related facts, one gives a plain value. Six of the 10 are shown
+as "Cited" without the gap being noted.
+
+Golden and robotics questions: every expected paper stays in the top 5 (dev 65/65, test 28/28,
+identifiers 26/26 at 25 and at 2,500 papers; robotics 33/33), and the expected keywords in the
+context rise a little (test 0.778 to 0.799 at 25 papers, 0.720 to 0.742 at 2,500). The 10 golden
+questions whose context changed at 25 papers, two full runs each way: 8 of 8 answered citing the
+expected paper and 2 of 2 refused in every run, expected keywords in the answers 22 and 19 before,
+25 and 27 after, of 41.
+
+Questions that need a second paper, written to break the rule by an assistant reviewer, with the
+real retriever at 2,500 papers: the second paper is in the top 5 for 26 of 36 before and 23 after;
+in a later set of 20 written as people would ask, 20 before and after. The three losses name the
+second paper as "the one on irregular objects", by an abbreviation no other top passage holds
+("GCD") and by its authors. The rule was tuned on the 36.
+
+- Two causes, not one. Besides losing slots, the search inside the paper read twice as many passages
+  as it had slots, and a reference list could fill them. It now reads 20; references and contents
+  passages in these contexts went from 70 to 0.
+- A wrong name now costs more. One word before "benchmark", "study" or "review" ("the user study")
+  often matches one of 2,500 titles by accident, so it does not take the slots; one word before
+  "paper" ("the wrapping paper") still does.
+- "A rare word of the question that the named paper never uses" was tried as the sign of a second
+  paper and dropped: it fired on typos and ordinary words, turning the rule off for 42 of 450 QASPER
+  questions.
+
 ## Distractors close to the golden papers (step 40b)
 
 Question: step 16's distractors are a random sample of arXiv cs.RO/CV/CL papers, mostly far from
@@ -1981,7 +2041,8 @@ Full answers, paper named:
   ranked pool, and other papers win more of those slots as the library grows (own share of the
   context 0.89 to 0.73). The six questions that lose their evidence at 2,500 papers all lost
   slots of their paper (own share 0.6-1.0 to 0.2-0.6); their best rerank score did not change. A question that names one paper would keep its evidence if that paper
-  held more slots; step 21 left other papers' slots alone for questions that compare papers. Open.
+  held more slots; step 21 left other papers' slots alone for questions that compare papers. Done in step 42
+  ("More of the paper a question names").
 - The rerank gate refused no question before the answer model at either size: the extra
   refusals came after the answer model ran (its reply or RCA's checks). 16 answerable questions
   changed outcome, 14 of them with no evidence in the context at either size, but 14 of the 16
@@ -2238,7 +2299,7 @@ What is true today, independent of any single artifact:
 - the split files cover that full corpus exactly
 - the eval schema tests pass against the updated corpus and split files
 - abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19) only skips the model when retrieval found nothing related. An unanswerable question answered without any hedge passes both, so it is still the main open weakness
-- on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 74% of answerable questions when the paper is named (87/117, step 21; 26% when it is not named, measured before step 21), and the passage that answers is in the context for 47% (51/109): a named paper's slots now hold its passages nearest the rest of the question instead of its opening; 6 of 12 unanswerable QASPER questions are refused (two hedged partial replies pass the facts check)
+- on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 74% of answerable questions when the paper is named (87/117, step 21; 26% when it is not named, measured before step 21), and the passage that answers is in the context for 47% (51/109): a named paper's slots now hold its passages nearest the rest of the question instead of its opening; 6 of 12 unanswerable QASPER questions are refused (two hedged partial replies pass the facts check). Since step 42 a question about one named paper reads mostly that paper: among 2,500 papers, answered citing its paper 98/117 (87/117 just before), evidence in the context 66/109
 - citation support is measured but not checked at answer time: on test, 22 of 79 cited sentences are not fully backed by their block; the best per-sentence check caught 77% of not-supported cited sentences (natural and swapped) at 4.1 s per answer, below the bar for a "Supported" badge
 - a human-authored external subset would still be stronger for bias reduction than self-authored or model-authored additions
 
