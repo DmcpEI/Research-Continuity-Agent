@@ -1267,7 +1267,8 @@ with a needless hedge, facts check `answered`, shown as `✓ Cited`.
 
 What it does not fix: the badge does not judge completeness. Replies that note a gap but that the
 facts check calls complete (14 of 38 here), and partial answers that do not hedge (3 of 77 kept
-labelled replies), still read `✓ Cited`. Telling those apart needs a classifier that earns it.
+labelled replies), still read `✓ Cited`. Telling those apart needs a classifier that earns it;
+the reply's opening words alone did not (step 42a).
 
 ---
 
@@ -1772,6 +1773,34 @@ second paper as "the one on irregular objects", by an abbreviation no other top 
 - "A rare word of the question that the named paper never uses" was tried as the sign of a second
   paper and dropped: it fired on typos and ordinary words, turning the rule off for 42 of 450 QASPER
   questions.
+
+## Replies that open with a gap but read "Cited" (step 42a)
+
+Measured, not shipped. A hedged reply gets the badge "Cited, gap noted" only when the facts check
+says a gap was stated, and the small model often misses it: of 360 distinct replies shown as plain
+"Cited" in the step 42 runs, 118 are hedged, and 79 of those open with the gap ("The provided context
+does not explicitly state ..."). The idea: when a reply opens that way, show the gap badge whatever
+the model says. No model call, and nothing refused or reworded.
+
+The bar was set before reading: of the replies that get the badge, at least 95% say that something
+asked is not in the papers, and at least 85% are not a full answer (a badge on a complete answer costs
+more than a missing one, see "A reply that says part is missing"). Judged on saved replies to questions
+that the step 42 runs do not hold, one per question:
+
+| Rule | Labelled by | States a gap | Not a full answer |
+|---|---|---|---|
+| the first sentence is hedged | the assistant that wrote the rule | about 44 of 60 | about 42 of 60 |
+| and nothing is answered before it | the same | 57 of 60 | 50 of 60 (83%) |
+| and the question is not called unclear | the same | 37 of 37 | 33 of 37 |
+| the same 37 replies | a second assistant, not shown the first labels | 37 of 37 | 27, 5 more borderline |
+| rewritten: starts with "the context does not ...", no answer in that sentence | a third assistant, shown only questions and replies | 44 of 44 | 36 of 44 (82%), 2 more borderline |
+
+How to count borderline replies was only fixed before the last row: against the rule. It missed by two
+replies, so the badge stays as it was. The badge would have been literally true every time in that
+last test: the replies do say so. What the opening words do not tell is whether the rest answers anyway
+("does not state the total; it has 65 tables and 4 more"). That takes reading the whole reply, which
+is what the facts check does and gets wrong. The second and third samples also share questions, asked in
+another form or answered by another reply, so they are not fully independent.
 
 ## Distractors close to the golden papers (step 40b)
 
