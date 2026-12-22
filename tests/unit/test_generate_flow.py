@@ -903,6 +903,70 @@ def test_hedge_rule_covers_the_earlier_phrase_list(phrase) -> None:
     assert is_hedged(f"Sorry, the answer {phrase} the sources.")
 
 
+# Step 40d: openings of saved qwen3.5:4b replies the rule missed, so they skipped the facts check.
+_ADVERB_HEDGES = [
+    "The provided context does not explicitly state whether the authors evaluated on English data.",
+    "The provided context does not explicitly name the dataset used for evaluation.",
+    "The provided context does not explicitly list the baseline models.",
+    "The provided context does not list the specific media sources used in the study.",
+    "The text does not define what the baseline model is.",
+    "Based on the provided context, the dataset used for training is not explicitly detailed.",
+    "The number of samples and the worker tasks were not fully described in the provided text.",
+    'The paper "A Long Title About Named Entity Recognition in Several Related Languages" does not '
+    "mention any other language.",
+]
+
+
+@pytest.mark.parametrize("reply", _ADVERB_HEDGES)
+def test_a_gap_stated_with_an_adverb_or_another_verb_gets_the_facts_check(reply) -> None:
+    flow, llm = _facts_flow(f"{reply} [[src:pdf/jampacker]]", _NO_FACTS)
+
+    result = flow.generate_answer(_CONCEPTUAL)
+
+    assert len(llm.json_calls) == 1
+    assert result.outcome == "not_found"
+    assert result.citations == []
+
+
+def test_hedge_rule_covers_each_verb_adverb_and_participle_saved_replies_use() -> None:
+    from rca.flows.facts_check import is_hedged
+
+    verbs = "name list define identify confirm explain enumerate quantify clarify offer".split()
+    adverbs = "explicitly fully specifically clearly directly definitively".split()
+    participles = (
+        "mentioned provided stated specified named listed described detailed defined identified "
+        "enumerated"
+    ).split()
+    replies = (
+        [f"The context does not {verb} the baselines." for verb in verbs]
+        + [f"The context does not {adverb} state the baselines." for adverb in adverbs]
+        + [f"The baselines are not explicitly {participle}." for participle in participles]
+    )
+    assert [reply for reply in replies if not is_hedged(reply)] == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "The paper does not only describe the planner but also tests it on a robot.",
+        "The paper does not merely list results; it explains them.",
+        "The task is not simply described as grasping but split into three phases.",
+        "The robots in this paper do not listen for speech commands.",
+        "The paper does not solely describe the planner.",
+        "The rules are not manually defined but learned.",
+        "The ESC-Inter model was not strictly defined by time.",
+        "The commits cover languages not listed in the top 10.",
+        "The paper does not rely on tactile sensors.",
+        "The gripper is not directly attached to the arm, and the text explains why.",
+        "The paper lists three baselines and names each dataset explicitly.",
+    ],
+)
+def test_plain_statements_are_not_hedges(reply) -> None:
+    from rca.flows.facts_check import is_hedged
+
+    assert not is_hedged(reply)
+
+
 def test_an_answer_built_without_the_reranker_says_so() -> None:
     """Without rerank scores the no-match gate cannot fire; the answer must carry that."""
 

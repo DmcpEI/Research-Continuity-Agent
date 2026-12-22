@@ -17,13 +17,22 @@ from rca.llm.client import ChatMessage
 # It is also the eval sampler's weighting rule. It covers every phrase of the earlier list in
 # GenerateFlow ("not provided in", "does not contain information", ...) plus the sampler's
 # "<the context> does not <state>" form, which on the 211 labelled answers adds 41 replies.
+# Step 40d: one of these adverbs may stand before the verb ("does not explicitly state"; "not
+# only", "not manually" state no gap), the verbs are the ones saved replies use, and the subject may
+# be 120 characters away: a quoted paper title often stands in between.
+_ADVERB = r"(explicitly|fully|specifically|clearly|directly|definitively)\s+"
 _HEDGE = re.compile(
     r"\b(context|text|sources?|documents?|papers?|passages?|excerpts?|chunks?|library"
-    r"|knowledge base)\b[^.]{0,40}?\b"
+    r"|knowledge base)\b[^.]{0,120}?\b"
     r"(does not|doesn't|do not|don't|did not|didn't)\s+"
-    r"(contain|state|report|mention|provide|specify|include|describe|discuss|answer|detail)"
+    rf"({_ADVERB})?"
+    r"(contain|state|report|mention|provide|specify|include|describe|discuss|answer|detail"
+    r"|(name|list|define|identify|confirm|explain|enumerate|quantify|clarify|offer)\b)"
     r"|\bno (relevant )?information\b|\b(cannot|can't|could not|couldn't) (find|answer|be determined)\b"
-    r"|\bnot (mentioned|provided)\b|\bdoes not contain information\b",
+    r"|\bnot (mentioned|provided)\b|\bdoes not contain information\b"
+    rf"|\bnot {_ADVERB}"
+    r"(mentioned|provided|stated|specified|named|listed|described|detailed|defined|identified"
+    r"|enumerated)\b",
     re.IGNORECASE,
 )
 

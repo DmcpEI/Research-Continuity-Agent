@@ -656,7 +656,7 @@ Findings:
 - Asking the model for the status directly (`verifier`) is no better than the regex: it anchors on that opening sentence and predicted `not_found` for 11 of 12 dev `partial` answers.
 - Asking it to list what the answer actually gives (`verifier_facts`) separates the two. On test it caught 8/8 and kept 26/27; the one loss is a `partial` that gives the SGVL side of a cross-paper question and says the survey side is missing. On dev it still loses 6 of 12 `partial` answers.
 - `partial` versus `answered` is not reliable with any classifier (dev: 4 of 12 `partial` answers predicted `partial`; test: 2 of 6): when the answer gives facts, the model often reports no gap. Use the classifiers for "useful or not", not for a three-way badge.
-- Running `verifier_facts` only when the regex matches gives nearly the same result with a second call on about 40% of answers. The one dev non-answer the regex misses ("does not explicitly describe") is also missed by the gated version.
+- Running `verifier_facts` only when the regex matches gives nearly the same result with a second call on about 40% of answers. The one dev non-answer the regex misses ("does not explicitly describe") is also missed by the gated version. (Step 40d widened the rule, which now matches it: 37/76 dev and 16/35 test answers instead of 31 and 14, so rerunning the comparison gives other numbers than this table.)
 
 Caveats: the labels and the verifier prompts are drafted by the same assistant, and the prompts were tuned on dev: two prompts, then one field reorder (asking for facts before the gap question moved dev useful kept from 46 to 49 and `not_found` caught from 21 to 20). After the first test run, the review found that facts plus a premise correction mapped to `answered` although the labelling rules call a premise correction `partial`; the rule was fixed and both splits rerun, which changed no two-class number. The test split is small (8 `not_found`, 6 `partial`), so 8/8 and 26/27 are compatible with real rates well below 100% (Wilson 95% lower bounds about 68% and 82%). No claim-level entailment (NLI) model was tried: none is installed locally. The `unsupported` flag it would target occurred in 2 of 35 test answers, and none of the classifiers above looks for it. Per-answer predictions, verifier prompts and replies: `eval/results/classifiers_20261109/` (local, not committed).
 
@@ -1640,16 +1640,78 @@ Reading them:
   are incomplete, 3 or 4 are wrong and 4 say only that the context does not state it. So missing
   evidence does not mean a wrong answer, and 85% is not a correctness rate.
 - **The hedge rule misses "does not explicitly state".** It decides which replies get the facts
-  check. It allows no adverb after "does not" and lacks verbs such as "name" and "list" (the
+  check. It allowed no adverb after "does not" and lacked verbs such as "name" and "list" (the
   "Answer Outcome Labels (#6)" set had one such miss). 66 `answered` replies in the named run open with "the context (text,
   paper) does not ..." and never got the check, 61 of them with an adverb: 51 answerable, 8
   unanswerable and 7 mixed. Some go on to give a real answer, so these are unchecked replies, not
   66 non-answers. The 8 are most of the 13 unanswerable questions shown as `answered`. Step 39's
-  40-paper run has 19, so the larger library is not the cause; fixing the rule is a separate change.
+  40-paper run has 19, so the larger library is not the cause. Fixed in step 40d, below.
 
 The named answers were written in two sittings (the run was stopped once and resumed from its saved
 answers). Swap grew from 11-13 GiB to 20-22 GiB during the runs and memory pressure from "normal"
 to "warn", so times are this machine's, not a floor.
+
+## Hedged replies the facts check never saw (step 40d)
+
+Question: step 40a found replies such as "The provided context does not explicitly state ..." shown
+as plain cited answers, because the hedge rule did not match them and so the facts check never ran.
+What does matching them change?
+
+**Answer: RCA refuses more questions it cannot answer (18 to 22 of 33 on QASPER) and shows fewer of
+them as plainly answered (13 to 7), but also refuses 24 more answerable ones (61 to 85 of 460; 20
+were shown as cited answers, 4 as uncited). By my reading 17 of the 24 gave nothing that was asked
+and 7 held part of it. No golden test question is newly refused; golden dev loses 0 to 4 of 65 per
+run, some of them useful.**
+
+The rule (`rca/flows/facts_check.py`) now allows an adverb after "does not" (explicitly, fully,
+specifically, clearly, directly, definitively), knows the verbs saved replies use (name, list,
+define, identify, ...), matches "is not explicitly detailed", and lets the subject stand up to 120
+characters away instead of 40, since a quoted paper title often comes in between. On 2,883 distinct
+shown replies saved since step 17a it matches 1,002 instead of 506 and loses none. A match only
+starts the facts check, which can still leave the reply as answered.
+
+Only the decision after generation changed, so it was replayed: the shipped facts check on the
+saved replies the new rule matches and the old one did not (130 in the four runs below, median
+3.0 s each; 10 more in step 25's runs).
+
+| | before | after |
+|---|---:|---:|
+| QASPER, 150 papers, paper named: unanswerable refused | 18/33 | 22/33 |
+| same: unanswerable shown as `answered` | 13/33 | 7/33 |
+| same: answerable refused | 61/460 | 85/460 |
+| same: questions annotators disagree on, refused | 21/60 | 25/60 |
+| same: mean F1 over all answerable | 0.114 | 0.111 |
+| same: answerable shown citing their paper | 389/460 | 372/460 |
+| same: answerable shown with "gap noted" (`partial`) | 18 | 37 |
+| Golden dev, 25 papers: answerable shown / unanswerable refused | 61/65, 26/27 | 60/65, 26/27 |
+| Golden dev, 200 random distractors | 58/65, 26/27 | 58/65, 26/27 |
+| Golden dev, 200 near distractors | 60/65, 24/27 | 57/65, 25/27 |
+| Golden dev, 25 papers, step 25's run: answerable newly refused | - | 4 of 65 |
+| Golden test, step 25's run (the published scorecard) | - | no change |
+| Golden test, each of the three libraries: shown and refused | - | no change (`para-001` gains the gap badge in two) |
+
+What was refused, read against the gold answers (one reader, not blind):
+- **QASPER:** 24 answerable replies are newly refused, 20 shown before and 4 `unverified`. 17 give
+  nothing the gold answer asks for; 7 hold part of it, some barely (the Tweet2Vec reply says the
+  earlier systems are not listed, then names them). F1 of the 20 shown ones was 0.068, against 0.135 for the
+  answers still shown.
+- **Golden dev:** `para-007` and `pic2-002` do not answer. `alias-002` names one task of three.
+  `para-006` says the context does not describe the mechanism, then mentions it (iterative
+  replanning): a useful reply lost.
+- **Golden dev, step 25's run:** `moma-004` and `alias-002` do not answer. `para-006` again, and
+  `sgvl-005`, which names CLIP and BLIP while saying they are not listed for ARO, are useful replies
+  lost. The check returns no facts when a reply plays down what it gives.
+- **Still wrong:** 11 of 33 unanswerable questions are still shown (15 before). 3 of the 9 newly checked unanswerable replies stay `answered`, because the check
+  counts related statements as an answer.
+- A reply refused here still shows the model's own words when its citations passed, under "No
+  evidence found" and without citations, so the useful part is demoted rather than hidden.
+
+Costs and limits: a newly matched reply waits a median 3 s (at most 10 s) for the check (109 of 553 QASPER questions,
+8 of 132 golden ones at 25 papers). Of 45 random new matches the review read before the last change,
+1 to 3 stated no gap; the check decides those too, but with the check off or failed they are
+labelled as having a gap, or refused when retrieval is weak or a citation fails. The model's replies were not generated again except in a live check of five questions
+(four now refused, one with a real answer still shown). Not matched on purpose: "it does not ..."
+far from its subject and "not listed" without an adverb, mostly caveats after an answer.
 
 ## Distractors close to the golden papers (step 40b)
 
