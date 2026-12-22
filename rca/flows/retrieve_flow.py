@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from time import perf_counter
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from rca.config.settings import Settings, get_settings
-from rca.contracts.ids import make_chunk_id
+from rca.contracts.ids import is_chunk_id, make_chunk_id
 from rca.contracts.nodes import Edge, EdgeKind
 from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
 from rca.retrieval.query_classifier import QueryType
 from rca.retrieval.reranker import CrossEncoderReranker
+from rca.retrieval.table_rows import with_column_names
 from rca.retrieval.terms import query_terms, term_in_text
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorQueryResult, VectorStore
@@ -382,10 +383,17 @@ class RetrievalHit(BaseModel):
     score: float
     title: str
     # Short preview for display and reranking (the rerank-gate threshold was
-    # calibrated on it); `text` is the full node text the answer model reads.
+    # calibrated on it); `text` is the full node text.
     excerpt: str
     text: str = ""
+    # `text` with each number of a table's rows named, when the table's header is in a passage
+    # before (step 43). Beside the text, not in its place: `text` stays what the library stores.
+    named_text: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def shown_text(self) -> str:
+        """What a model reads for this hit; hits built without full text fall back."""
+        return self.named_text or self.text or self.excerpt
 
 
 class RetrievalBundle(BaseModel):
@@ -647,6 +655,9 @@ class RetrieveFlow:
         else:
             final_hits = truncate(final_hits, limit)
 
+        for hit in final_hits:
+            hit.named_text = with_column_names(hit.text, self._passages_before(hit.node_id))
+
         seen_edge_keys: set[tuple[str, str, str]] = set()
         for hit in final_hits:
             for edge in self.graph_store.list_edges(hit.node_id):
@@ -779,6 +790,17 @@ class RetrieveFlow:
                 metadata=node.metadata,
             )
         return True
+
+    def _passages_before(self, node_id: str) -> Iterator[str]:
+        """The texts of the passages before this one in its source, nearest first."""
+        if not is_chunk_id(node_id):
+            return
+        source, number = node_id[4:].rsplit(":", 1)
+        for index in range(int(number) - 1, -1, -1):
+            node = self.graph_store.get_node(make_chunk_id(f"src:{source}", index))
+            if node is None:
+                return
+            yield node.text or ""
 
     def _repeats_first_chunk(self, hit: RetrievalHit) -> bool:
         """A src: node whose text is its first chunk's text adds nothing a chunk cannot."""

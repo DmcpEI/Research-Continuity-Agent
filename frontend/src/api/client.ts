@@ -1,4 +1,4 @@
-// A passage the answer cited, as the model read it (step 29). Saved with the answer, so it
+// A passage the answer cited, as the library stored it (step 29). Saved with the answer, so it
 // still shows after the paper is read again or removed.
 export type ApiCitedPassage = {
   node_id: string;

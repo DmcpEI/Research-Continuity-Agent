@@ -1981,10 +1981,70 @@ Reading a PDF takes about 22% longer, 9 ms per paper on average.
 **Known limits.** About 8 good headers without a line under them are left broken. Known and still wrong
 or short: a caption's last words read as a column name (1 paper), a group's name missing from its last
 column (1), and names cut short because PDF text joins them to the next page column (5). Rows of a long table that
-fall in a later passage have no header. Not reached: tables whose cells are words, and the 2,163
+fall in a later passage had no header (fixed at retrieval, next section). Not reached: tables whose cells are words, and the 2,163
 of 38,376 pages where PDFium's text and character positions disagree. On made-up pages only: rows of
 settings followed by a drawn line are read as a header, and a heading directly above a table without
 a top line is taken into it.
+
+## Table rows cut from their header (step 43)
+
+Question: a paper is stored in passages cut by length, so the later rows of a long table stand in a
+passage without the header. How often does that hurt an answer, and does giving the header back help?
+
+**How common.** In 2,467 arXiv papers 1,421 of 6,510 tables (22%) are cut this way: 9,648 of 48,204
+rows, in 1,741 of 141,591 passages. General questions rarely meet it: such a passage is in the context
+of 2 of 117 QASPER questions. "What does X score in paper Y" questions do.
+
+**What ships.** At retrieval, not at ingest, so libraries already built benefit: when a passage starts
+inside a table and the header is in one of the three passages before, the model reads each number with
+its name, `ModelA: PSNR = 21.1, SSIM = 0.81`. Only when the header clearly has one name per column.
+Stored text, ids, embeddings and saved cited passages do not change.
+
+**One passage, one cell.** `qwen3.5:4b` is shown one headerless passage and asked for one cell, one run:
+
+| Shown | first set, 59 tables | second set, 51 tables |
+|---|---:|---:|
+| Passage as stored | 15 | 10 |
+| Header line added above | 36 | |
+| Names beside the numbers (shipped) | 46 | 43 |
+| For comparison: other rows, header in their own passage | 37 | 38 |
+
+No table was lost in either set. The rule was designed on the first set; the second (same papers, other
+rows and columns) was made later, but the last tightening of the rule came after it. The last row shows
+the model also miscounts columns when the header is there, so names could help those rows too. Not tried.
+
+**Whole answers**, 2,500 papers, the 24 questions about a headerless row that reaches the context, one
+run each:
+
+| | states the right value | wrong cell | other or no value | refused |
+|---|---:|---:|---:|---:|
+| Before | 7 | 1 | 3 | 13 |
+| Header line added | 11 | 6 | 2 | 5 |
+| Names beside the numbers (shipped) | 18 | 1 | 0 | 5 |
+
+11 gained, 0 lost (sign test p 0.001). The header line alone was not shipped: it turned refusals into
+wrong cells. "States the right value" counts answers that also give other numbers from the row (6 of the
+18). The 29 matching questions about a row that has its header went from 11 to 17, none lost, because
+another passage of the same table in their context got names.
+
+**Existing questions.** Of 161 golden, 37 robotics and 493 QASPER ones, 10 get such a passage. Read old
+against new: no right answer turned wrong; one QASPER answer now gives the right margins, and one no
+longer mentions a second, minor model.
+
+**Are the names right?** On the 2,467 papers 823 passages get names, 501 from headers rebuilt by step 41t
+and 322 from plain one-line headers. A first version passed two random samples (40 of 40, 58 of 60) while
+31 of its 365 one-line headers were wrong, found when a separate reviewer read every one: a sentence taken
+as a header, a header without a word over the row names, names carried past a caption. The rule now asks
+for such a word (Method, Dataset, ...), refuses sentences and stops at captions, which also drops about 40
+correct ones. All the wrong ones are gone. Of the two-column headers allowed after that, 1 of 31 is wrong. On
+papers the rule was not written on (QASPER and golden), 18 of 18 named passages are right.
+
+**Known limits.** Still wrong: rows named only by a number ("Parameter 3 8.46%": the 3 is taken as a
+value), and a row with one empty cell whose name ends in a number. 68 of the 823 stay as stored because
+the named text would pass 3,600 characters. Tables of words, stacked headers that step 41t could not
+rebuild and headers without a word over the row names get nothing. "Cited passages" shows the stored text,
+so the names the model read are not visible there. About half of the QASPER questions whose evidence is
+a table never get any part of that table into the context: a retrieval problem this does not touch.
 
 ## Wrong-paper attribution (step 40c)
 

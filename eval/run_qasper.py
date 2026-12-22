@@ -259,7 +259,7 @@ def _ask_one(flow, graph, question: dict, text: str, source_id: str, trace_type)
     context_ids = trace.context_node_ids if trace else []
     texts = [node.text or "" for node_id in context_ids if (node := graph.get_node(node_id))]
     refused = answer.outcome.value == "not_found"
-    # The passages the answer cited, as the model read them (step 29).
+    # The passages the answer cited, as stored (step 29).
     cited = [
         passage for citation in answer.citations for passage in getattr(citation, "passages", [])
     ]

@@ -31,7 +31,7 @@ function pagesLabel(passage: ApiCitedPassage): string | null {
   return typeof end === 'number' && end !== start ? `pp. ${start}–${end}` : `p. ${start}`;
 }
 
-// The passages an answer cited, as the model read them, and whether the library still holds them.
+// The passages an answer cited, as the library stored them, and whether the library still holds them.
 export function CitedPassages({ citations }: CitedPassagesProps) {
   const [statuses, setStatuses] = useState<Record<string, PassageStatus>>({});
   const [checking, setChecking] = useState(false);

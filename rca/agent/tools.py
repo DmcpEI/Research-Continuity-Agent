@@ -41,6 +41,7 @@ class KnowledgeBaseAdapter:
             text = (hit.text or hit.excerpt).strip()
             if len(text) > PASSAGE_CHARS:
                 text = text[:PASSAGE_CHARS].rstrip() + "…"
+            text = hit.named_text or text  # bounded where it is built
             lines.append(f"RESULT {index}")
             lines.append(f"cite_as: [[{hit.node_id}]]")
             lines.append(f"source_id: {self._to_source_id(hit.node_id)}")

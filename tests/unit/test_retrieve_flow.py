@@ -570,6 +570,66 @@ def test_hits_carry_full_node_text_while_excerpt_stays_short() -> None:
         assert by_id[node_id].excerpt == full_text[:240]
 
 
+def test_rows_without_their_header_get_its_names_from_the_passage_before() -> None:
+    # Step 43: the row reached the model, the names of its columns did not.
+    header = "Method PSNR SSIM LPIPS"
+    rows = [f"Model{name} 2{i}.10 0.8{i} 0.1{i}" for i, name in enumerate("ABCDEF")]
+    texts = [
+        "An older table.\nModel Accuracy Recall F1\n" + "\n".join(rows),
+        "We compare on three scenes.\n" + "\n".join([header, *rows[:3]]),
+        "\n".join(rows[3:]),
+    ]
+    nodes = {
+        f"chk:pdf/demo:000{i}": Node(
+            id=f"chk:pdf/demo:000{i}", kind=NodeKind.chunk, title="Demo", text=text
+        )
+        for i, text in enumerate(texts)
+    }
+
+    class StubGraphStore:
+        def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
+            return list(nodes.values())
+
+        def get_node(self, node_id: str) -> Node | None:
+            return nodes.get(node_id)
+
+        def list_edges(self, node_id: str) -> list[Edge]:
+            return []
+
+    class StubVectorStore:
+        backend_warning = None
+
+        def query(self, query: str, limit: int = 10) -> list[VectorQueryResult]:
+            return []
+
+    flow = object.__new__(RetrieveFlow)
+    flow.graph_store, flow.vector_store = StubGraphStore(), StubVectorStore()
+
+    by_id = {hit.node_id: hit for hit in flow.retrieve("PSNR of ModelE", limit=5).hits}
+
+    first, second = by_id["chk:pdf/demo:0001"], by_id["chk:pdf/demo:0002"]
+    assert first.named_text is None and first.shown_text() == texts[1]
+    assert second.text == texts[2]  # what the library stores, not what is shown
+    assert second.shown_text().split("\n")[1] == "ModelE: PSNR = 24.10, SSIM = 0.84, LPIPS = 0.14"
+
+
+def test_the_passages_before_are_read_nearest_first_until_one_is_missing() -> None:
+    texts = {f"chk:pdf/demo:{i:04d}": f"passage {i}" for i in (0, 1, 3, 4, 5)}
+
+    class StubGraphStore:
+        def get_node(self, node_id: str) -> Node | None:
+            text = texts.get(node_id)
+            return text and Node(id=node_id, kind=NodeKind.chunk, title="Demo", text=text)
+
+    flow = object.__new__(RetrieveFlow)
+    flow.graph_store = StubGraphStore()
+
+    assert list(flow._passages_before("chk:pdf/demo:0001")) == ["passage 0"]
+    assert list(flow._passages_before("chk:pdf/demo:0005")) == ["passage 4", "passage 3"]
+    for first_or_no_passage in ("chk:pdf/demo:0000", "src:pdf/demo", "dec:2026-01-01-pick", ""):
+        assert list(flow._passages_before(first_or_no_passage)) == []
+
+
 def test_a_reranker_failure_is_reported_on_the_bundle() -> None:
     class StubVectorStore:
         backend_warning = None

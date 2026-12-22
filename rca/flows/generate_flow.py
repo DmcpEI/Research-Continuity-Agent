@@ -42,7 +42,8 @@ def text_sha256(text: str) -> str:
 
 
 class CitedPassage(BaseModel):
-    """A passage the reply cited, as the model read it. Kept with the answer: passage ids are
+    """A passage the reply cited, as the library stored it (the model may have read its table rows
+    with column names, RetrievalHit.named_text). Kept with the answer: passage ids are
     positions, reused when a file is read again, so the id alone can later name other text."""
 
     node_id: str
@@ -494,13 +495,14 @@ Rules:
         """Format retrieved hits into a context block for the prompt.
 
         Each header gives the block a number and spells out its citation tag, so the model cites
-        instead of writing uncited prose; the number is mapped back to the hit's id afterwards. The body is the full node text, not the 240-character
-        excerpt: answers often sit past that cut.
+        instead of writing uncited prose; the number is mapped back to the hit's id afterwards. The body is the full node text (table rows with
+        their column names when the header is in another passage), not the 240-character excerpt:
+        answers often sit past that cut.
         """
         lines = []
         for number, hit in enumerate(hits, start=1):
             lines.append(f"[{number}] {hit.title} (cite as [[{number}]])")
-            lines.append(self._hit_text(hit))
+            lines.append(hit.shown_text())
             lines.append("")
         return "\n".join(lines)
 
@@ -522,7 +524,7 @@ Rules:
 
     @staticmethod
     def _hit_text(hit) -> str:
-        """What the answer model reads for a hit; hits built without full text fall back."""
+        """The passage as stored; hits built without full text fall back."""
         return hit.text or hit.excerpt
 
     @staticmethod
@@ -775,7 +777,7 @@ Rules:
         evidence_by_source: dict[str, list[str]] = {}
         for hit in bundle.hits:
             source_id = self._resolve_source_id(hit.node_id)
-            evidence = [hit.title, self._hit_text(hit)]
+            evidence = [hit.title, hit.shown_text()]
             evidence_by_source.setdefault(source_id, []).extend(evidence)
             evidence_by_source.setdefault(hit.node_id, []).extend(evidence)
 

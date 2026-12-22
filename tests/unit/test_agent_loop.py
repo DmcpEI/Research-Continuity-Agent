@@ -689,6 +689,7 @@ def test_knowledge_base_search_returns_citeable_chunks_with_their_text() -> None
             title="AutoBag",
             excerpt="bags",
             text="AutoBag opens bags.",
+            named_text="AutoBag: opened = 16, inserted = 9",
         ),
     ]
     flow = SimpleNamespace(retrieve=lambda query, limit=5: RetrievalBundle(query=query, hits=hits))
@@ -698,6 +699,9 @@ def test_knowledge_base_search_returns_citeable_chunks_with_their_text() -> None
 
     assert "cite_as: [[chk:pdf/jampacker:0003]]" in output
     assert "cite_as: [[chk:pdf/jampacker:0007]]" in output  # two passages of one paper, both kept
+    assert (
+        "text: AutoBag: opened = 16, inserted = 9" in output and "AutoBag opens bags." not in output
+    )
     assert "cite_as: [[src:pdf/autobag]]" in output
     assert "source_id: src:pdf/jampacker" in output
     assert long_text[:1000] in output and long_text not in output  # full text, bounded

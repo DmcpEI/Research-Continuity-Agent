@@ -1457,6 +1457,25 @@ def test_a_citation_keeps_each_passage_the_reply_cited() -> None:
     assert (second.page_start, second.page_end) == (3, 4)
 
 
+def test_the_model_reads_the_named_numbers_and_the_citation_keeps_the_stored_text() -> None:
+    class CutTable(_PagedRetrieveFlow):
+        def retrieve(self, *args, **kwargs):
+            bundle = super().retrieve(*args, **kwargs)
+            bundle.hits[0].named_text = "JamPacker: PSNR = 21.1, SSIM = 0.81"
+            return bundle
+
+    llm = StubLLMClient(responses=["The PSNR is 21.1 and the SSIM 0.81 [[1]]."])
+    result = GenerateFlow(retrieve_flow=CutTable(), llm_client=llm).generate_answer(
+        "How does JamPacker handle recovery?"
+    )
+
+    prompt = "\n".join(message.content for message in llm.last_messages)
+    assert "JamPacker: PSNR = 21.1" in prompt and "jamming-aware" not in prompt
+    assert result.outcome == "answered"  # the names count as support, the model read them
+    [passage] = result.citations[0].passages
+    assert passage.text == "JamPacker plans placements with a jamming-aware search."
+
+
 def test_a_passage_the_model_was_not_shown_is_not_kept() -> None:
     # The weak chunk is in the retrieval results but not in the prompt: it cannot have supported
     # the reply, so it is not kept as evidence even when the model writes its id.
