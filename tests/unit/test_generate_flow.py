@@ -735,6 +735,8 @@ _HEDGED_NEARBY = (
 )
 _NO_FACTS = '{"facts": [], "gap_stated": true, "premise_corrected": false}'
 _SOME_FACTS = '{"facts": ["JamPacker uses planning and recovery modules"], "gap_stated": true, "premise_corrected": false}'
+_FACTS_NO_GAP = _SOME_FACTS.replace("true", "false")
+_SUPPORTED = "JamPacker uses planning and recovery modules. [[src:pdf/jampacker]]"
 
 
 class FactsCheckLLM(StubLLMClient):
@@ -965,6 +967,102 @@ def test_plain_statements_are_not_hedges(reply) -> None:
     from rca.flows.facts_check import is_hedged
 
     assert not is_hedged(reply)
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        "The provided context does not explicitly name the dataset used in the paper; it only "
+        "mentions a chatting corpus.",
+        "The context doesn't name the dataset.",
+        "The retrieved text does not name the dataset.",
+        "Based on the provided context, the specific number of layers is not explicitly stated. "
+        "However, the text describes an LSTM.",
+        "Based on the provided context, the number of layers cannot be determined.",
+        "**The provided context does not state the length of the dataset.** But it has tweets.",
+        "The provided context does not state the length of the dataset\nHowever, it has tweets.",
+        "The provided context does not state the length of the dataset.[[src:pdf/jampacker]] "
+        "However, it has tweets.",
+        # words of a title, or used innocently, are not the reply's own hedging
+        'The provided context does not state whether the paper "A Single Model, but Unified" was '
+        "tested.",
+        'The provided context does not state the size of "A Title." However, it has tweets.',
+        "The provided context does not specify exactly which gripper the single-arm robot uses.",
+    ],
+)
+def test_a_reply_that_opens_with_the_gap_is_shown_as_noting_it(opening) -> None:
+    # The check's model said "no gap" for 48 of 96 such replies that were shown (step 42a).
+    flow, _ = _facts_flow(f"{opening} {_SUPPORTED}", _FACTS_NO_GAP)
+
+    result = flow.generate_answer(_CONCEPTUAL)
+
+    assert result.outcome == "partial"
+    assert result.grounded is True
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        # the same sentence answers
+        "The provided context does not state the total, but it lists 65 tables.",
+        "The provided context does not state the total; however, it lists 65 tables.",
+        "The provided context does not state the total, though it lists 65 tables.",
+        "The provided context does not state the total, although it lists 65 tables.",
+        "The provided context does not state the total, yet it lists 65 tables.",
+        "The provided context describes four datasets and does not specify one for all tasks.",
+        "The provided context indicates that the authors do not report results only on English.",
+        # only one form of the answer is missing
+        "The provided context does not state a single vocabulary size; it reports 500 and 1K.",
+        "The provided context does not provide a unified figure; it reports 500 and 1K.",
+        "The provided context does not provide an exhaustive list; it names A, B and C.",
+        # the question is unclear, not the papers
+        "The provided context does not specify which dataset you are referring to.",
+        "The provided context does not specify the source because the question is ambiguous.",
+        "The provided context does not define the baseline in a general sense; it names two.",
+        "The provided context does not specify which single dataset was used, as each study differs.",
+        "The provided context does not specify which specific paper is meant.",
+        "The provided context does not state the single source of all data; rather, each differs.",
+        # "does not" about something else than what the papers say
+        "The provided context does not limit the method to English. The context does not describe "
+        "its gripper.",
+        # a passage in the paper's method, not the user's papers
+        "The pipeline filters out documents that do not contain a box label.",
+        "The model abstains when the retrieved context does not contain the answer.",
+        "The text encoder does not include positional embeddings.",
+        "No, the paper does not include a human evaluation; it reports BLEU only.",
+        "Based on the provided context, the pipeline filters out documents that do not contain a "
+        "box label.",
+        "Based on the provided context, the paper reports BLEU and does not report METEOR.",
+        # abbreviations, decimals and a title's question mark do not end the sentence
+        "The provided context does not state the size of Lample et al. (2016), but it lists 65.",
+        "The provided context does not state the gain of 1.98 BLEU, but it lists 65 tables.",
+        'The provided context does not state whether "Is Attention All You Need?" was tested, but '
+        "it lists 65 tables.",
+        # the gap comes after the answer
+        "Based on the provided context, JamPacker packs boxes. The context does not describe its "
+        "gripper.",
+        "JamPacker combines planning and recovery. The context does not describe its gripper.",
+        "JamPacker combines planning and recovery.[[src:pdf/jampacker]] The context does not "
+        "describe its gripper.",
+        'The module is called "Adaptive tokens." The context does not describe its size.',
+    ],
+)
+def test_a_reply_that_does_not_open_with_the_gap_stays_an_answer(opening) -> None:
+    flow, llm = _facts_flow(f"{opening} {_SUPPORTED}", _FACTS_NO_GAP)
+
+    assert flow.generate_answer(_CONCEPTUAL).outcome == "answered"
+    assert len(llm.json_calls) == 1  # hedged somewhere, so the check ran and its verdict stands
+
+
+def test_opens_with_gap_reads_an_empty_reply_and_a_very_long_one() -> None:
+    from rca.flows.facts_check import opens_with_gap
+
+    assert not opens_with_gap("") and not opens_with_gap(None)
+    started = time.perf_counter()
+    assert not opens_with_gap("the provided context " * 10_000)
+    assert not opens_with_gap('"' * 200_001)
+    assert not opens_with_gap("\u201c" * 200_001)
+    assert time.perf_counter() - started < 2
 
 
 def test_an_answer_built_without_the_reranker_says_so() -> None:

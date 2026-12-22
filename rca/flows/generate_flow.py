@@ -19,6 +19,7 @@ from rca.flows.facts_check import (
     FactsStatus,
     facts_messages,
     is_hedged,
+    opens_with_gap,
     parse_facts,
 )
 from rca.flows.retrieve_flow import RetrievalBundle, RetrieveFlow
@@ -64,8 +65,8 @@ class AnswerOutcome(StrEnum):
 
     answered = "answered"  # cites retrieved context and the citation check passed
     # as answered, but the reply itself says part of what was asked is not in the papers (a
-    # hedged reply the facts check kept as partial); says what the reply says, not that it is
-    # incomplete
+    # hedged reply the facts check kept as partial, or one that opens with the gap); says what
+    # the reply says, not that it is incomplete
     partial = "partial"
     unverified = "unverified"  # shown to the user, but no citation that checks out
     not_found = "not_found"  # RCA declined: no usable evidence for the question
@@ -399,10 +400,11 @@ Rules:
         grounded = grounding.valid
         if not grounded:
             outcome = AnswerOutcome.unverified
-        elif hedged and facts_status != "answered":
+        elif hedged and (facts_status != "answered" or opens_with_gap(answer_text)):
             # The hedge rule also matches plain descriptions ("documents that do not contain a
-            # label"), so a facts check that found what was asked and no stated gap overrules it;
-            # with the check off or failed, the hedge alone decides.
+            # label"), so a facts check that found what was asked and no stated gap overrules it,
+            # unless the reply opens with the gap: the check often misses that one (step 42a).
+            # With the check off or failed, the hedge alone decides.
             outcome = AnswerOutcome.partial
         else:
             outcome = AnswerOutcome.answered

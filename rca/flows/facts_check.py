@@ -2,7 +2,7 @@
 
 The prompt, schema and parser are the ones measured as `verifier_facts` in docs/EVAL.md
 ("Answer classifiers"); eval/compare_answer_classifiers.py imports them from here, so the
-eval measures what ships.
+eval measures the check that ships (not `opens_with_gap`, which only picks the badge).
 """
 
 from __future__ import annotations
@@ -36,6 +36,26 @@ _HEDGE = re.compile(
     re.IGNORECASE,
 )
 
+# Step 42a: a reply that opens by saying the papers do not give what was asked. The gap must be the
+# context's own ("the context does not state ..."), not a passage's in some method the paper describes.
+_CONTEXT = r"the\s+((provided|available|given|retrieved)\s+)?(context|text)"
+_GAP_OPENING = re.compile(
+    rf"\W*({_CONTEXT}\s+(does not|doesn't|do not|did not)\b"
+    rf"|based on {_CONTEXT},(?=.*\b(not\s+{_ADVERB}|not (mentioned|provided)\b|cannot be determined)))",
+    re.IGNORECASE,
+)
+# The same sentence goes on to answer, only one form of the answer is missing ("a single figure"),
+# or it is the question that is unclear ("which dataset you are referring to").
+_ANSWERS_TOO = re.compile(
+    r"\b(but|though|although|however|yet)\b"
+    r"|\b(a single|single, unified|unified|exhaustive|ambiguous|referring to|general sense)\b"
+    r"|\b(the single(?!-)|which (single(?!-)|paper|specific paper))\b",
+    re.IGNORECASE,
+)
+# A title's words are not the reply's; a full stop inside the quotes still ends the sentence.
+_QUOTED = re.compile(r"[\"\u201c][^\"\u201c\u201d]*?(\.?)[\"\u201d]")
+_SENTENCE_END = re.compile(r"(?<!\bal)(?<!\bvs)(?<!\bFig)[.!?](?=[\s*\[]|$)|\n")
+
 FactsStatus = Literal["answered", "partial", "not_found"]
 
 FACTS_SYSTEM = """You check an answer written by a research assistant that may only use the user's papers. Do not judge whether the answer is true.
@@ -57,6 +77,17 @@ FACTS_SCHEMA = {
 
 def is_hedged(answer: str) -> bool:
     return bool(_HEDGE.search(answer or ""))
+
+
+def opens_with_gap(answer: str) -> bool:
+    """Whether the first sentence says the papers do not give what was asked, and does not answer
+    it as well ("The provided context does not state ...", step 42a)."""
+    opening = _SENTENCE_END.split(_QUOTED.sub(r"\1", (answer or "").strip()), maxsplit=1)[0]
+    return (
+        bool(_GAP_OPENING.match(opening))
+        and is_hedged(opening)
+        and not _ANSWERS_TOO.search(opening)
+    )
 
 
 def facts_messages(question: str, answer: str) -> list[ChatMessage]:

@@ -1267,8 +1267,9 @@ with a needless hedge, facts check `answered`, shown as `✓ Cited`.
 
 What it does not fix: the badge does not judge completeness. Replies that note a gap but that the
 facts check calls complete (14 of 38 here), and partial answers that do not hedge (3 of 77 kept
-labelled replies), still read `✓ Cited`. Telling those apart needs a classifier that earns it;
-the reply's opening words alone did not (step 42a).
+labelled replies), still read `✓ Cited`. Telling those apart needs a classifier that earns it.
+Since step 42a a kept reply that opens with the gap gets the badge even when the check calls it
+complete.
 
 ---
 
@@ -1776,11 +1777,11 @@ second paper as "the one on irregular objects", by an abbreviation no other top 
 
 ## Replies that open with a gap but read "Cited" (step 42a)
 
-Measured, not shipped. A hedged reply gets the badge "Cited, gap noted" only when the facts check
-says a gap was stated, and the small model often misses it: of 360 distinct replies shown as plain
-"Cited" in the step 42 runs, 118 are hedged, and 79 of those open with the gap ("The provided context
-does not explicitly state ..."). The idea: when a reply opens that way, show the gap badge whatever
-the model says. No model call, and nothing refused or reworded.
+Shipped by the author's decision although it missed its bar (below). A hedged reply got the badge
+"Cited, gap noted" only when the facts check said a gap was stated, and the small model often misses
+it: of 360 distinct replies shown as plain "Cited" in the step 42 runs, 118 are hedged, and 79 of
+those open with a hedge ("The provided context does not explicitly state ..."). The idea: when a reply opens that way, show the gap badge whatever
+the model says. No extra model call, and nothing is refused or reworded.
 
 The bar was set before reading: of the replies that get the badge, at least 95% say that something
 asked is not in the papers, and at least 85% are not a full answer (a badge on a complete answer costs
@@ -1795,12 +1796,27 @@ that the step 42 runs do not hold, one per question:
 | the same 37 replies | a second assistant, not shown the first labels | 37 of 37 | 27, 5 more borderline |
 | rewritten: starts with "the context does not ...", no answer in that sentence | a third assistant, shown only questions and replies | 44 of 44 | 36 of 44 (82%), 2 more borderline |
 
-How to count borderline replies was only fixed before the last row: against the rule. It missed by two
-replies, so the badge stays as it was. The badge would have been literally true every time in that
-last test: the replies do say so. What the opening words do not tell is whether the rest answers anyway
-("does not state the total; it has 65 tables and 4 more"). That takes reading the whole reply, which
-is what the facts check does and gets wrong. The second and third samples also share questions, asked in
-another form or answered by another reply, so they are not fully independent.
+How to count borderline replies was only fixed before the last row: against the rule. It missed by
+two replies. In that test the badge's text ("says part of what you asked is not in them") was true
+all 44 times, and about 1 badge in 6 sat on a reply that answers all the same; the author chose to
+ship it knowing both. What the opening words do not tell is whether the rest answers anyway ("does
+not state the total; it has 65 tables and 4 more"). That takes reading the whole reply, which is
+what the facts check does and gets wrong. The second and third samples also share questions, asked
+in another form or answered by another reply, so they are not fully independent.
+
+A last review tightened the wording match after the blind test (a method that "filters out documents
+that do not contain a label" is not a gap); both labelled samples give the same counts with it. The
+shipped rule moves 48 of the 360 replies to the gap badge; the check itself had caught 48 more that
+open the same way. On the step 42 answers at 2,500 papers, same replies relabelled (answerable
+questions shown with the gap badge): quoted 12 to 20 of 117, described 13 to 21 of 115; plain
+"Cited" on unanswerable questions 6 to 5 of 12. The scorecard's and QASPER's answered, cited and
+refused counts do not move, since both badges count as answered. The harness's raw `outcome_counts`
+do, and `answered_noting_a_gap` (scorecard) and `answerable_noting_a_gap` (`eval/run_qasper.py`) are
+higher than in runs made before this change.
+
+Checked live through `/chat` with `qwen3.5:4b` on a copy of the 40-paper QASPER library, with 8
+questions chosen because the rule had fired on them: 6 got the badge from the new rule (facts check
+"answered"), 1 from the check itself and 1 was refused.
 
 ## Distractors close to the golden papers (step 40b)
 
