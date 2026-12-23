@@ -2076,6 +2076,44 @@ answer turned wrong, two QASPER replies became more hedged. Answers took as long
 was right 60 times of 60, but reading all 1,900 new headers found 22 wrong (1.2%), mostly a header in two
 lines of which one was read. Guards leave about 6 passages wrong.
 
+## Table rows that never reach the context (step 45, not shipped)
+
+Question: when a question names its paper and asks for a number in a table, the row is often not among
+the passages the model gets. The paper's slots are filled by vector search, which ranks passages of
+numbers low. Does a keyword search inside the paper bring the row in, and do answers improve?
+
+**All the question's words: no.** Vector and keyword order fused brought the row in for 109 instead of 57 of
+136 questions "what is the (column) of (row)?". But QASPER's own table questions got worse, evidence in
+the context 12 → 5 of 24: everyday words ("much", "did", "their") found prose, which pushed the table out.
+
+**Only the names in the question, only the last slot.** Names are words with a digit or a capital that does
+not start a sentence. Retrieval, 2,500 papers for the cell questions, 150 for QASPER:
+
+| answering passage in the context | questions | before → after | gained / lost |
+|---|---:|---:|---:|
+| New cell questions, worded as in the table | 80 | 40 → 64 | 24 / 0 |
+| The same, rephrased by the local model | 80 | 48 → 64 | 18 / 2 |
+| QASPER, text and table evidence, paper quoted or described | 876 | 514 → 519 | 7 / 2 |
+
+Golden and robotics questions keep every expected paper; one golden question lost one expected keyword.
+
+**The answers barely move.** Whole answers from `qwen3.5:4b`, rephrased questions, one run each:
+
+| | questions | states the right value | gained / lost | p | wrong cell |
+|---|---:|---:|---:|---:|---:|
+| First set | 80 | 25 → 26 | 4 / 3 | 1 | 4 → 7 |
+| Second set, new papers | 52 | 15 → 18 | 4 / 1 | 0.38 | 2 → 4 |
+
+The bar was more right values with p below 0.05, and wrong cells growing by at most a third of the gain.
+Both sets miss it, so it is not shipped. The first set was faulty: the model that rephrased the questions
+gave 36 of 80 a table number it made up, and RCA rightly answered that this table does not say it. The
+second set, announced as the last test, had that removed; 160 questions were planned, but only 52 unused papers
+had a suitable table, too few to show a small gain. QASPER answers did not change (96 → 95 of 117 cite their paper).
+
+**What stands in the way now.** In the second set the row is in the context for 39 of 52 questions, and 18 are
+answered right. Of the other 21, the model refuses 11, gives another cell's value in 4 and no asked value in 2, and
+the rerank gate refuses 4 before the model is asked.
+
 ## Wrong-paper attribution (step 40c)
 
 Question: in step 25, `neg-025` said "ViLaIn is evaluated ... on a Franka Emika Panda robot arm"
