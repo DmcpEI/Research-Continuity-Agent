@@ -2011,7 +2011,8 @@ Stored text, ids, embeddings and saved cited passages do not change.
 
 No table was lost in either set. The rule was designed on the first set; the second (same papers, other
 rows and columns) was made later, but the last tightening of the rule came after it. The last row shows
-the model also miscounts columns when the header is there, so names could help those rows too. Not tried.
+the model also miscounts columns when the header is there; naming those rows too was tried next (step 44)
+and not shipped.
 
 **Whole answers**, 2,500 papers, the 24 questions about a headerless row that reaches the context, one
 run each:
@@ -2045,6 +2046,35 @@ the named text would pass 3,600 characters. Tables of words, stacked headers tha
 rebuild and headers without a word over the row names get nothing. "Cited passages" shows the stored text,
 so the names the model read are not visible there. About half of the QASPER questions whose evidence is
 a table never get any part of that table into the context: a retrieval problem this does not touch.
+
+## Column names when the header is in the passage (step 44, not shipped)
+
+Question: with its header in the same passage the model still reads one asked cell right only 75 of 110
+times. Do names beside the numbers help there too?
+
+**Reading one passage, yes.** A new set of 80 tables, one cell each, one run of `qwen3.5:4b`: 57 right as
+stored, 69 with names (12 gained, 0 lost, p 0.0005).
+
+**Whole answers, not clearly.** 2,500 papers, questions whose row is in the context, one run each, the
+code before (step 43) against the change:
+
+| | questions | states the right value | gained / lost | p | wrong cell |
+|---|---:|---:|---:|---:|---:|
+| The same 80 tables | 36 | 24 → 24 | 2 / 2 | 1 | 4 → 2 |
+| Tables of 5 or more columns, other papers | 60 | 41 → 45 | 5 / 1 | 0.22 | 7 → 5 |
+
+The bar set beforehand was more right answers, and in the second test, planned as the last one after the
+first missed, p below 0.05. Both missed, so it is not shipped. The three losses are on unclear questions
+(two match two tables of the paper, one reads "what is the English of Train?"), but the old answers did
+hold the asked value. If there is a gain, it is too small to show with this many questions: most are
+already answered right, and many of the rest are refused although the row is in the context.
+
+**No harm seen.** Of 691 existing golden, robotics and QASPER questions 51 get a changed context: no right
+answer turned wrong, two QASPER replies became more hedged. Answers took as long as before.
+
+**Names given wrongly.** It would name rows in 2,492 of 141,591 passages instead of 823. A random sample
+was right 60 times of 60, but reading all 1,900 new headers found 22 wrong (1.2%), mostly a header in two
+lines of which one was read. Guards leave about 6 passages wrong.
 
 ## Wrong-paper attribution (step 40c)
 
