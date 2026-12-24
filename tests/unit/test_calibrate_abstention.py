@@ -41,13 +41,15 @@ def test_calibration_report_carries_feature_run_provenance(tmp_path) -> None:
     rows = [{"id": f"a{i}", "answerable": True, "rerank_max": 3.0 + i} for i in range(4)] + [
         {"id": f"n{i}", "answerable": False, "rerank_max": -8.0 - i} for i in range(4)
     ]
+    # the gate does not apply to it (step 48), so it says nothing about a threshold
+    rows.append({"id": "a9", "answerable": True, "rerank_max": -20.0, "about_named_paper": True})
     features = tmp_path / "features.json"
     features.write_text(
         json.dumps({"provenance": {"corpus": {"corpus_version": "abc123"}}, "rows": rows})
     )
     splits = tmp_path / "splits"
     splits.mkdir()
-    (splits / "dev.json").write_text(json.dumps({"ids": ["a0", "a1", "n0", "n1"]}))
+    (splits / "dev.json").write_text(json.dumps({"ids": ["a0", "a1", "a9", "n0", "n1"]}))
     (splits / "test.json").write_text(json.dumps({"ids": ["a2", "a3", "n2", "n3"]}))
     output = tmp_path / "report.json"
 
@@ -56,3 +58,4 @@ def test_calibration_report_carries_feature_run_provenance(tmp_path) -> None:
     report = json.loads(output.read_text())
     assert report["features_provenance"] == {"corpus": {"corpus_version": "abc123"}}
     assert report["calibration_code"]["commit"]
+    assert report["dev_n"] == 4

@@ -99,7 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     features = json.loads(Path(args.features_path).read_text())
-    rows = [r for r in features["rows"] if "skipped" not in r]
+    # No rerank threshold applies to a question about one named paper (step 48).
+    rows = [r for r in features["rows"] if "skipped" not in r and not r.get("about_named_paper")]
     split_ids = {
         name: set(json.loads((Path(args.splits_dir) / f"{name}.json").read_text())["ids"])
         for name in ("dev", "test")

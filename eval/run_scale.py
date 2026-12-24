@@ -176,8 +176,9 @@ def _fraction(hits: int, n: int) -> str:
 
 def retrieval_summary(rows: list[dict], ids: set[str], gate: float = GATE) -> dict:
     """Hit@5 on answerable questions and the refusals before any answer is written, for the
-    questions in `ids`: the rerank gate (max rerank score <= gate, as in GenerateFlow; no
-    scores means it cannot fire) or no hit good enough for the context ("empty retrieval")."""
+    questions in `ids`: the rerank gate (max rerank score <= gate and not about one named paper,
+    as in GenerateFlow; no scores means it cannot fire) or no hit good enough for the context
+    ("empty retrieval")."""
     rows = [r for r in rows if r["id"] in ids]
     skipped = [r for r in rows if "skipped" in r]
     scored = [r for r in rows if "skipped" not in r]
@@ -186,7 +187,12 @@ def retrieval_summary(rows: list[dict], ids: set[str], gate: float = GATE) -> di
 
     def refused(group: list[dict]) -> int:
         return sum(
-            (r["rerank_max"] is not None and r["rerank_max"] <= gate) or r.get("context_hits") == 0
+            (
+                r["rerank_max"] is not None
+                and r["rerank_max"] <= gate
+                and not r.get("about_named_paper")  # step 48; absent in older files
+            )
+            or r.get("context_hits") == 0
             for r in group
         )
 

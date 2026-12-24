@@ -165,7 +165,7 @@ Important caveat:
 - if Ollama or another configured endpoint is unavailable, the run is not comparable to a normal local run
 - after changing the corpus, the right source of truth is a fresh local rerun, not an older checked-in artifact
 
-Failure labels are compact diagnostics emitted by the generation flow and carried into eval output. Current labels include `missing_citation`, `invalid_citation`, `unsupported_claim`, `low_retrieval_confidence`, `low_rerank_score` (pre-generation rerank gate), `rerank_unavailable` (the reranker failed, so that gate could not run), `llm_abstained`, and runtime labels such as `empty_retrieval` or `error`.
+Failure labels are compact diagnostics emitted by the generation flow and carried into eval output. Current labels include `missing_citation`, `invalid_citation`, `unsupported_claim`, `low_retrieval_confidence`, `low_rerank_score` (pre-generation rerank gate; not for questions about one named paper since step 48), `rerank_unavailable` (the reranker failed, so that gate could not run), `llm_abstained`, and runtime labels such as `empty_retrieval` or `error`.
 
 Since step 27 a refusal after generation keeps the model's words only when it declined itself and its citations passed the check; otherwise the answer is a fixed text. The keyword hit rate counts refused answerable questions, so a refused draft no longer earns keyword credit: compare it only between runs on the same side of step 27.
 
@@ -2149,7 +2149,7 @@ Names of other papers in the question no longer count when they are the only nam
 columns had not. Tables whose header step 41t rebuilt are not in this set: their names were only checked by
 reading, all 88 such passages of the 225-paper library, none wrong. "States the right value" also counts
 answers that give other numbers beside it. With the row in the context, 25 of 156 questions are still
-refused by the rerank gate before the model is asked, and 13 by the model or the facts check.
+refused by the rerank gate before the model is asked (step 48 lifts it for them), and 13 by the model or the facts check.
 
 **A fault found on the way, not caused by this.** The first run lost the reranker after about 320 retrievals in one
 process. The 45 questions concerned were asked again in a new process, and the table above has the reranker working for
@@ -2177,6 +2177,41 @@ measurement hid that, because its GPU run was already short of memory. Shipped a
 
 **In the app's own flow**: 600 retrievals in one process, no reranker failure, no GPU memory, process memory
 flat from the 150th on; 80 questions asked four at a time gave the same results as alone.
+
+## The rerank gate on questions about one named paper (step 48)
+
+Question: the gate refuses a question before the model is asked when the best rerank score is at or below `-3.47`,
+meaning the search found nothing related. In step 46 it refused 33 of 200 table questions, 25 of them with the asked
+row in the context: the reranker scores rows of numbers as low as unrelated text. What if it does not apply when the
+question names a paper of the library, so that something related is known to be there?
+
+**No lower threshold would do.** On those 33 (used to choose the rule), 14 are answered right without the gate, at scores
+from -8.4 to -3.6. The rule: no gate when the question is about one named paper (step 42's test) and passages of that
+paper were found. The model decides, as for any question above the gate.
+
+**The test**: new table cells from 281 papers among 2,500, reworded by the local model, each asked of its own paper
+and of another one that does not have the answer. Only questions the gate refused can change. One run, bars written before:
+
+| | asked | refused by the gate before | now |
+|---|---:|---:|---|
+| Of the right paper | 281 | 50 | 30 state the right value, 11 answered without it, 9 still refused |
+| Of another paper | 281 | 149 | 136 still refused, 13 answered |
+| QASPER, title quoted | 147 | 0 | no change |
+
+- **Right paper** (bar: 30% right, and twice as many right as not): 60%, and 30 against 11. "States the right value"
+  counts replies that give it among other numbers.
+- **Another paper** (bar: at most 5% give the thing as if the named paper said it): the 13 take a number
+  from a third paper, usually the one that has the answer. Read one by one, 2 credit it to the named paper, 3 do not say whose it
+  is, and 8 do: 5 of 149, 3.4%.
+- **Price**: such a question takes an answer's time, 7 to 8 s, where the refusal came in under a second.
+- No golden or robotics question that names a paper was refused by the gate, so none changes.
+
+A first run picked the refused questions without the query type the app passes, which gave a different set (29 and 80). It met the bars
+too; the table is the run that follows the app.
+
+**Limits.** The gate still applies to a bare short name ("SayPlan"), to a paper matched by initials and to a question that also
+points at other papers. The questions quote the stored title, which for 2,467 of these papers ends in an arXiv number
+because it comes from the file name; without the number, the quoted title is not recognised (0 of 100 tried).
 
 ## Wrong-paper attribution (step 40c)
 
@@ -2535,7 +2570,7 @@ What is true today, independent of any single artifact:
 - the golden corpus is now `132` questions (`39` negative)
 - the split files cover that full corpus exactly
 - the eval schema tests pass against the updated corpus and split files
-- abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19) only skips the model when retrieval found nothing related. An unanswerable question answered without any hedge passes both, so it is still the main open weakness
+- abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19, `-3.47` since step 36) only skips the model when retrieval found nothing related, and never for a question about one named paper that was found (step 48). An unanswerable question answered without any hedge passes both, so it is still the main open weakness
 - on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 74% of answerable questions when the paper is named (87/117, step 21; 26% when it is not named, measured before step 21), and the passage that answers is in the context for 47% (51/109): a named paper's slots now hold its passages nearest the rest of the question instead of its opening (since step 46 the last one is chosen by the names in the question); 6 of 12 unanswerable QASPER questions are refused (two hedged partial replies pass the facts check). Since step 42 a question about one named paper reads mostly that paper: among 2,500 papers, answered citing its paper 98/117 (87/117 just before), evidence in the context 66/109
 - citation support is measured but not checked at answer time: on test, 22 of 79 cited sentences are not fully backed by their block; the best per-sentence check caught 77% of not-supported cited sentences (natural and swapped) at 4.1 s per answer, below the bar for a "Supported" badge
 - a human-authored external subset would still be stronger for bias reduction than self-authored or model-authored additions

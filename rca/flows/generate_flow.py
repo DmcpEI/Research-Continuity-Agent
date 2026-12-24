@@ -324,10 +324,12 @@ Rules:
                 trace=trace,
             )
 
-        # Step 2c: retrieval gate — skip generation when the reranker finds no strong match
+        # Step 2c: retrieval gate — skip generation when the reranker finds no strong match. Not
+        # for a question about one named paper that was found: rows of a table score as low as
+        # unrelated text, so the model decides, as for any question above the gate (step 48).
         top_rerank = bundle.top_rerank_score()
         gate = rerank_gate_threshold(self.settings.reranker_input)
-        if top_rerank is not None and top_rerank <= gate:
+        if top_rerank is not None and top_rerank <= gate and not bundle.about_named_paper:
             self._append_warning(trace, f"rerank gate: max rerank score {top_rerank:.3f}")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
             return GeneratedAnswer(

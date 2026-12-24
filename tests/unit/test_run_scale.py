@@ -186,6 +186,16 @@ def test_retrieval_summary_counts_hits_and_gate_refusals_within_a_split():
     }
 
 
+def test_the_gate_does_not_refuse_a_question_about_one_named_paper():
+    rows = [_row(i, True, True, GATE - 1) | {"about_named_paper": i == "a1"} for i in ("a1", "a2")]
+
+    summary = rs.retrieval_summary(rows, {"a1", "a2"})
+    no_context = rs.retrieval_summary([rows[0] | {"context_hits": 0}], {"a1"})
+
+    assert summary["answerable_refused_before_answer"] == "1/2"
+    assert no_context["answerable_refused_before_answer"] == "1/1"
+
+
 def test_parse_records_raises_on_an_oai_error_except_no_records():
     error = (
         '<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/"><error code="{}">x</error></OAI-PMH>'

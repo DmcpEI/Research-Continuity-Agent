@@ -515,6 +515,51 @@ def test_generate_answer_rerank_gate_leaves_a_weak_but_related_match_to_the_mode
     assert llm.calls == 1
 
 
+def test_the_rerank_gate_leaves_a_question_about_one_named_paper_to_the_model() -> None:
+    # Step 48: rows of numbers score as low as unrelated text, so the gate refused questions
+    # about a table whose row was in the context.
+    class NamedPaperRetrieveFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None):
+            bundle = super().retrieve(query, limit, trace, query_type)
+            return bundle.model_copy(update={"about_named_paper": True})
+
+    def ask(reply):
+        llm = StubLLMClient(responses=[reply])
+        flow = GenerateFlow(
+            settings=Settings(facts_check_enabled=False),
+            retrieve_flow=NamedPaperRetrieveFlow(rerank_score=-11.0),
+            llm_client=llm,
+        )
+        result = flow.generate_answer("What does the JamPacker paper combine?")
+        assert llm.calls == 1 and "low_rerank_score" not in result.failure_labels
+        return result
+
+    assert ask("JamPacker combines planning and recovery. [[src:pdf/jampacker]]").grounded
+    # the model still declines what the paper does not say
+    assert ask("The provided context does not contain this.").abstained
+
+
+def test_the_retry_with_the_raw_question_decides_whether_the_gate_applies() -> None:
+    class RetryRetrieveFlow(StubRetrieveFlow):
+        def __init__(self, about: list[bool]) -> None:
+            super().__init__(rerank_score=-11.0)
+            self.about = about
+
+        def retrieve(self, query, limit=10, trace=None, query_type=None):
+            bundle = super().retrieve(query, limit, trace, query_type)
+            if len(self.queries) == 1:  # the rewritten question: nothing for the context
+                bundle.hits[0].node_id, bundle.hits[0].score = "chk:pdf/jampacker:0001", 0.1
+            return bundle.model_copy(update={"about_named_paper": self.about.pop(0)})
+
+    for about, asked in (([False, True], 1), ([True, False], 0)):
+        llm = StubLLMClient(responses=["JamPacker combines planning. [[src:pdf/jampacker]]"])
+        retrieve_flow = RetryRetrieveFlow(about)
+        flow = GenerateFlow(retrieve_flow=retrieve_flow, llm_client=llm)
+        flow._rewrite_query = lambda query, trace=None: query + " heuristics"
+        flow.generate_answer("how are boxes stacked in tight spaces")
+        assert len(retrieve_flow.queries) == 2 and llm.calls == asked
+
+
 def test_generate_answer_rerank_gate_reads_the_best_score_of_the_whole_pool() -> None:
     # A named paper's passages can replace the hit that held the best score (step 21); the gate
     # asks whether retrieval found anything related, so it reads the pool's best score.

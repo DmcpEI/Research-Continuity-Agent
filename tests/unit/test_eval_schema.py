@@ -387,7 +387,7 @@ def test_feature_rows_say_whether_every_expected_paper_was_retrieved() -> None:
                 )
                 for node_id in ("chk:pdf/a:0000", "chk:pdf/a:0001", "chk:pdf/c:0002")
             ]
-            return RetrievalBundle(query=query, hits=hits)
+            return RetrievalBundle(query=query, hits=hits, about_named_paper=True)
 
     class StubFlow:
         retrieve_flow = StubRetrieve()
@@ -407,6 +407,7 @@ def test_feature_rows_say_whether_every_expected_paper_was_retrieved() -> None:
     row = features.collect_row(StubFlow(), both)
     assert row["expected_source_hit"] is True and row["all_expected_sources_hit"] is False
     assert row["n_expected_sources"] == 2
+    assert row["about_named_paper"] is True  # run_scale: the rerank gate does not apply
     assert row["top_hit_sources"] == ["src:pdf/a", "src:pdf/a", "src:pdf/c"]
     found = features.collect_row(
         StubFlow(), both | {"expected_sources": ["src:pdf/a", "src:pdf/c"]}

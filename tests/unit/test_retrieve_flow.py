@@ -1202,6 +1202,26 @@ def test_a_question_about_one_named_paper_gets_every_slot_from_it(question) -> N
     assert _hits_for(question, [*pool, "chk:pdf/automata:0003"]) == REVIEW_PASSAGES[:5]
 
 
+def test_the_bundle_says_when_the_question_is_about_one_named_paper_that_was_found() -> None:
+    # Step 48: the rerank gate reads it.
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+
+    def about(question, limit=3, pool=pool, within=REVIEW_PASSAGES):
+        flow = _flow_for_named_paper(pool, {"src:pdf/review": within})
+        return flow.retrieve(question, limit=limit).about_named_paper
+
+    assert about("What sensors does the freight packing review cover?") is True
+    assert about("What sensors do packing robots use?") is False
+    assert about("What do other papers say about gaps in the freight packing review?") is False
+    assert about("How do the freight packing review and SayPlan treat planning?") is False
+    assert about("How many people took part in the freight study?") is False
+    # named, but none of its passages is in the hits
+    assert about("What does the freight packing review cover?", 1, pool[1:]) is False
+    assert about("What does the freight packing review cover?", 3, pool[1:], []) is False
+    # its weak hit from the pool, which the context may leave out, is no passage found inside it
+    assert about("What does the freight packing review cover?", 3, pool, []) is False
+
+
 def test_the_best_passage_of_another_paper_keeps_the_first_slot() -> None:
     # The question may be about it too (cross-004), or the name may be a wrong match.
     pool = ["chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]

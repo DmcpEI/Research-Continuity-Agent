@@ -419,6 +419,9 @@ class RetrievalBundle(BaseModel):
     # Best rerank score over the whole reranked pool. A named paper's passages can replace the
     # hit that held it (step 21), so the hits alone can understate what retrieval found.
     rerank_max: float | None = None
+    # The question names one paper and no other (asks_only_about), and passages found inside that
+    # paper are in the hits: there is something related, whatever the reranker says (step 48).
+    about_named_paper: bool = False
 
     def top_rerank_score(self) -> float | None:
         """What the rerank gate reads: the best score of the reranked pool and of the hits (a
@@ -608,8 +611,10 @@ class RetrieveFlow:
 
         rerank_error: str | None = None  # read by truncate: set if the pool rerank fails
         rerank_max: float | None = None
+        about: str | None = None  # set by truncate: the one paper the question is about
 
         def truncate(hits: list[RetrievalHit], n: int) -> list[RetrievalHit]:
+            nonlocal about
             hits = demote_back_matter(hits, query)
             top = (
                 reserve_new_source(hits, n, reserve_floor, not asks_for_references(query))
@@ -633,6 +638,8 @@ class RetrieveFlow:
                     and len(named) == 1
                     and asks_only_about(query, (source_id, rest), titles, top)
                 )
+                if alone:
+                    about = source_id
                 names = name_terms(query, STOPWORDS)
                 others = {
                     name
@@ -713,6 +720,11 @@ class RetrieveFlow:
             trace=trace,
             rerank_error=rerank_error,
             rerank_max=rerank_max,
+            # Only placed passages: GenerateFlow keeps those in the context whatever they score.
+            about_named_paper=any(
+                hit.metadata.get("named_paper") and _source_of(hit.node_id) == about
+                for hit in final_hits
+            ),
         )
 
     def _fill_named_slots(
