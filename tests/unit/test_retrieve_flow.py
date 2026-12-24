@@ -1299,13 +1299,13 @@ def test_the_bundle_says_when_the_question_is_about_one_named_paper_that_was_fou
     assert about("What does the freight packing review cover?", 3, pool, []) is False
 
 
-def test_the_best_passage_of_another_paper_keeps_the_first_slot() -> None:
-    # The question may be about it too (cross-004), or the name may be a wrong match.
+def test_another_papers_best_passage_does_not_keep_the_first_slot() -> None:
+    # Step 50: its facts were given as the named paper's.
     pool = ["chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]
 
     hits = _hits_for("What is the freight packing review about?", pool, limit=3)
 
-    assert hits == ["chk:pdf/sgvl:0001", *REVIEW_PASSAGES[:2]]
+    assert hits == REVIEW_PASSAGES[:3]
     assert _hits_for("What is the freight packing review about?", pool, limit=1) == pool[:1]
 
 
@@ -1393,6 +1393,43 @@ def test_a_name_only_another_papers_passage_holds_keeps_that_papers_slot() -> No
     assert hits() == REVIEW_PASSAGES[:3]
 
 
+@pytest.mark.parametrize(
+    ("question", "alone"),
+    [
+        ("In the freight packing review, what is the SG-VL score?", True),
+        (
+            'In the paper "Comprehensive Review of Robotized Freight Packing": what SG-VL score?',
+            True,
+        ),
+        ("According to the freight packing review, how good is SG-VL?", True),
+        ("What does SG-VL score in the freight packing review?", False),
+        ("Do the freight packing review and SG-VL both use suction?", False),
+        ("In the freight packing review and in SayPlan, how good is SG-VL?", False),
+        ("In what way does the freight packing review differ from SG-VL?", False),
+        ("Suction, in the freight packing review: does SG-VL use it?", False),
+        # a comparison may need the other paper
+        ("In the freight packing review, how do the methods compare with SG-VL?", False),
+        ("In the freight packing review, how does the approach differ from SG-VL?", False),
+        ("In the freight packing review, is suction faster than SG-VL?", False),
+        ("In the freight packing review, is suction the same as in SG-VL?", False),
+        ("In the freight packing review, unlike in SG-VL, is suction used?", False),
+        ("In the freight packing review, how good is it against SG-VL?", False),
+        ("In the freight packing review, which is better, theirs or SG-VL?", False),
+    ],
+)
+def test_names_in_a_question_that_opens_with_the_paper_are_things_in_that_paper(
+    question, alone
+) -> None:
+    # Step 50: GSM8K or SVM, found only in another paper's passages, kept up to four of them.
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+    texts = {"chk:pdf/sgvl:0001": "We call it SG-VL."}
+    flow = _flow_for_named_paper(pool, {"src:pdf/review": REVIEW_PASSAGES}, texts=texts)
+
+    hits = [hit.node_id for hit in flow.retrieve(question, limit=3).hits]
+
+    assert hits == (REVIEW_PASSAGES[:3] if alone else [REVIEW_PASSAGES[0], *pool[1:]])
+
+
 @pytest.mark.parametrize("kind", ["study", "benchmark", "review"])
 def test_one_common_word_does_not_name_a_paper_well_enough_to_take_the_slots(kind) -> None:
     # "the user study", "the KITTI benchmark": the only title with that word is an accident.
@@ -1430,13 +1467,23 @@ def test_a_short_name_alone_still_takes_one_slot() -> None:
     assert [h.node_id for h in hits] == [*pool[:3], "chk:pdf/sayplan:0040"]
 
 
-def test_a_named_paper_with_few_passages_leaves_the_rest_to_the_others() -> None:
+def test_a_named_paper_with_few_passages_is_read_alone() -> None:
     pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", "chk:pdf/automata:0003"]
     flow = _flow_for_named_paper(pool, {"src:pdf/review": [f"{REVIEW}:0001", f"{REVIEW}:0000"]})
 
     hits = flow.retrieve("What is the freight packing review about?", limit=4).hits
 
-    assert [h.node_id for h in hits] == [f"{REVIEW}:0001", f"{REVIEW}:0000", *pool[1:3]]
+    assert [h.node_id for h in hits] == [f"{REVIEW}:0001", f"{REVIEW}:0000"]
+
+
+def test_the_named_papers_own_hits_fill_the_slots_its_search_could_not() -> None:
+    # Other papers' hits used up those slots before they were left out.
+    pool = ["chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002", f"{REVIEW}:0000", f"{REVIEW}:0001"]
+    flow = _flow_for_named_paper(pool, {"src:pdf/review": [f"{REVIEW}:0007"]})
+
+    hits = flow.retrieve("What is the freight packing review about?", limit=4).hits
+
+    assert [h.node_id for h in hits] == [f"{REVIEW}:0007", f"{REVIEW}:0000", f"{REVIEW}:0001"]
 
 
 def test_a_long_reference_list_does_not_take_the_named_papers_slots() -> None:
@@ -1459,18 +1506,18 @@ def test_reference_passages_take_as_many_slots_as_the_paper_held_and_one_when_it
     none_held = _hits_for(question, others, references, limit=3)
     two_held = _hits_for(question, [f"{REVIEW}:0000", f"{REVIEW}:0001", *others], references)
 
-    assert none_held == [others[0], REVIEW_PASSAGES[0], others[1]]
-    assert two_held[:2] == REVIEW_PASSAGES[:2]
-    assert REVIEW_PASSAGES[2] not in two_held
+    assert none_held == REVIEW_PASSAGES[:1]
+    # the paper's own ranked passages stay behind them
+    assert two_held == [*REVIEW_PASSAGES[:2], f"{REVIEW}:0000", f"{REVIEW}:0001"]
 
 
-def test_a_reference_list_does_not_take_other_papers_slots() -> None:
+def test_a_reference_list_does_not_push_out_the_papers_own_passages() -> None:
     pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
     question = "What is the freight packing review about?"
     references = {passage: "references" for passage in REVIEW_PASSAGES}
 
     # one reference passage, in the slot the paper held; its own ranked passage moves down one
-    assert _hits_for(question, pool, references, limit=3) == [REVIEW_PASSAGES[0], *pool[:2]]
+    assert _hits_for(question, pool, references, limit=3) == [REVIEW_PASSAGES[0], pool[0]]
     del references[REVIEW_PASSAGES[7]], references[REVIEW_PASSAGES[9]]
     body = [REVIEW_PASSAGES[7], REVIEW_PASSAGES[9]]
     assert _hits_for(question, pool, references, limit=3) == [*body, pool[0]]

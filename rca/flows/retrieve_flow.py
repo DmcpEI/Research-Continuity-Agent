@@ -345,6 +345,14 @@ def asks_only_about(
     return all(count > _RARE_IN_TITLES for count in held_by.values())
 
 
+# "In the paper X: ..." or "In the X paper, ..." with the name taken out: whatever else the
+# question names is something in that paper (step 50), unless it compares.
+_OPENS_WITH_PAPER = re.compile(r"(?:in|according\s+to)\s*[:,]", re.IGNORECASE)
+_COMPARES = re.compile(
+    r"\b(?:compar\w+|differ\w*|than|versus|vs|unlike|same|against|better)\b", re.IGNORECASE
+)
+
+
 def names_another_paper(rest: str, own: list[RetrievalHit], others: list[RetrievalHit]) -> bool:
     """Whether a coined name in the question is in a passage of others and in none of own: a paper
     the question means although no title holds the name (RoboFlamingo, MoMa-LLM)."""
@@ -757,11 +765,12 @@ class RetrieveFlow:
         other_papers: Collection[str] = (),
     ) -> list[RetrievalHit]:
         """The named paper's slots in top (the positions its hits hold, else the last one no paper
-        in held holds; every slot but another paper's first one when the question is about it
-        alone, step 42) get its own chunks, nearest to the rest of the question: the title in the
+        in held holds) get its own chunks, nearest to the rest of the question: the title in the
         question pulls the paper's opening first, while the passage that answers rarely holds
-        the title (step 21). The last of several slots goes to the best passage by the
-        names in the question (_with_names_last, step 45)."""
+        the title (step 21). When the question is about it alone, it gets every slot and other
+        papers' hits are left out, or their facts end up in the answer (steps 42 and 50). The last
+        of several slots goes to the best passage by the names in the question (_with_names_last,
+        step 45)."""
         if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
             return top
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
@@ -774,12 +783,16 @@ class RetrieveFlow:
         found = demote_back_matter(found, query)
         slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
         others = [hit for hit in top if _source_of(hit.node_id) != source_id]
-        if alone and not names_another_paper(rest, found[: len(top)], others):
+        alone = alone and (
+            (_OPENS_WITH_PAPER.match(rest) and not _COMPARES.search(rest))
+            or not names_another_paper(rest, found[: len(top)], others)
+        )
+        if alone:
             if not asks_for_references(query):
                 # A reference list only takes the slots the paper already held.
                 body = [hit for hit in found if hit.metadata.get("section") not in _BACK_MATTER]
                 found = found[: max(len(slots), len(body), 1)]
-            slots = sorted({*slots, *range(1, len(top))})
+            slots = list(range(len(top)))
         elif not slots:
             free = _free_slot(top, set(held))
             if free is None:
@@ -792,7 +805,12 @@ class RetrieveFlow:
             return top
         # Slots the search could not fill keep the paper's own hits, skipping any placed again.
         placed_ids = {hit.node_id for hit in found}
-        leftovers = [top[i] for i in slots if top[i].node_id not in placed_ids]
+        leftovers = [
+            top[i]
+            for i in slots
+            if top[i].node_id not in placed_ids
+            and not (alone and _source_of(top[i].node_id) != source_id)
+        ]
         fill = [*found, *leftovers]
         placed = {
             slot: (
@@ -809,6 +827,8 @@ class RetrieveFlow:
                 placed = {slot: scored.get(hit.node_id, hit) for slot, hit in placed.items()}
             except Exception:  # the pool's rerank already reported a failing reranker
                 pass
+        if alone:
+            return list(placed.values())
         return [placed.get(i, hit) for i, hit in enumerate(top)]
 
     def _with_names_last(

@@ -1723,7 +1723,7 @@ had never been measured. "Described" below is made from the title, "In the Tweet
 paper, ...", over the same QASPER questions.
 
 When the question is about the named paper alone, that paper now gets every slot but another
-paper's first one; the rule and its limits are in docs/ARCHITECTURE.md, 6f. Same cached query
+paper's first one (step 50 gives it that one too); the rule and its limits are in docs/ARCHITECTURE.md, 6f. Same cached query
 rewrites before and after, `qwen3.5:4b`, one run per version.
 
 Evidence in the context (answerable QASPER questions with text evidence; none lost it):
@@ -2202,7 +2202,7 @@ and of another one that does not have the answer. Only questions the gate refuse
   counts replies that give it among other numbers.
 - **Another paper** (bar: at most 5% give the thing as if the named paper said it): the 13 take a number
   from a third paper, usually the one that has the answer. Read one by one, 2 credit it to the named paper, 3 do not say whose it
-  is, and 8 do: 5 of 149, 3.4%.
+  is, and 8 do: 5 of 149, 3.4%. Step 50 leaves other papers' passages out of such questions.
 - **Price**: such a question takes an answer's time, 7 to 8 s, where the refusal came in under a second.
 - No golden or robotics question that names a paper was refused by the gate, so none changes.
 
@@ -2238,6 +2238,48 @@ the number. Bars written before:
 number is quoted. A title of up to 3 words counts only after "the paper" (or survey, review, benchmark, study): "cluster automata" in
 quotes is more often a term. Other additions to a file name (authors, a year, " (1)", a "-1" for a second
 file of the same name) are not left out, nor is a file named by the number alone given a title.
+
+## Another paper's facts in an answer about a named paper (step 50)
+
+Question: how often does an answer about one named paper give another paper's fact, and can it stop? With the code
+before this step, 281 table questions asked of a paper that does not have the answer got 17 shown answers, 15 of them
+citing another paper. Questions asked of the right paper had it too: none of 118 table answers, but 8 of 109 QASPER
+answers with the paper described ("What dimensions do the embeddings have?" about one paper, answered with another
+one's).
+
+**Cause.** Step 42 left the first slot to another paper when it ranked first, in case the name was a wrong match. And a
+coined name in the question (GSM8K, DPO) found only in another paper's passage turned the rule off, so up to four of five
+passages were other papers'. Now the named paper gets every slot and the others are left out; and when the question opens
+with the paper ("In the paper X: ..."), other names count as things in that paper, unless the question compares.
+
+**The test**, whole answers, one run per version, on questions and pairings not used to choose the rule. Bars written before:
+
+| | before | now | bar |
+|---|---:|---:|---|
+| 281 table questions asked of a paper without the answer: another paper's fact shown | 13 | 3 | 80% fewer: **missed, 77%** |
+| 131 table questions of the right paper: state the right value | 80 | 83 | at most 2 fewer |
+| 100 QASPER questions, paper described: answered citing it | 78 | 80 | at most 2 fewer |
+| ... shown answers citing another paper | 7 | 0 | 0 |
+| Two-paper questions of step 42 that have the second paper in the context | 41 | 41 | at least 41 |
+| Golden, identifier and robotics questions with an expected paper in the top 5 | 11 of 11 | 11 of 11 | as often |
+
+- **The missed bar.** The 3 left keep the old behaviour. Two hold "compared to" (the comparison words were added after the
+  independent review, below, before this run) and one names a second paper ("from the ICLR paper"). The rule was not
+  changed after seeing them. Of the 3, one says that the figure belongs to another paper.
+- **Right paper**: 3 values gained, none lost. Of the QASPER answers that changed, two got worse on reading: one no longer
+  names two baselines the old one listed, and one calls the dataset size not stated while giving it.
+- Golden, identifiers and robotics: 3 contexts changed; both answers stayed right and the refusal stayed a refusal.
+- **Live**, over `/chat` with 2,500 papers: of 4 questions that were mixed up in the test, the old code gave another paper's figure
+  for 3 and the new code refused all 4.
+
+**Limits.**
+- A second paper the rule does not notice is now lost. On 44 two-paper questions an independent reviewer wrote to break the
+  rule (stand-ins for the embeddings and the reranker), it is in the context for 30, against 33 before. Without the
+  comparison words it was 25.
+- A description that matches the wrong title ("the Llama paper", "the ImageNet paper") now costs the whole context; before,
+  one passage of another paper could still be there.
+- Openings such as "In the X paper's experiments", "Based on the X paper" or "In section 3 of ..." do not count as opening
+  with the paper, so a coined name there can still turn the rule off.
 
 ## Wrong-paper attribution (step 40c)
 
