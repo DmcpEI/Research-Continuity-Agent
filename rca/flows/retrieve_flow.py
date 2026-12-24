@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
+from itertools import pairwise
 from time import perf_counter
 from typing import Any
 
@@ -191,6 +192,20 @@ def _naming_words(match: re.Match[str]) -> list[str]:
     ]
 
 
+def _is_other_version(description: str, title: str) -> bool:
+    """Whether the description numbers a name and the title does not hold that number: "GPT-3" for
+    a paper on GPT-2 (step 51). Not a year, nor a count ("the last 2 packing papers")."""
+    title_words = set(TITLE_WORD_PATTERN.findall(title.lower()))
+    return any(
+        number.isdigit()
+        and len(number) < 4
+        and not name.isdigit()
+        and name not in _NOT_A_NAME
+        and title_words.isdisjoint({number, f"v{number}"})
+        for name, number in pairwise(TITLE_WORD_PATTERN.findall(description.lower()))
+    )
+
+
 def _without(query: str, match: re.Match[str]) -> str:
     return " ".join((query[: match.start()] + query[match.end() :]).split())
 
@@ -228,7 +243,13 @@ def named_reference(
         if len(matches) > 1:
             kind_word = "study" if kind.lower().startswith("stud") else kind.lower().rstrip("s")
             matches = [s for s in matches if kind_word in title_words[s]]
-        if words and len(matches) == 1:
+        # Checked last, so a number only ever takes a match away: the one title left that holds
+        # "GPT-4" may just use it.
+        if (
+            words
+            and len(matches) == 1
+            and not _is_other_version(match.group(1), titles[matches[0]])
+        ):
             return matches[0], _without(query, match)
     return None
 

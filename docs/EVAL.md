@@ -2281,6 +2281,22 @@ with the paper ("In the paper X: ..."), other names count as things in that pape
 - Openings such as "In the X paper's experiments", "Based on the X paper" or "In section 3 of ..." do not count as opening
   with the paper, so a coined name there can still turn the rule off.
 
+## "The GPT-4 paper" named a paper about GPT-2 (step 51)
+
+Found while checking which stored paper a short name picks (163 names of well-known models, datasets and methods, "What
+does the X paper report?"). Numbers in a description were ignored, so GPT-3 and GPT-4 named the one paper with GPT in
+its title, on GPT-2, among 225 papers and among the 25 of a real library, and LLaMA-2 named "Chapter-Llama" among
+2,500. Since step 50 that paper is then all the model reads. Now a number after a name has to be in the title as well.
+
+- Of 5 questions about those three names, 5 were refused before. Now the passages come from papers that discuss the
+  model: 1 gets the right answer (GPT-3, 175 billion parameters), 3 say what the library has and that it is not the paper itself, 1 is refused.
+- All 1,045 questions of the existing sets name the same paper as before, in the three libraries.
+- The first version filtered titles by number before counting them. An independent review showed that this made new wrong
+  matches ("the GPT-4 paper" then picked the one title that mentions GPT-4), so the number now only takes a match away.
+
+**Limits.** A title that leaves the number out or writes it differently ("COVID Detection", "Phase II") is no longer
+recognised by "COVID-19" or "Phase 2". "Qwen 2" still matches a title with "Qwen 2.5".
+
 ## Wrong-paper attribution (step 40c)
 
 Question: in step 25, `neg-025` said "ViLaIn is evaluated ... on a Franka Emika Panda robot arm"

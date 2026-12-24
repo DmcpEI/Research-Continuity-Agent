@@ -956,6 +956,50 @@ def test_a_quoted_term_equal_to_a_numbered_title_does_not_replace_the_paper_aske
         assert named_source(query, titles) == source, query
 
 
+def test_a_name_with_another_number_does_not_name_the_paper() -> None:
+    from rca.flows.retrieve_flow import named_source
+
+    titles = {
+        "src:pdf/gpt2": "Learning_to_Reason_A_Case_Study_of_Finetuning_GPT-2_into_a_Robot_Model",
+        "src:pdf/llama": "Chapter_Llama_Chaptering_Videos_2504.00072v1",
+        "src:pdf/gemma": "Gemma_3_Technical_Report",
+        "src:pdf/yolo": "Counting Birds with YOLO v8",
+        "src:pdf/cifar": "Label Noise in CIFAR-100",
+        "src:pdf/sam": "Segment Anything Model 2 for Video",
+        "src:pdf/grasp": "Grasping Fruit: A Survey",
+        "src:pdf/phi3": "Sorting_with_Phi_3_and_a_Camera",
+        "src:pdf/phi4": "Kitchens_Run_by_Phi_4",
+    }
+    for name, source in (
+        ("GPT-2", "src:pdf/gpt2"),
+        ("gpt 2", "src:pdf/gpt2"),
+        ("GPT", "src:pdf/gpt2"),
+        ("GPT-3", None),
+        ("GPT 4", None),
+        ("GPT-2 robot", "src:pdf/gpt2"),
+        ("GPT-3 robot", None),
+        ("Llama", "src:pdf/llama"),
+        ("Llama-2", None),
+        ("Gemma-3", "src:pdf/gemma"),
+        ("Gemma 2", None),
+        ("YOLO 8", "src:pdf/yolo"),
+        ("YOLO 11", None),
+        ("CIFAR-100", "src:pdf/cifar"),
+        ("CIFAR-101", None),
+        ("SAM 2", "src:pdf/sam"),  # initials, with the number elsewhere
+        # Two papers hold the name: the number does not pick the one that only uses it.
+        ("Phi", None),
+        ("Phi-4", None),
+        # Not a number of the name: a year, a count, a range of numbers.
+        ("grasping 2023", "src:pdf/grasp"),
+        ("2023 grasping", "src:pdf/grasp"),
+        ("2 grasping", "src:pdf/grasp"),
+        ("last 2 grasping", "src:pdf/grasp"),
+        ("2 3 grasping", "src:pdf/grasp"),
+    ):
+        assert named_source(f"What does the {name} paper report?", titles) == source, name
+
+
 def test_a_short_name_is_found_behind_the_arxiv_number_of_the_file_name() -> None:
     from rca.flows.retrieve_flow import short_named_sources
 
