@@ -2297,6 +2297,27 @@ its title, on GPT-2, among 225 papers and among the 25 of a real library, and LL
 **Limits.** A title that leaves the number out or writes it differently ("COVID Detection", "Phase II") is no longer
 recognised by "COVID-19" or "Phase 2". "Qwen 2" still matches a title with "Qwen 2.5".
 
+## A widely used term as a paper's name (step 52, not shipped)
+
+"The ImageNet paper" names the one stored title with ImageNet in it, here a study of satellite images, and since step 50 the
+model reads only that paper. At 2,500 papers this happens for 16 of 163 well-known names. The rule tried: when the only word of
+the description is one that passages of more than 20 papers use and the title does not start with it, other papers keep
+their places. Answers read one by one:
+
+| | before | with the rule |
+|---|---:|---:|
+| 23 questions about papers the library does not have ("the Sora paper"): the matched paper's facts passed off as that paper's | about 6 | 1 |
+| 45 table questions about the matched paper itself, named by such a word: right value | 23 | 19 |
+| ... refused | 5 | 11 |
+| ... shown answers citing another paper | 1 | 8 |
+
+It met its bars (half as many, at most 4 lost) and was still dropped. For a word with only a first capital, a name cannot be told
+from a topic: "the Reddit paper" and "the Twitter paper" probably mean the stored paper about them, and got vaguer answers. Limited to coined names (two
+capitals or a digit), where nothing was lost, the rule would apply to 50 names among 2,492 papers, about a dozen of them models
+or datasets, and to 9 among 225; none of the 163 names triggers it at the 25 of a real library.
+
+**Still open.** A description can name a paper the user did not mean, and the answer does not say which paper it was read as.
+
 ## Wrong-paper attribution (step 40c)
 
 Question: in step 25, `neg-025` said "ViLaIn is evaluated ... on a Franka Emika Panda robot arm"
