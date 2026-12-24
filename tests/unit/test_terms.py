@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
-from rca.retrieval.terms import query_terms, term_in_text
+from rca.retrieval.terms import name_terms, query_terms, term_in_text
 
 STOP = {"what", "does", "the", "in", "of", "is", "a"}
 
@@ -150,3 +152,37 @@ def test_characters_that_lengthen_when_lowercased_do_not_shift_the_window() -> N
 
     text = "\u0130" * 300 + " The JamPacker system. " + "w" * 600
     assert "JamPacker" in query_window({"jampacker"}, text, size=100)
+
+
+@pytest.mark.parametrize(
+    ("question", "names"),
+    [
+        ("In : what is the DVA of Fused encoder?", ["dva", "fused"]),
+        ("What does UniMiSS reach on Kinect data?", ["unimiss", "kinect"]),
+        (
+            "How does the VLM-only pipeline do in Table 3 at 2000 steps?",
+            ["table 3", "vlm-only", "table", "2000"],
+        ),
+        # a capital where a sentence starts says nothing
+        ("In : By how much did their model improve?", []),
+        ("In , Does it help? Results matter. Many do: Several", []),
+        ("which state-of-the-art baselines did they compare against", []),
+        ("Which does better? BERT.", ["bert"]),
+        ("In : UniMiSS or hrLDA; Kinect! Realsense", ["unimiss", "hrlda"]),
+        ("Kinect or LiDAR: is Kinect better?", ["kinect", "lidar"]),  # any place counts
+        ("does fusion help the Fusion model", ["fusion"]),
+        ("better vs. Kinect, e.g. Realsense, i.e. Orbbec", ["kinect", "realsense", "orbbec"]),
+        ("is kinect like PreKinect", ["prekinect"]),
+        ("results on" + " - " * 20 + "Kinect", ["kinect"]),
+        ("", []),
+    ],
+)
+def test_name_terms_are_the_words_written_as_names(question, names) -> None:
+    assert name_terms(question, {"what", "how"}) == names
+
+
+def test_name_terms_of_a_long_question_of_punctuation_are_found_quickly() -> None:
+    started = time.perf_counter()
+    assert name_terms("Say " + ":- " * 20_000 + "on Kinect", ()) == ["kinect"]
+    assert name_terms("Say Ab " * 3_000, ()) == ["say"]
+    assert time.perf_counter() - started < 1

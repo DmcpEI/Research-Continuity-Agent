@@ -1,16 +1,17 @@
-"""Column names for table rows whose header is in a passage before.
+"""Column names beside the numbers of a table's rows.
 
-Passages are cut by length, so a table's later rows can stand in a passage without its header, and
-a reader cannot tell which number is under which name. The header is looked up in the passages
-before, and each name is put beside its number: given only the header line, the model miscounts the
-columns of a wide table. Unless the header has exactly one name per column, all different, the text
-stays as it was: a wrong name is worse than a missing one.
+A small model that reads "ModelA 21.1 0.81" under a header miscounts the columns of a wide table, and
+a table's later rows can stand in a passage without the header, because passages are cut by length.
+So each number gets its name, from the header in the passage or in one of the passages before.
+Unless the header has exactly one name per column, all different, the text stays as it was: a wrong
+name is worse than a missing one.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from itertools import islice
 from typing import NamedTuple
 
 from rca.extractors.table_headers import _CAPTION, _has_values, _number_cells, _Word
@@ -31,13 +32,15 @@ _ROW_LABEL = re.compile(
     r"|classifier|attack|loss)s?\b",
     re.IGNORECASE,
 )
-_SENTENCE = re.compile(r"[a-z]{3,}\.$|,(\s|$)")
+# A sentence, a line such as "Task: Captioning", or arrows in front of their names ("Method ↑ PCC ↓ MAE")
+_NO_HEADER = re.compile(r"[a-z]{3,}\.$|,(\s|$)|^\S+:|^\S+ [↑↓]")
 # No name of a number column: a word of a sentence, or a name for words (then a column is missing or
 # split, and the names after it are out of step)
 _NO_NAME = re.compile(
-    r"(the|are|was|were|than|and|does|not|to|in|of|on|with|for|that|this|we|from|by|more|which|when)"
+    r"(the|are|was|were|than|and|does|not|to|in|of|on|with|for|that|this|we|from|by|more|which|when"
+    r"|per|under)"
     r"|(method|model|data|dataset|backbone|type|task|name|split|metric|venue|language|modality|encoder"
-    r"|decoder|llm)s?",
+    r"|decoder|llm|setting|rate|change|length)s?",
     re.IGNORECASE,
 )
 _UNIT = re.compile(r"[↑↓]|\([^()\s]*\)")  # "PSNR ↑", "Acc (%)": part of the name before it
@@ -50,14 +53,22 @@ class _Line(NamedTuple):
 
 
 def with_column_names(text: str, before: Iterable[str]) -> str | None:
-    """`text` with the names of its first rows' columns beside their numbers ("ModelA: PSNR = 21.1,
-    SSIM = 0.81"), or None when it starts no table, has the header itself, or the header is unclear.
+    """`text` with the names of its tables' columns beside their numbers ("ModelA: PSNR = 21.1,
+    SSIM = 0.81"), or None when no row has a clear header.
 
-    `before` gives the passages before it, nearest first; only as many as needed are taken."""
-    if _first_row(_lines(text), 0) is None:
-        return None
+    `before` gives the passages before it, nearest first; they are only read while the first rows
+    have no header."""
     whole, at = text, 0
-    for _, previous in zip(range(MAX_BACK), before):
+    passages = islice(before, MAX_BACK)
+    while True:
+        lines = _lines(whole)
+        names = _names_of_rows(lines)
+        first = _first_row(lines, at)
+        if first is None:
+            return None
+        previous = None if first in names else next(passages, None)
+        if previous is None:
+            break
         shared = next(
             (
                 n
@@ -68,17 +79,17 @@ def with_column_names(text: str, before: Iterable[str]) -> str | None:
         )
         above = previous[: len(previous) - shared] if shared else previous + "\n"
         whole, at = above + whole, at + len(above)
-        lines = _lines(whole)
-        names, rows, look_further = _table_over(lines, at)
-        if names:
-            shown = "\n".join(
-                _named(line, names) if index in rows else line.text[max(0, at - line.start) :]
-                for index, line in enumerate(lines)
-                if line.start + len(line.text) >= at
-            )
-            return shown if len(shown) <= MAX_SHOWN else None
-        if not look_further:
-            return None
+    names = {row: named for row, named in names.items() if lines[row].start >= at}
+    while names:
+        shown = "\n".join(
+            _named(line, names[index]) if index in names else line.text[max(0, at - line.start) :]
+            for index, line in enumerate(lines)
+            if line.start + len(line.text) >= at
+        )
+        if len(shown) <= MAX_SHOWN:
+            return shown
+        last = names[max(names)]  # too long: the last table keeps its bare numbers
+        names = {row: named for row, named in names.items() if named is not last}
     return None
 
 
@@ -100,57 +111,64 @@ def _first_row(lines: list[_Line], at: int) -> int | None:
     )
 
 
-def _table_over(lines: list[_Line], at: int) -> tuple[list[str], set[int], bool]:
-    """(column names, the rows from `at` on, False), or ([], set(), whether the header can still
-    be further up than these lines)."""
-    nothing: tuple[list[str], set[int], bool] = ([], set(), False)
-    first = _first_row(lines, at)
-    if first is None:
-        return nothing
-    count = len(lines[first].cells)
-    below, gap = {first}, 0
-    for index in range(first + 1, len(lines)):
-        if len(lines[index].cells) == count:
-            below.add(index)
-            gap = 0
+def _names_of_rows(lines: list[_Line]) -> dict[int, list[str]]:
+    """The names of the number columns, for each row under a header that has one for each."""
+    found: dict[int, list[str]] = {}
+    for start, header in enumerate(lines):
+        names = _names(header)
+        if not names:
             continue
-        gap += 1
-        text = lines[index].text
-        if gap > _MAX_GAP or _CAPTION.match(text) or _names(lines[index], count):
-            break
-    above, gap = 0, 0
-    for index in range(first - 1, -1, -1):
-        line = lines[index]
-        if len(line.cells) == count:
-            above += 1
-            gap = 0
-        elif names := _names(line, count):
-            enough = line.start < at and above + len(below) >= 3
-            values = sum(_has_values(_row_name(lines[row]).split()) for row in below)
-            return (names, below, False) if enough and 2 * values <= len(below) else nothing
-        else:
+        rows, gap = [], 0
+        for index in range(start + 1, len(lines)):
+            line = lines[index]
+            if len(line.cells) == len(names):
+                rows.append(index)
+                gap = 0
+                continue
             gap += 1
-            if gap > _MAX_GAP or _CAPTION.match(line.text):
-                return nothing
-    return [], set(), True
+            if (
+                gap > _MAX_GAP
+                or _CAPTION.match(line.text)
+                or _names(line)
+                or _second_header(line, len(names))
+            ):
+                break
+        values = sum(_has_values(_row_name(lines[row]).split()) for row in rows)
+        if len(rows) >= 3 and 2 * values <= len(rows):
+            found.update(dict.fromkeys(rows, names))
+    return found
 
 
-def _names(line: _Line, count: int) -> list[str]:
-    """The names of `count` number columns if the line is a header with one for each and one for the
+def _names(line: _Line) -> list[str]:
+    """The names of the number columns if the line is a header with one for each and one for the
     rows, all different; else nothing."""
     if line.text.startswith("Columns: "):  # rebuilt by rca/extractors/table_headers.py
         names = [name.strip() for name in line.text[9:].split("|")]
-    elif not _ROW_LABEL.match(line.text) or _SENTENCE.search(line.text):
+    elif not _ROW_LABEL.match(line.text) or _NO_HEADER.search(line.text):
         return []
     else:
-        names = []
-        for word in line.text.split():
-            if names and _UNIT.fullmatch(word):
-                names[-1] += f" {word}"
-            else:
-                names.append(word)
-    fits = len(set(names)) == len(names) == count + 1
-    return names[1:] if fits and all(map(_is_name, names[1:])) else []
+        names = _words(line)
+    row = len(line.cells) == len(names) - 1  # "Parameters 7.5M 8M 11.5M"
+    clear = len(names) >= 3 and len(set(names)) == len(names) and not row
+    return names[1:] if clear and all(map(_is_name, names[1:])) else []
+
+
+def _words(line: _Line) -> list[str]:
+    """The words of a line, each with the arrow or unit after it."""
+    words: list[str] = []
+    for word in line.text.split():
+        if words and _UNIT.fullmatch(word):
+            words[-1] += f" {word}"
+        else:
+            words.append(word)
+    return words
+
+
+def _second_header(line: _Line, count: int) -> bool:
+    """Whether a line that is no row has one word per number column: then the header above it is
+    the upper half of one, or the rows below are another table's."""
+    words = _words(line)
+    return len(words) == count and all(re.search(r"[^\W\d_]", word) for word in words)
 
 
 def _is_name(name: str) -> bool:

@@ -401,3 +401,38 @@ def test_graph_store_finds_an_identifier_written_with_a_suffix(tmp_path) -> None
 
     assert {n.id for n in store.search_nodes("What is V4?")} == {"chk:pdf/p:0001", "chk:pdf/p:0002"}
     assert [n.id for n in store.search_nodes("What does Table 3 show?")] == ["chk:pdf/p:0003"]
+
+
+def test_graph_store_searches_inside_one_source(tmp_path) -> None:
+    # Step 45: a named paper's last slot goes to its passage that holds the question's names.
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    store.upsert_node(Node(id="src:pdf/p", kind=NodeKind.paper, title="P", text="PSNR of ModelA"))
+    for node_id, text in [
+        ("chk:pdf/p:0001", "PSNR is a measure of image quality used in many papers"),
+        ("chk:pdf/p:0002", "ModelA 21.1 0.81 PSNR SSIM"),
+        ("chk:pdf/p:0003", "nothing here"),
+        ("chk:pdf/p-2:0001", "ModelA PSNR"),
+        ("chk:pdf/pa:0001", "ModelA PSNR"),
+        ("chk:pdf/p/x:0001", "ModelA PSNR"),
+        ("chk:pdf/a:0001", "ModelA PSNR"),
+    ]:
+        store.upsert_node(Node(id=node_id, kind=NodeKind.chunk, title="T", text=text))
+
+    question = "What is the PSNR of ModelA?"
+    found = store.search_nodes(question, source_id="src:pdf/p")
+    assert [node.id for node in found] == ["chk:pdf/p:0002", "chk:pdf/p:0001"]
+    assert [n.id for n in store.search_nodes(question, limit=1, source_id="src:pdf/p")] == [
+        "chk:pdf/p:0002"
+    ]
+    assert store.search_nodes(question, source_id="src:pdf/missing") == []
+
+
+def test_a_query_of_short_quoted_words_searches_without_an_error(tmp_path) -> None:
+    # No term is left of it, so the text itself was searched, and its quote ended the phrase:
+    # what remains of 'In the paper "<title>": "is"?' once the name is taken out.
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    store.upsert_node(Node(id="chk:pdf/p:0001", kind=NodeKind.chunk, title="T", text="it is so"))
+
+    for query in ('"is"', '"', 'In : "is"?', "*", "(is", "is\x00", "\x00"):
+        store.search_nodes(query)
+        store.search_nodes(query, source_id="src:pdf/p")

@@ -608,7 +608,8 @@ def test_rows_without_their_header_get_its_names_from_the_passage_before() -> No
     by_id = {hit.node_id: hit for hit in flow.retrieve("PSNR of ModelE", limit=5).hits}
 
     first, second = by_id["chk:pdf/demo:0001"], by_id["chk:pdf/demo:0002"]
-    assert first.named_text is None and first.shown_text() == texts[1]
+    assert "\nModelA: PSNR = 20.10" in first.shown_text()  # its header is above it (step 44)
+    assert by_id["chk:pdf/demo:0000"].text == texts[0] and first.text == texts[1]
     assert second.text == texts[2]  # what the library stores, not what is shown
     assert second.shown_text().split("\n")[1] == "ModelE: PSNR = 24.10, SSIM = 0.84, LPIPS = 0.14"
 
@@ -842,7 +843,7 @@ def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
             ]
 
     class StubGraphStore:
-        def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
+        def search_nodes(self, query: str, limit: int = 10, source_id=None) -> list[Node]:
             return []
 
         def get_node(self, node_id: str) -> Node | None:
@@ -887,7 +888,7 @@ def test_named_reference_reads_a_quoted_title_and_returns_the_rest_of_the_questi
     assert named_reference("How do VLMs help robots?", TITLES) is None
 
 
-def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None):
+def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None, word_ids=()):
     sections = sections or {}
     texts = texts or {}
 
@@ -914,8 +915,13 @@ def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None):
             ]
 
     class StubGraphStore:
-        def search_nodes(self, query, limit=10):
-            return []
+        words_query: tuple[str, str] | None = None
+
+        def search_nodes(self, query, limit=10, source_id=None):
+            if source_id is None:
+                return []
+            self.words_query = (query, source_id)
+            return [self.get_node(i) for i in word_ids[:limit]]
 
         def get_node(self, node_id):
             if node_id.startswith("src:"):
@@ -989,6 +995,97 @@ def test_retrieve_fills_the_named_papers_slots_with_its_own_best_passages() -> N
     # a placed passage keeps the fused score of its slot and carries a rerank score
     assert hits[0].score == 0.9 and "rerank_score" in hits[0].metadata
     assert hits[0].text == f"text of {survey}:0042"
+
+
+def _hits_with_words(question, word_ids, limit=5, near=6, sections=None):
+    """The survey's hits when only it is in the pool; word_ids are what a search by words finds."""
+    survey = f"chk:{SURVEY[4:]}"
+    flow = _flow_for_named_paper(
+        [f"{survey}:{i:04d}" for i in range(20, 25)],
+        [f"{survey}:000{i}" for i in range(1, near + 1)],
+        sections=sections,
+        word_ids=word_ids,
+    )
+    hits = flow.retrieve(question, limit=limit).hits
+    return [int(h.node_id[-4:]) for h in hits], flow.graph_store.words_query
+
+
+def test_a_named_papers_last_slot_goes_to_the_passage_with_the_questions_names() -> None:
+    # Step 45: a table's rows are mostly numbers, so the vector search ranked them out of the slots.
+    table, near = f"chk:{SURVEY[4:]}:0042", f"chk:{SURVEY[4:]}:0002"
+    question = "What does the VLM survey report as the accuracy of UniMiSS on Kinect data?"
+
+    assert _hits_with_words(question, [table]) == ([1, 2, 3, 4, 42], ("unimiss kinect", SURVEY))
+    # a passage the vectors already placed does not take a second slot, the next one does
+    assert _hits_with_words(question, [near, table])[0] == [1, 2, 3, 4, 42]
+    assert _hits_with_words(question, [near])[0] == [1, 2, 3, 4, 5]
+    assert _hits_with_words(question, [table], near=0)[0][0] == 42
+    # already the last of the nearest: it stays
+    last = f"chk:{SURVEY[4:]}:0005"
+    assert _hits_with_words(question, [last, table])[0] == [1, 2, 3, 4, 5]
+    assert _hits_with_words(question, [table], limit=2)[0] == [1, 42]
+
+
+def test_another_named_paper_is_no_name_to_search_for_in_this_one() -> None:
+    # The survey's last slot went to its passage about AutoBag, not to one about its own inputs.
+    survey = f"chk:{SURVEY[4:]}"
+    pool = [f"{survey}:{i:04d}" for i in range(20, 24)] + ["chk:pdf/autobag:0001"]
+    titles = {**TITLES, "src:pdf/autobag": "AutoBag: Learning to Open Plastic Bags"}
+
+    def ask(question):
+        flow = _flow_for_named_paper(
+            pool, [f"{survey}:000{i}" for i in range(1, 7)], word_ids=[f"{survey}:0042"]
+        )
+        flow.graph_store.list_source_titles = lambda: titles
+        flow.retrieve(question, limit=5)
+        return flow.graph_store.words_query
+
+    assert ask("What inputs do the VLM survey and AutoBag each rely on?") is None
+    # with another name in the question, AutoBag may be the row of a table
+    found = ask("What does the VLM survey report as the PSNR of AutoBag?")
+    assert found == ("psnr autobag", SURVEY)
+
+
+def test_a_table_the_names_bring_in_is_shown_with_its_column_names() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    header = "Table 1: results\nMethod PSNR SSIM LPIPS\nAlpha 20.1 0.80 0.10\nBeta 21.1 0.81 0.11"
+    rows = "Gamma 22.1 0.82 0.12\nUniMiSS 23.1 0.83 0.13\nDelta 24.1 0.84 0.14"
+    flow = _flow_for_named_paper(
+        [f"{survey}:{i:04d}" for i in range(20, 25)],
+        [f"{survey}:000{i}" for i in range(1, 7)],
+        texts={f"{survey}:0041": header, f"{survey}:0042": rows},
+        word_ids=[f"{survey}:0042"],
+    )
+    hit = flow.retrieve("What does the VLM survey report as the SSIM of UniMiSS?", limit=5).hits[-1]
+    assert hit.node_id == f"{survey}:0042" and hit.text == rows
+    assert "UniMiSS: PSNR = 23.1, SSIM = 0.83, LPIPS = 0.13" in hit.shown_text()
+
+
+def test_everyday_words_do_not_change_a_named_papers_slots() -> None:
+    # "much", "did", "their" found prose, which pushed out the tables the vectors had found.
+    table = f"chk:{SURVEY[4:]}:0042"
+    question = "By how much did their model improve in the VLM survey?"
+    assert _hits_with_words(question, [table]) == ([1, 2, 3, 4, 5], None)
+
+
+def test_a_named_paper_with_one_slot_keeps_its_nearest_passage() -> None:
+    survey = f"chk:{SURVEY[4:]}"
+    pool = ["chk:pdf/sgvl:0001", f"{survey}:0000", "chk:pdf/sgvl:0002"]
+    flow = _flow_for_named_paper(pool, [f"{survey}:0001"], word_ids=[f"{survey}:0042"])
+    hits = flow.retrieve("SGVL and the VLM survey on UniMiSS?", limit=3).hits
+    assert [h.node_id for h in hits] == [pool[0], f"{survey}:0001", pool[2]]
+
+
+def test_a_reference_list_holding_the_names_is_passed_over_unless_asked_for() -> None:
+    references, table = f"chk:{SURVEY[4:]}:0041", f"chk:{SURVEY[4:]}:0042"
+    contents = f"chk:{SURVEY[4:]}:0040"
+    sections = {references: "references", contents: "contents"}
+    question = "What does the VLM survey report as the accuracy of UniMiSS?"
+    found = _hits_with_words(question, [contents, references, table], sections=sections)[0]
+    assert found == [1, 2, 3, 4, 42]
+    question = "Where does the VLM survey cite UniMiSS?"
+    found = _hits_with_words(question, [references, table], sections=sections)[0]
+    assert found == [1, 2, 3, 4, 41]
 
 
 def test_retrieve_places_a_named_paper_the_candidate_pool_missed() -> None:

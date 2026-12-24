@@ -495,9 +495,9 @@ Rules:
         """Format retrieved hits into a context block for the prompt.
 
         Each header gives the block a number and spells out its citation tag, so the model cites
-        instead of writing uncited prose; the number is mapped back to the hit's id afterwards. The body is the full node text (table rows with
-        their column names when the header is in another passage), not the 240-character excerpt:
-        answers often sit past that cut.
+        instead of writing uncited prose; the number is mapped back to the hit's id afterwards. The
+        body is the full node text (table rows with their column names when the header is clear),
+        not the 240-character excerpt: answers often sit past that cut.
         """
         lines = []
         for number, hit in enumerate(hits, start=1):

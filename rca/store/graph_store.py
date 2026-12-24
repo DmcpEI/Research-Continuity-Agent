@@ -719,29 +719,37 @@ class GraphStore:
             ).fetchone()
         return int(row[0])
 
-    def search_nodes(self, query: str, limit: int = 10) -> list[Node]:
+    def search_nodes(self, query: str, limit: int = 10, source_id: str | None = None) -> list[Node]:
+        """Nodes holding a word of the query, best BM25 score first; only the passages of one
+        source with source_id (step 45)."""
         tokens = self._tokenize_query(query)
         if not tokens:
             stripped = query.strip()
             if not stripped:
                 return []
-            tokens = [stripped.lower()]
+            # A quote would end the phrase, a NUL the whole expression.
+            tokens = [stripped.lower().replace('"', '""').replace("\x00", " ")]
 
         # Identifiers as prefixes: the index keeps "._-+" inside tokens, so "V4+DMA" and a
         # sentence-final "V4." are tokens of their own that the phrase "v4" does not find.
         match_query = " OR ".join(
             f'"{token}"*' if is_identifier(token) else f'"{token}"' for token in tokens
         )
+        within, bounds = "", []
+        if source_id is not None:
+            # IDs from "chk:<name>:" up to "chk:<name>;", the character after ":"
+            passages = f"chk:{source_id.removeprefix('src:')}"
+            within, bounds = "AND n.id >= ? AND n.id < ?", [f"{passages}:", f"{passages};"]
         with self.connect() as connection:
             rows = connection.execute(
-                """
+                f"""
                 SELECT n.id, n.kind, n.title, n.text, n.metadata, n.created_at
                 FROM nodes_fts
                 JOIN nodes AS n ON n.rowid = nodes_fts.rowid
-                WHERE nodes_fts MATCH ?
+                WHERE nodes_fts MATCH ? {within}
                 ORDER BY bm25(nodes_fts), n.created_at DESC
                 LIMIT ?
                 """,
-                (match_query, limit),
+                (match_query, *bounds, limit),
             ).fetchall()
         return self._rows_to_nodes(rows)

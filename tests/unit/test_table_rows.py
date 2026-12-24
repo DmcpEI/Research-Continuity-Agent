@@ -1,4 +1,4 @@
-"""Rows cut off from their table's header get each number's column name from the passages before."""
+"""Each number of a table's rows gets its column's name, from the passage or the ones before."""
 
 import time
 
@@ -73,19 +73,44 @@ def test_names_do_not_pass_a_caption_into_the_next_table() -> None:
     assert with_column_names(table(*ROWS[5:]), [table("Intro.", unread)]) is None
 
 
-def test_a_passage_with_its_own_header_stays_as_it_is() -> None:
+def test_rows_under_a_header_in_the_same_passage_get_its_names() -> None:
+    # Step 44: with the header in front of it the model still miscounts the columns.
+    text = table("We compare on three scenes.", HEADER, *ROWS[:3], "Table 2: Results.")
+
+    named = table("We compare on three scenes.", HEADER, *NAMED[:3], "Table 2: Results.")
+    assert with_column_names(text, []) == named
+
+
+def test_the_passages_before_do_not_name_rows_that_have_a_header() -> None:
     before = table("Model Accuracy Recall F1", *ROWS[:4], "Some prose between the two tables.")
 
-    assert with_column_names(table(HEADER, *ROWS[4:]), [before]) is None
+    assert with_column_names(table(HEADER, *ROWS[4:]), [before]) == table(HEADER, *NAMED[4:])
 
 
-def test_the_next_table_in_the_passage_keeps_its_numbers() -> None:
+def test_every_table_in_a_passage_gets_its_own_names() -> None:
     before = table("Intro.", HEADER, *ROWS[:3])
     second = "Model Accuracy Recall Precision"
 
     shown = with_column_names(table(*ROWS[3:5], second, *ROWS[5:]), [before])
 
-    assert shown == table(*NAMED[3:5], second, *ROWS[5:])
+    renamed = [r.replace("PSNR", "Accuracy").replace("SSIM", "Recall") for r in NAMED[5:]]
+    renamed = [r.replace("LPIPS", "Precision") for r in renamed]
+    assert shown == table(*NAMED[3:5], second, *renamed)
+
+
+def test_rows_without_a_header_look_back_although_a_later_table_has_one() -> None:
+    before = table("Intro.", HEADER, *ROWS[:3])
+    later = table("Table 2: Speed.", "Model BLEU chrF", "A 21 41", "B 22 42", "C 23 43")
+
+    shown = with_column_names(table(*ROWS[3:5], later), [before])
+
+    assert shown and shown.startswith(table(*NAMED[3:5], "Table 2: Speed.", "Model BLEU chrF"))
+    assert shown.endswith(
+        table("A: BLEU = 21, chrF = 41", "B: BLEU = 22, chrF = 42", "C: BLEU = 23, chrF = 43")
+    )
+    # Nothing further up fits: the later table still gets its names.
+    alone = with_column_names(table(*ROWS[3:5], later), ["Prose only."])
+    assert alone and alone.startswith(table(*ROWS[3:5])) and "A: BLEU = 21" in alone
 
 
 def test_a_long_table_is_followed_back_over_several_passages() -> None:
@@ -161,9 +186,16 @@ def test_a_rebuilt_header_gives_names_of_several_words() -> None:
         "Method PSNR SSIM LPIPS Time",  # one too many
         "Method PSNR SSIM PSNR",  # which PSNR?
         "Method Dataset PSNR SSIM",  # "Dataset" is over words, so the names are out of step
+        "Method Change PSNR SSIM",  # half of "Rate Change", as are the next one's words
+        "Method Length PSNR SSIM",
         "Approach (No Evidence Highlighting)",  # one name in three pieces
         "Method 88.4@ 82.1@ 82.2@",  # no names
         "10 20 30 40",  # the labels of an axis
+        "Parameters 7.5M 8M 11.5M",  # a row
+        "Task: PSNR SSIM LPIPS",  # a line about the rows under it
+        "Method ↑ PSNR ↑ SSIM ↓ LPIPS",  # arrows before the names: "PSNR ↑" would be SSIM's
+        "Dataset Images per class",  # a phrase
+        "Method Success Rate Time",  # one name in two pieces, and one missing
         "Isomap LLE t-SNE MDS",  # nothing over the row names: the first is a number's
         "→ Skate Float Contact",  # the second line of a header
         "Models improve translation quality.",  # a sentence that starts like a header
@@ -175,6 +207,42 @@ def test_a_line_without_one_clear_name_per_column_names_nothing(header) -> None:
     before = table("Prose that ends the section.", header, *ROWS[:3])
 
     assert with_column_names(table(*ROWS[3:]), [before]) is None
+
+
+@pytest.mark.parametrize("line", ["Indoor Outdoor Night", "PSNR ↑ SSIM (%) LPIPS"])
+def test_a_second_header_line_makes_the_first_unclear(line) -> None:
+    # Above the rows it is the lower half of a header in two lines; between rows, a new table's.
+    above = table("Method Ours Base Prior", line, *ROWS[:4])
+    assert with_column_names(above, []) is None
+
+    between = table(HEADER, *ROWS[:3], line, *ROWS[3:])
+    assert with_column_names(between, []) == table(HEADER, *NAMED[:3], line, *ROWS[3:])
+
+
+def test_lines_that_end_in_one_number_are_no_table() -> None:
+    lines = table("Task Overview", "Section 1", "Section 2", "Section 3")
+
+    shown = with_column_names(table(HEADER, *ROWS[:3], "", lines), [])
+
+    assert shown == table(HEADER, *NAMED[:3], "", lines)
+
+
+def test_a_new_header_ends_the_table_above_it() -> None:
+    # The second table has too few rows to get names; it must not get the first one's.
+    second = table("Model Accuracy Recall Precision", *ROWS[3:5])
+
+    shown = with_column_names(table(HEADER, *ROWS[:3], second), [])
+
+    assert shown == table(HEADER, *NAMED[:3], second)
+
+
+def test_a_wide_table_does_not_cost_the_first_one_its_names() -> None:
+    names = " | ".join(f"{'a long column name ' * 20}{i}" for i in range(3))
+    wide = table("Table 2: Speed.", f"Columns: Method | {names}", *ROWS[3:])
+
+    shown = with_column_names(table(HEADER, *ROWS[:3], wide), [])
+
+    assert shown == table(HEADER, *NAMED[:3], wide)
 
 
 def test_two_columns_need_a_label_over_the_row_names() -> None:

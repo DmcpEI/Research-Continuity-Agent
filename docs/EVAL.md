@@ -2011,8 +2011,7 @@ Stored text, ids, embeddings and saved cited passages do not change.
 
 No table was lost in either set. The rule was designed on the first set; the second (same papers, other
 rows and columns) was made later, but the last tightening of the rule came after it. The last row shows
-the model also miscounts columns when the header is there; naming those rows too was tried next (step 44)
-and not shipped.
+the model also miscounts columns when the header is there; those rows are named too since step 46.
 
 **Whole answers**, 2,500 papers, the 24 questions about a headerless row that reaches the context, one
 run each:
@@ -2042,12 +2041,14 @@ papers the rule was not written on (QASPER and golden), 18 of 18 named passages 
 
 **Known limits.** Still wrong: rows named only by a number ("Parameter 3 8.46%": the 3 is taken as a
 value), and a row with one empty cell whose name ends in a number. 68 of the 823 stay as stored because
-the named text would pass 3,600 characters. Tables of words, stacked headers that step 41t could not
+the named text would pass 3,600 characters (since step 46 only the last tables of such a passage do). Tables of words, stacked headers that step 41t could not
 rebuild and headers without a word over the row names get nothing. "Cited passages" shows the stored text,
 so the names the model read are not visible there. About half of the QASPER questions whose evidence is
 a table never get any part of that table into the context: a retrieval problem this does not touch.
 
-## Column names when the header is in the passage (step 44, not shipped)
+## Column names when the header is in the passage (step 44)
+
+Not shipped on its own; shipped together with step 45, see "Both table changes together" (step 46).
 
 Question: with its header in the same passage the model still reads one asked cell right only 75 of 110
 times. Do names beside the numbers help there too?
@@ -2076,7 +2077,9 @@ answer turned wrong, two QASPER replies became more hedged. Answers took as long
 was right 60 times of 60, but reading all 1,900 new headers found 22 wrong (1.2%), mostly a header in two
 lines of which one was read. Guards leave about 6 passages wrong.
 
-## Table rows that never reach the context (step 45, not shipped)
+## Table rows that never reach the context (step 45)
+
+Not shipped on its own; shipped together with step 44, see the next section.
 
 Question: when a question names its paper and asks for a number in a table, the row is often not among
 the passages the model gets. The paper's slots are filled by vector search, which ranks passages of
@@ -2113,6 +2116,46 @@ had a suitable table, too few to show a small gain. QASPER answers did not chang
 **What stands in the way now.** In the second set the row is in the context for 39 of 52 questions, and 18 are
 answered right. Of the other 21, the model refuses 11, gives another cell's value in 4 and no asked value in 2, and
 the rerank gate refuses 4 before the model is asked.
+
+## Both table changes together (step 46)
+
+Question: step 45 brings the asked table row into the context, step 44 puts the column names beside its
+numbers. Each missed its bar alone. Do answers improve with both?
+
+**Yes.** 200 new questions about one table cell, one per paper, among 2,500 papers, reworded by the local
+model without table numbers. Whole answers from `qwen3.5:4b`, one run each, the code before against both
+changes, with the bar written before the questions were made:
+
+| | before | both |
+|---|---:|---:|
+| States the right value | 79 | 108 |
+| Gives another cell of the row | 9 | 5 |
+| Gives no asked value, or another number | 16 | 20 |
+| Refused | 96 | 67 |
+| The asked row is in the context | 123 | 156 |
+| Median time | 6.9 s | 6.6 s |
+
+34 gained, 5 lost (sign test p < 0.001; the bar was p < 0.05). Answers without the right value stay at 25, so the gain
+comes from refusals. In four of the five losses the right, correctly named row was in the context and the
+model used another table of the same paper, a cost of showing more of them.
+
+**Nothing else got worse.** QASPER at 2,500 papers, title quoted: 96 → 95 of 117 answers cite their paper,
+5 of 12 unanswerable questions refused both times, 7.8 s both times. Of 198 golden and robotics questions
+20 get another context; read old against new, none went from right to wrong. A first run had one that did:
+the question asked about two papers, and the first one's last slot went to its passage *about* the second.
+Names of other papers in the question no longer count when they are the only names.
+
+**Limits.** The papers had been used in steps 43 to 45 (no others with a suitable table are left); the rows and
+columns had not. Tables whose header step 41t rebuilt are not in this set: their names were only checked by
+reading, all 88 such passages of the 225-paper library, none wrong. "States the right value" also counts
+answers that give other numbers beside it. With the row in the context, 25 of 156 questions are still
+refused by the rerank gate before the model is asked, and 13 by the model or the facts check.
+
+**A fault found on the way, not caused by this and not fixed here.** The first run lost the reranker after about 320
+retrievals in one process: "MPS backend out of memory". On a Mac the reranker's GPU memory grows with every new
+input size (1.2 to 6.8 GiB in 240 calls) and is not given back. The 45 questions concerned were asked again in a
+new process, and the table above has the reranker working for all 200. Runs of
+earlier steps were not checked for this.
 
 ## Wrong-paper attribution (step 40c)
 
@@ -2472,7 +2515,7 @@ What is true today, independent of any single artifact:
 - the split files cover that full corpus exactly
 - the eval schema tests pass against the updated corpus and split files
 - abstention is done by the facts check on hedged replies; the pre-generation rerank gate (`rerank_max <= -7.0` since step 19) only skips the model when retrieval found nothing related. An unanswerable question answered without any hedge passes both, so it is still the main open weakness
-- on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 74% of answerable questions when the paper is named (87/117, step 21; 26% when it is not named, measured before step 21), and the passage that answers is in the context for 47% (51/109): a named paper's slots now hold its passages nearest the rest of the question instead of its opening; 6 of 12 unanswerable QASPER questions are refused (two hedged partial replies pass the facts check). Since step 42 a question about one named paper reads mostly that paper: among 2,500 papers, answered citing its paper 98/117 (87/117 just before), evidence in the context 66/109
+- on questions written by others (QASPER, 40 unseen arXiv papers), RCA answers citing the right paper for 74% of answerable questions when the paper is named (87/117, step 21; 26% when it is not named, measured before step 21), and the passage that answers is in the context for 47% (51/109): a named paper's slots now hold its passages nearest the rest of the question instead of its opening (since step 46 the last one is chosen by the names in the question); 6 of 12 unanswerable QASPER questions are refused (two hedged partial replies pass the facts check). Since step 42 a question about one named paper reads mostly that paper: among 2,500 papers, answered citing its paper 98/117 (87/117 just before), evidence in the context 66/109
 - citation support is measured but not checked at answer time: on test, 22 of 79 cited sentences are not fully backed by their block; the best per-sentence check caught 77% of not-supported cited sentences (natural and swapped) at 4.1 s per answer, below the bar for a "Supported" badge
 - a human-authored external subset would still be stronger for bias reduction than self-authored or model-authored additions
 

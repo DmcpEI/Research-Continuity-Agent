@@ -16,6 +16,7 @@ from rca.config.settings import Settings, get_settings
 from rca.flows.retrieve_flow import RetrieveFlow
 
 # About one chunk; keeps five results within a small model's context across a few tool turns.
+# A table shown with its column names may be longer, up to table_rows.MAX_SHOWN.
 PASSAGE_CHARS = 1200
 
 

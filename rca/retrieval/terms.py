@@ -55,6 +55,34 @@ def query_terms(query: str, stopwords: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(terms))
 
 
+# Before a word whose capital says nothing: a sentence start (not after "vs." or "e.g."), or
+# 'In , What' (a paper's name taken out of "In the X paper, What").
+_SENTENCE_START = re.compile(
+    r"(?:^|(?<!\bvs)(?<!\be\.g)(?<!\bi\.e)\.|[?!:;])\W*(?:in\s*,\W*)?$", re.I
+)
+
+
+def name_terms(query: str, stopwords: Iterable[str]) -> list[str]:
+    """The query terms written as a name: with a digit, or somewhere with a capital after the
+    first letter (UniMiSS, DVA) or a first capital where no sentence starts (Kinect). A question
+    all in capitals or in Title Case has only names."""
+
+    def is_name(found: re.Match[str]) -> bool:
+        written, start = found.group(), found.start()
+        if any(ch.isupper() for ch in written[1:]):
+            return True
+        # The last characters are enough, and keep a long question of punctuation fast.
+        before = query[:start] if start <= 40 else "x" + query[start - 40 : start]
+        return written[0].isupper() and not _SENTENCE_START.search(before)
+
+    return [
+        term
+        for term in query_terms(query, stopwords)
+        if any(ch.isdigit() for ch in term)
+        or any(map(is_name, re.finditer(rf"(?<![A-Za-z0-9]){re.escape(term)}", query, re.I)))
+    ]
+
+
 def is_identifier(term: str) -> bool:
     """A term with a digit or a joiner (v4, yolo+vlm, table 3): written in many ways."""
     return any(ch.isdigit() for ch in term) or bool(_JOINERS.search(term))

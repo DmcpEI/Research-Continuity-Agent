@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from time import perf_counter
 from typing import Any
 
@@ -12,12 +12,12 @@ from pydantic import BaseModel, Field
 
 from rca.config.settings import Settings, get_settings
 from rca.contracts.ids import is_chunk_id, make_chunk_id
-from rca.contracts.nodes import Edge, EdgeKind
+from rca.contracts.nodes import Edge, EdgeKind, Node
 from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
 from rca.retrieval.query_classifier import QueryType
 from rca.retrieval.reranker import CrossEncoderReranker
 from rca.retrieval.table_rows import with_column_names
-from rca.retrieval.terms import query_terms, term_in_text
+from rca.retrieval.terms import name_terms, query_terms, term_in_text
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorQueryResult, VectorStore
 
@@ -386,14 +386,27 @@ class RetrievalHit(BaseModel):
     # calibrated on it); `text` is the full node text.
     excerpt: str
     text: str = ""
-    # `text` with each number of a table's rows named, when the table's header is in a passage
-    # before (step 43). Beside the text, not in its place: `text` stays what the library stores.
+    # `text` with each number of a table's rows named, when the table's header is clear (steps 43
+    # and 44). Beside the text, not in its place: `text` stays what the library stores.
     named_text: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def shown_text(self) -> str:
         """What a model reads for this hit; hits built without full text fall back."""
         return self.named_text or self.text or self.excerpt
+
+
+def _named_paper_hit(node: Node) -> RetrievalHit:
+    return RetrievalHit(
+        node_id=node.id,
+        score=0.0,  # _fill_named_slots sets its slot's fused score: the context filter reads it
+        title=node.title,
+        excerpt=(node.text or "")[:240],
+        text=node.text or "",
+        # GenerateFlow's context filter keeps these whatever the slot scored: the question asked
+        # for this paper (a src: slot scores below a chunk's)
+        metadata={**node.metadata, "named_paper": True},
+    )
 
 
 class RetrievalBundle(BaseModel):
@@ -620,8 +633,23 @@ class RetrieveFlow:
                     and len(named) == 1
                     and asks_only_about(query, (source_id, rest), titles, top)
                 )
+                names = name_terms(query, STOPWORDS)
+                others = {
+                    name
+                    for other, without, _ in named
+                    if other != source_id
+                    for name in set(names) - set(name_terms(without, STOPWORDS))
+                }
                 top = self._fill_named_slots(
-                    top, source_id, rest, query, fill_scorer, hit_stages, held - {source_id}, alone
+                    top,
+                    source_id,
+                    rest,
+                    query,
+                    fill_scorer,
+                    hit_stages,
+                    held - {source_id},
+                    alone,
+                    others,
                 )
                 top = keep_named_source(top, hits, source_id, held)
                 held |= {source_id}
@@ -697,12 +725,14 @@ class RetrieveFlow:
         hit_stages: dict[str, str],
         held: frozenset[str] = frozenset(),
         alone: bool = False,
+        other_papers: Collection[str] = (),
     ) -> list[RetrievalHit]:
         """The named paper's slots in top (the positions its hits hold, else the last one no paper
         in held holds; every slot but another paper's first one when the question is about it
         alone, step 42) get its own chunks, nearest to the rest of the question: the title in the
         question pulls the paper's opening first, while the passage that answers rarely holds
-        the title (step 21)."""
+        the title (step 21). The last of several slots goes to the best passage by the
+        names in the question (_with_names_last, step 45)."""
         if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
             return top
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
@@ -710,20 +740,8 @@ class RetrieveFlow:
         limit = max(NAMED_PAPER_FETCH, 2 * len(top))
         for result in self.vector_store.query(search, limit=limit, source_id=source_id):
             node = self.graph_store.get_node(result.id)
-            if node is None:
-                continue
-            found.append(
-                RetrievalHit(
-                    node_id=node.id,
-                    score=0.0,  # set to the slot's fused score below: the context filter reads it
-                    title=node.title,
-                    excerpt=(node.text or "")[:240],
-                    text=node.text or "",
-                    # GenerateFlow's context filter keeps these whatever the slot scored: the
-                    # question asked for this paper (a src: slot scores below a chunk's)
-                    metadata={**node.metadata, "named_paper": True},
-                )
-            )
+            if node is not None:
+                found.append(_named_paper_hit(node))
         found = demote_back_matter(found, query)
         slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
         others = [hit for hit in top if _source_of(hit.node_id) != source_id]
@@ -738,7 +756,7 @@ class RetrieveFlow:
             if free is None:
                 return top
             slots = [free]
-        found = found[: len(slots)]
+        found = self._with_names_last(found, len(slots), search, source_id, other_papers)
         for hit in found:
             hit_stages[hit.node_id] = "named_paper"
         if not found:
@@ -763,6 +781,34 @@ class RetrieveFlow:
             except Exception:  # the pool's rerank already reported a failing reranker
                 pass
         return [placed.get(i, hit) for i, hit in enumerate(top)]
+
+    def _with_names_last(
+        self,
+        found: list[RetrievalHit],
+        n: int,
+        search: str,
+        source_id: str,
+        other_papers: Collection[str] = (),
+    ) -> list[RetrievalHit]:
+        """The first n of found, the last of them traded for the paper's best passage by the names
+        in the question ("the PSNR of ModelA") that is not among those before it.
+
+        Step 45: rows of a table are mostly numbers, which the vector search ranks low. Names
+        only: everyday words ("how much did they improve") find prose and push tables out.
+        When the only names are other papers the question asks about (other_papers), this paper's
+        passage about them does not answer; beside another name they may be a table's row."""
+        names = name_terms(search, STOPWORDS)
+        if n < 2 or not set(names) - set(other_papers):
+            return found[:n]
+        head = found[: n - 1]
+        held = {hit.node_id for hit in head}
+        skip = () if asks_for_references(search) else _BACK_MATTER
+        for node in self.graph_store.search_nodes(
+            " ".join(names), limit=NAMED_PAPER_FETCH, source_id=source_id
+        ):
+            if node.id not in held and node.metadata.get("section") not in skip:
+                return [*head, _named_paper_hit(node)]
+        return found[:n]
 
     def _merge_vector_hit(
         self,
