@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 try:
     from sentence_transformers import CrossEncoder
+    from sentence_transformers.util import get_device_name
 except ImportError:
     CrossEncoder = None
 
@@ -81,7 +82,12 @@ class CrossEncoderReranker:
                 if CrossEncoder is None:
                     raise RuntimeError("sentence-transformers is not installed")
                 try:
-                    self._loaded = CrossEncoder(self.model_name)
+                    # Not on a Mac's GPU: PyTorch keeps memory there for every new input size, so
+                    # after about 320 questions each call failed, out of memory, until a restart
+                    # (step 47). The CPU takes about 60 ms more per question and leaves that
+                    # memory to Ollama. None: the library picks.
+                    device = "cpu" if get_device_name() == "mps" else None
+                    self._loaded = CrossEncoder(self.model_name, device=device)
                 except Exception:
                     self._retry_at = self._clock() + RETRY_SECONDS
                     raise

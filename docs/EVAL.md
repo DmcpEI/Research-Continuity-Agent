@@ -2151,11 +2151,32 @@ reading, all 88 such passages of the 225-paper library, none wrong. "States the 
 answers that give other numbers beside it. With the row in the context, 25 of 156 questions are still
 refused by the rerank gate before the model is asked, and 13 by the model or the facts check.
 
-**A fault found on the way, not caused by this and not fixed here.** The first run lost the reranker after about 320
-retrievals in one process: "MPS backend out of memory". On a Mac the reranker's GPU memory grows with every new
-input size (1.2 to 6.8 GiB in 240 calls) and is not given back. The 45 questions concerned were asked again in a
-new process, and the table above has the reranker working for all 200. Runs of
-earlier steps were not checked for this.
+**A fault found on the way, not caused by this.** The first run lost the reranker after about 320 retrievals in one
+process. The 45 questions concerned were asked again in a new process, and the table above has the reranker working for
+all 200. Fixed in step 47, next section. Runs of earlier steps were not checked for this.
+
+## Reranker memory on a Mac (step 47)
+
+"MPS backend out of memory": on Apple's GPU, PyTorch keeps memory for every new input size (passages x longest text)
+and does not give it back, `empty_cache` included. Once full, every rerank failed until a restart, so the app
+answered without reranking and without the rerank gate. 623 reranker calls recorded from 392 real questions over
+2,500 papers, asked again in three ways:
+
+| | GPU memory | time for 15 to 20 passages (median) |
+|---|---|---:|
+| GPU, as before | past 12 GiB after 155 calls, still growing | 82 ms |
+| GPU, text lengths rounded up to steps of 64 tokens | levels off at 3.6 GiB | 77 ms |
+| CPU (shipped, on Macs only) | none | 144 ms |
+
+The first and last times are from calls that alternate between the two; the middle one from its own run. All three give the
+same order and the same gate decision (scores within 0.00002; the first compared on 155 calls, the others on all 623).
+
+**One bar missed.** The CPU was to take at most 10% longer than before; it takes about 60 ms more. A first
+measurement hid that, because its GPU run was already short of memory. Shipped all the same: 60 ms is under 1% of a
+7 s answer, and 3.6 GiB is a lot to hold beside Ollama on an 18 GiB machine.
+
+**In the app's own flow**: 600 retrievals in one process, no reranker failure, no GPU memory, process memory
+flat from the 150th on; 80 questions asked four at a time gave the same results as alone.
 
 ## Wrong-paper attribution (step 40c)
 
@@ -2336,7 +2357,7 @@ vectors 2.0 GB. The 25-paper row is the same lib25x copy. Same code, settings an
 - Memory: every run ended with memory pressure at "warn" and 9 to 14 GiB of swap on the 18 GiB
   machine, at both sizes: the swap comes from Ollama's two models (4.1 GiB loaded) next to the
   user's other programs, not from the library. The larger library adds about 0.5 GiB to the process; the
-  cross-encoder adds 85 MiB.
+  cross-encoder adds 85 MiB (its GPU memory, which grows, was not measured: step 47).
 - Cold start: the LLM check took 0.1 s in every run, so the generation model was already loaded
   (Ollama keeps it 5 minutes): these runs have no cold generation. The first question's extra
   2 to 6 s is most likely the reranker loading (3.2 s alone) and the first embedding.
@@ -2403,7 +2424,7 @@ dev and identifiers compared with the step 35 runs, test with the excerpt re-run
 | Test split: answered correctly / unanswerable refused (12) | 24/28, 12/12 | 26/28, 12/12 |
 | QASPER, paper named (retrieval only): evidence in the context | 58/109 | 58/109 |
 | … share of the context from the question's paper | 0.80 | 0.87 |
-| Rerank time for a 20-passage pool (M3 Pro) | 30 ms | 72 ms |
+| Rerank time for a 20-passage pool (M3 Pro, on its GPU; the CPU since step 47) | 30 ms | 72 ms |
 
 - Retrieval only, with the same rewritten queries, a 240-character window put fewer expected
   facts in the context than 480 (dev 67.7% vs 69.7%, identifiers 80.8% vs 85.9%, QASPER 56 vs 58);

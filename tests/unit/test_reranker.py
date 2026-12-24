@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rca.flows.retrieve_flow import RetrievalHit
-from rca.retrieval.reranker import WINDOW_SIZE, CrossEncoderReranker
+from rca.retrieval.reranker import WINDOW_SIZE, CrossEncoderReranker, RerankerRetryLater
 
 
 def _make_hit(node_id: str, score: float, excerpt: str = "") -> RetrievalHit:
@@ -63,6 +63,27 @@ def test_load_reports_a_failure_and_a_later_success_clears_it(mock_ce_cls) -> No
     assert reranker.error == "OSError: no cached model, offline"
     assert reranker.load() is True
     assert reranker.error is None
+
+
+@pytest.mark.parametrize(("best", "asked"), [("mps", "cpu"), ("cuda:0", None), ("cpu", None)])
+def test_the_model_stays_off_a_macs_gpu(best, asked) -> None:
+    # Step 47: its memory there grew with every new input size until each call failed.
+    with (
+        patch("rca.retrieval.reranker.CrossEncoder") as mock_ce_cls,
+        patch("rca.retrieval.reranker.get_device_name", return_value=best),
+    ):
+        assert CrossEncoderReranker("some/model").load() is True
+    mock_ce_cls.assert_called_once_with("some/model", device=asked)
+
+
+@patch("rca.retrieval.reranker.CrossEncoder")
+@patch("rca.retrieval.reranker.get_device_name", side_effect=ValueError("bad LOCAL_RANK"))
+def test_a_failed_device_lookup_waits_like_a_failed_load(mock_device, _) -> None:
+    reranker = CrossEncoderReranker(clock=lambda: 1000.0)
+    assert reranker.load() is False
+    with pytest.raises(RerankerRetryLater):
+        reranker.rerank("q", [_make_hit("a", 0.9)])
+    assert mock_device.call_count == 1
 
 
 @patch("rca.retrieval.reranker.CrossEncoder")
