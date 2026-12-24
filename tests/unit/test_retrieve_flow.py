@@ -888,6 +888,83 @@ def test_named_reference_reads_a_quoted_title_and_returns_the_rest_of_the_questi
     assert named_reference("How do VLMs help robots?", TITLES) is None
 
 
+def test_a_quoted_title_names_its_paper_without_the_arxiv_number_of_the_file_name() -> None:
+    from rca.flows.retrieve_flow import named_reference
+
+    titles = {
+        "src:pdf/end": "Sorting_Parcels_by_Touch_2502.16913v1",
+        "src:pdf/start": "2503.00414 Folding Shirts with Two Arms",
+        "src:pdf/v1": "Picking_Fruit_at_Night_2501.10868v1",
+        "src:pdf/v2": "Picking_Fruit_at_Night_2501.10868v2",
+        "src:pdf/hyphen": "Stacking-Crates-on-Uneven-Floors-1406.2661",
+        "src:pdf/early": "1406.2662v3-Opening Doors with One Hand",
+        "src:pdf/years": "Weather_Records_of_Mountain_Villages_1900_1950",
+        "src:pdf/year": "Harvest_Records_of_Mountain_Villages_2024",
+        "src:pdf/number": "2504.01234v1",
+    }
+
+    def named(title: str) -> str | None:
+        reference = named_reference(f'In the paper "{title}": what is the recall?', titles)
+        assert reference is None or reference[1] == "In : what is the recall?"
+        return reference and reference[0]
+
+    assert named("Sorting Parcels by Touch") == "src:pdf/end"
+    assert named("Sorting_Parcels_by_Touch_2502.16913v1") == "src:pdf/end"
+    assert named("Folding Shirts with Two Arms") == "src:pdf/start"
+    # Two versions of one paper: only the number says which.
+    assert named("Picking Fruit at Night") is None
+    assert named("Picking_Fruit_at_Night_2501.10868v2") == "src:pdf/v2"
+    assert named("Stacking Crates on Uneven Floors") == "src:pdf/hyphen"
+    assert named("Opening Doors with One Hand") == "src:pdf/early"
+    # Not an arXiv number, and a wrong or missing word still names nothing.
+    assert named("Weather Records of Mountain Villages") is None
+    assert named("Harvest Records of Mountain Villages") is None
+    assert named("Sorting Parcels") is None
+    assert named("Sorting Parcels by Touch 2502.99999v1") is None
+
+
+def test_a_title_stored_as_quoted_wins_over_one_with_an_arxiv_number() -> None:
+    from rca.flows.retrieve_flow import named_reference
+
+    titles = {"src:note/n": "Sorting Parcels", "src:pdf/p": "Sorting_Parcels_2502.16913v1"}
+    assert named_reference('What does "Sorting Parcels" say?', titles)[0] == "src:note/n"
+
+
+def test_a_quoted_term_equal_to_a_numbered_title_does_not_replace_the_paper_asked_about() -> None:
+    from rca.flows.retrieve_flow import named_source
+
+    titles = {
+        "src:pdf/term": "Cluster_Automata_2503.22000v1",
+        "src:pdf/long": "Sorting_Parcels_by_Touch_Alone_2502.16913v1",
+        "src:pdf/plain": "Grammar-Aligned_Decoding",
+        "src:pdf/kitti": "KITTI_Driving_Scenes",
+        "src:note/word": "Grasping",
+    }
+    for query, source in (
+        ('Is "cluster automata" in the paper "Grammar-Aligned Decoding"?', "src:pdf/plain"),
+        ('What does the grammar decoding paper say about "cluster automata"?', "src:pdf/plain"),
+        ('What is "cluster automata"?', None),
+        ('What is "grasping"?', None),
+        ('In the paper "Cluster Automata": what is proved?', "src:pdf/term"),
+        # The quoted title is the paper asked about, not the benchmark in the rest.
+        (
+            'In the paper "Sorting Parcels by Touch Alone": how good is it on the KITTI benchmark?',
+            "src:pdf/long",
+        ),
+        ('What does "Sorting Parcels by Touch Alone" propose?', "src:pdf/long"),
+    ):
+        assert named_source(query, titles) == source, query
+
+
+def test_a_short_name_is_found_behind_the_arxiv_number_of_the_file_name() -> None:
+    from rca.flows.retrieve_flow import short_named_sources
+
+    titles = {"src:pdf/a": "2305.00001v1_AutoBag_Learning_to_Open_Plastic_Bags"}
+    assert short_named_sources("How does AutoBag work?", titles) == [
+        ("src:pdf/a", "How does work?")
+    ]
+
+
 def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None, word_ids=()):
     sections = sections or {}
     texts = texts or {}

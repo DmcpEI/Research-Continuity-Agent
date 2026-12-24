@@ -176,6 +176,11 @@ _QUOTED_TITLE = re.compile(
 )
 
 
+# A PDF's title is its file name, which often starts or ends with the paper's arXiv number
+# ("Video_Action_Differencing_2503.07860v1"): nobody quotes that part of a title.
+_ARXIV_NUMBER = re.compile(r"^\d{4}\.\d{4,5}(?:v\d+)?[\s_-]+|[\s_-]+\d{4}\.\d{4,5}(?:v\d+)?$")
+
+
 def _naming_words(match: re.Match[str]) -> list[str]:
     """What the description of a _DOCUMENT_REFERENCE says ("freight", "packing"), without the
     words that only point ("the other paper")."""
@@ -194,13 +199,25 @@ def named_reference(
     query: str, titles: dict[str, str], initials: bool = True
 ) -> tuple[str, str] | None:
     """The paper a question names, and the question without the name: a quoted title whose words
-    are exactly a stored title's, or a short description ("the VLM survey") that exactly one
-    title matches (with several, those whose title also holds the kind word). Without initials,
-    a description matches by whole words only ("the VLM survey" then names nothing)."""
+    are exactly a stored title's, with or without the arXiv number of its file name (step 49), or
+    a short description ("the VLM survey") that exactly one title matches (with several, those
+    whose title also holds the kind word). Without initials, a description matches by whole words
+    only ("the VLM survey" then names nothing)."""
     title_words = {source_id: _content_words(title) for source_id, title in titles.items()}
-    for match in list(_QUOTED_TITLE.finditer(query))[:3]:  # each scans every title
-        words = _content_words(match.group(1))
-        exact = [s for s, tw in title_words.items() if len(words) >= 2 and tw == words]
+    quotes = [  # 3 at most: each scans every title
+        (match, words)
+        for match in list(_QUOTED_TITLE.finditer(query))[:3]
+        if len(words := _content_words(match.group(1))) >= 2
+    ]
+    for match, words in quotes:
+        exact = [s for s, tw in title_words.items() if tw == words]
+        if len(exact) == 1:
+            return exact[0], _without(query, match)
+    for match, words in quotes:
+        # Up to 3 words can be a quoted term ("cluster automata"), unless called a paper.
+        if len(words) <= 3 and match.group(0)[0] in '"\u201c':
+            continue
+        exact = [s for s, t in titles.items() if _content_words(_ARXIV_NUMBER.sub("", t)) == words]
         if len(exact) == 1:
             return exact[0], _without(query, match)
     for match in list(_DOCUMENT_REFERENCE.finditer(query))[:3]:
@@ -237,7 +254,7 @@ def short_named_sources(
         return []
     starts: dict[str, list[str]] = {}
     for source_id, title in titles.items():
-        first = re.split(r"[\s_:,;.]+", title.strip(), maxsplit=1)[0].lower()
+        first = re.split(r"[\s_:,;.]+", _ARXIV_NUMBER.sub("", title.strip()), maxsplit=1)[0].lower()
         starts.setdefault(first, []).append(source_id)
     found: list[tuple[str, str]] = []
     for name in names:

@@ -2211,7 +2211,33 @@ too; the table is the run that follows the app.
 
 **Limits.** The gate still applies to a bare short name ("SayPlan"), to a paper matched by initials and to a question that also
 points at other papers. The questions quote the stored title, which for 2,467 of these papers ends in an arXiv number
-because it comes from the file name; without the number, the quoted title is not recognised (0 of 100 tried).
+because it comes from the file name; without the number, the quoted title was not recognised (step 49 fixes that).
+
+## A quoted title without the arXiv number of its file name (step 49)
+
+A PDF's stored title is its file name, and 2,467 of the 2,492 papers in the scale library end in an arXiv number
+("Video_Action_Differencing_2503.07860v1"). A quoted title had to match word for word, so nobody quoting the title as
+printed named the paper, and none of the rules for a named paper (steps 21, 42, 46 and 48) applied. The questions of those steps quote
+the title as stored, so they did not show it. Now a quoted title that equals no stored one is compared again without
+the number. Bars written before:
+
+| | before | now |
+|---|---:|---:|
+| Title as arXiv lists it, quoted: names its paper (bar: 98%) | 2 of 2,467 | 2,460 (99.7%) |
+| Names another paper (bar: 0) | 0 | 0 |
+| Title with the number, quoted: names its paper | 2,467 | 2,467 |
+| 60 table questions of step 46 with the clean title: state the right value | 10 | 43 |
+| ... refused | 48 | 11 |
+| ... asked row in the context | 8 | 48 |
+
+- **Whole answers**: 35 gained and 2 lost (bar: at most 3 lost), p < 0.001. Of the 6 that now answer without the right
+  value, 5 were refused before and 1 was right.
+- All 1,753 golden, robotics, identifier, QASPER and step 46 questions name the same paper as before, in both libraries.
+
+**Limits.** The 7 titles still missed hold double quotes themselves. Two stored versions of a paper name nothing unless the
+number is quoted. A title of up to 3 words counts only after "the paper" (or survey, review, benchmark, study): "cluster automata" in
+quotes is more often a term. Other additions to a file name (authors, a year, " (1)", a "-1" for a second
+file of the same name) are not left out, nor is a file named by the number alone given a title.
 
 ## Wrong-paper attribution (step 40c)
 
