@@ -309,3 +309,16 @@ def test_text_without_its_encoding_mark_is_not_stored_as_gibberish(library, enco
     response = library.add("w.md", "Hello there".encode(encoding))
     assert response.status_code == 422
     assert "not plain text" in response.json()["detail"]
+
+
+def test_a_file_name_too_long_for_the_disk_is_refused_with_the_reason(library) -> None:
+    response = library.add("n" * 300 + ".md", b"Some text.")
+    assert response.status_code == 422
+    assert "file name is too long" in response.json()["detail"]
+    assert not library.uploads.exists() or list(library.uploads.iterdir()) == []
+
+
+def test_a_run_with_several_yaml_documents_says_so(library) -> None:
+    response = library.add("runs.yaml", b"name: a\n---\nname: b\n")
+    assert response.status_code == 422
+    assert "more than one" in response.json()["detail"]

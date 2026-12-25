@@ -57,6 +57,10 @@ class ExperimentExtractor:
             try:
                 data = yaml.safe_load(raw_text) or {}
             except (yaml.YAMLError, ValueError, RecursionError) as exc:
+                if "single document" in str(getattr(exc, "context", "")):
+                    raise UnreadableFileError(
+                        experiment_path.name, "holds more than one run: save each as its own file"
+                    ) from exc
                 line = getattr(getattr(exc, "problem_mark", None), "line", None)
                 where = f" (line {line + 1})" if line is not None else ""
                 raise UnreadableFileError(

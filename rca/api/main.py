@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import errno
 import hashlib
 import io
 import itertools
@@ -833,6 +834,13 @@ def create_app(
             return store_and_ingest(file.file.read, original_name).model_dump(mode="json")
         except (EmptyDocumentError, UnreadableFileError, UnreadablePDFError) as exc:
             raise HTTPException(status_code=422, detail=exc.for_file(original_name)) from exc
+        except OSError as exc:
+            if exc.errno != errno.ENAMETOOLONG:
+                raise
+            detail = (
+                f"{original_name[:40]}…: the file name is too long. Shorten it and add it again."
+            )
+            raise HTTPException(status_code=422, detail=detail) from exc
 
     @router.post("/sources/fetch")
     def fetch_source(payload: FetchRequest) -> dict[str, Any]:
