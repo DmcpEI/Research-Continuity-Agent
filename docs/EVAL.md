@@ -2278,8 +2278,8 @@ with the paper ("In the paper X: ..."), other names count as things in that pape
   comparison words it was 25.
 - A description that matches the wrong title ("the Llama paper", "the ImageNet paper") now costs the whole context; before,
   one passage of another paper could still be there.
-- Openings such as "In the X paper's experiments", "Based on the X paper" or "In section 3 of ..." do not count as opening
-  with the paper, so a coined name there can still turn the rule off.
+- Openings such as "In section 3 of the X paper", and questions that end with the paper, do not count as opening with it, so
+  a coined name there can still turn the rule off (measured in step 53).
 
 ## "The GPT-4 paper" named a paper about GPT-2 (step 51)
 
@@ -2317,6 +2317,26 @@ capitals or a digit), where nothing was lost, the rule would apply to 50 names a
 or datasets, and to 9 among 225; none of the 163 names triggers it at the 25 of a real library.
 
 **Still open.** A description can name a paper the user did not mean, and the answer does not say which paper it was read as.
+
+## Other ways of placing a question in a paper (step 53)
+
+Step 50 leaves other papers out when a question opens with the paper ("In the paper X: ..."). Table questions that hold a coined name
+(a model, a dataset), asked of a paper without the answer, 2,500 papers: how often is another paper's passage in the context, and how
+often does the answer then give its number as the named paper's?
+
+| | another paper in the context | its number given as the named paper's |
+|---|---:|---:|
+| "In the paper X, ..." | 1 of 30 | not run |
+| "Based on the paper X, ...", "In the paper X's experiments, ..." (60 questions, both ways) | 20 of 120 | 1 |
+| "... in the paper X?" | 113 of 191 | 2 |
+
+The model refuses nearly all of them by itself, so the passages rarely matter.
+
+- **Shipped**: the second row's two openings now count as opening with the paper. On the 20, the wrong answer became a refusal and
+  nothing else changed. In 520 runs of questions an independent reviewer wrote to break the rule, one context changed.
+- **Not shipped**: the same for a question that ends with the paper. It brought 113 down to 13, but "Can RoboFlamingo do the
+  tasks in the grocery bagging paper?" ends that way too: of the reviewer's 54 questions about two papers, 29 kept the second one before and
+  5 after (stand-ins for the embeddings and the reranker). That is a poor trade for 2 answers in 191.
 
 ## Wrong-paper attribution (step 40c)
 

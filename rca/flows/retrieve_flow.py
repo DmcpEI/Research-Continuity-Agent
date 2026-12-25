@@ -366,9 +366,12 @@ def asks_only_about(
     return all(count > _RARE_IN_TITLES for count in held_by.values())
 
 
-# "In the paper X: ..." or "In the X paper, ..." with the name taken out: whatever else the
-# question names is something in that paper (step 50), unless it compares.
-_OPENS_WITH_PAPER = re.compile(r"(?:in|according\s+to)\s*[:,]", re.IGNORECASE)
+# "In the paper X: ...", "Based on the X paper, ..." or "In the X paper's experiments, ..." with the
+# name taken out: whatever else the question names is something in that paper (steps 50 and 53),
+# unless it compares. Not "... in the X paper?": "can Y do the tasks in the X paper?" needs Y's too.
+_OPENS_WITH_PAPER = re.compile(
+    r"(?:in|based\s+on|according\s+to)\s*(?:['\u2019]s(?:\s+[\w-]+){1,4})?\s*[:,]", re.IGNORECASE
+)
 _COMPARES = re.compile(
     r"\b(?:compar\w+|differ\w*|than|versus|vs|unlike|same|against|better)\b", re.IGNORECASE
 )
