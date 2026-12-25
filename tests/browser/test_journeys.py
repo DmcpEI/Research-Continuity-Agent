@@ -6,6 +6,7 @@ anything (the `page` fixture).
 
 from __future__ import annotations
 
+import time
 import zipfile
 from pathlib import Path
 
@@ -127,7 +128,11 @@ def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:
     page.click("nav a", "Settings")
     page.click("button", "Download a backup")
     page.sees("Saved as rca-backup-")
-    files = list((tmp_path / "down").glob("rca-backup-*.zip"))
+    # The browser may still be writing it when the page has handed it over.
+    end = time.monotonic() + 10
+    while not (files := list((tmp_path / "down").glob("rca-backup-*.zip"))):
+        assert time.monotonic() < end, "no file came"
+        time.sleep(0.05)
     assert len(files) == 1
     with zipfile.ZipFile(files[0]) as archive:
         parts = {name.split("/", 1)[1] for name in archive.namelist()}
