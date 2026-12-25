@@ -211,7 +211,8 @@ def test_a_note_can_take_the_text_another_note_has_or_had(library) -> None:
 def test_two_notes_from_one_template_become_two_notes(library) -> None:
     library.add("mon.md", b"Done:\nTodo:")
     library.add("tue.md", b"Done:\nTodo:\n")
-    assert library.add("tue.md", b"Tuesday: washed crates.").json()["ingest_status"] == "created"
+    assert library.texts() == {"mon": "Done:\nTodo:", "tue": "Done:\nTodo:"}
+    assert library.add("tue.md", b"Tuesday: washed crates.").json()["ingest_status"] == "updated"
     assert library.texts() == {"mon": "Done:\nTodo:", "tue": "Tuesday: washed crates."}
     # And the next version goes to the right one.
     assert library.add("tue.md", b"Tuesday: washed more.").json()["ingest_status"] == "updated"
@@ -235,6 +236,42 @@ def _while_an_answer_runs(library, *requests):
                 waiting.append(pool.submit(request))
                 time.sleep(0.3)  # in this order: each is at the door before the next
         return [future.result(timeout=20) for future in waiting]
+
+
+@pytest.mark.parametrize(
+    ("ending", "first", "second"), [("md", "One.", "Two."), ("json", '{"lr": 1}', '{"lr": 2}')]
+)
+def test_a_text_is_not_lost_when_the_file_that_had_it_first_changes(
+    library, ending, first, second
+) -> None:
+    library.add(f"mon.{ending}", first.encode())
+    library.add(f"tue.{ending}", first.encode())
+    template = library.texts()["mon"]
+    library.add(f"mon.{ending}", second.encode())
+    assert library.texts()["tue"] == template
+    # Nor when it is added only later, or the first file is removed.
+    assert library.add(f"wed.{ending}", first.encode()).json()["ingest_status"] == "created"
+    (monday,) = [source for source in library.listed() if source.endswith("/mon")]
+    library.client.delete(f"/sources/{monday}")
+    assert library.texts() == {"tue": template, "wed": template}
+    assert sorted(path.stem for path in library.uploads.iterdir()) == ["tue", "wed"]
+
+
+def test_look_alike_names_merged_by_an_older_version_come_apart(library) -> None:
+    library.add("C++ notes.md", b"The gripper code is slow.")
+    (merged,) = library.listed()
+    # As the older version left it: the second file wrote over the first one's source.
+    other = library.uploads / "C# notes.md"
+    other.write_text("The belt code is fast.", encoding="utf-8")
+    library.flow.ingest_path(other, source_id=merged)
+    library.add("C++ notes.md", b"The gripper code is slow.")
+    assert set(library.texts().values()) == {"The gripper code is slow.", "The belt code is fast."}
+    library.add("C# notes.md", b"The belt code is slow too.")
+    library.add("C++ notes.md", b"The gripper code is fast now.")
+    assert set(library.texts().values()) == {
+        "The gripper code is fast now.",
+        "The belt code is slow too.",
+    }
 
 
 def test_removing_a_note_while_its_newer_version_waits_leaves_nothing_odd(library) -> None:

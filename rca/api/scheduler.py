@@ -47,7 +47,8 @@ class Scheduler:
     @contextmanager
     def between_ingests(self) -> Iterator[None]:
         """For a short change to the library that must not fall in the middle of an ingest. It
-        does not wait for answers."""
+        waits for no answer itself, but behind a file that does: a note removed while its newer
+        version waits would otherwise come back with that version."""
         with self._one_ingest:
             yield
 

@@ -100,10 +100,10 @@ def test_ingest_flow_reingest_renamed_same_content_reuses_source_and_records_ali
     renamed = tmp_path / "renamed-note.md"
     content = "# Shared Title\n\nresearch continuity survives renames\n"
     original.write_text(content, encoding="utf-8")
-    renamed.write_text(content, encoding="utf-8")
 
     ingest_flow = IngestFlow(settings=settings)
     first = ingest_flow.ingest_path(original)
+    original.rename(renamed)
     second = ingest_flow.ingest_path(renamed)
     revisions = ingest_flow.graph_store.list_source_revisions(first.source_id)
 
@@ -491,8 +491,8 @@ def test_adding_the_current_version_again_stays_unchanged(tmp_path) -> None:
 
 
 def test_an_old_copy_under_another_name_leaves_the_current_version_alone(tmp_path) -> None:
-    # A backup of the old text (keep/gripper-old.md) is a copy, not a revert: adding it used to
-    # swap the library back to the old text, and adding the live file swapped it again.
+    # The old text in another file (keep/gripper-old.md) is a note of its own, not a revert: adding
+    # it used to swap the library back to the old text, and adding the live file swapped it again.
     settings = _settings_for(tmp_path)
     note_path = tmp_path / "gripper.md"
     backup = tmp_path / "keep" / "gripper-old.md"
@@ -507,7 +507,8 @@ def test_an_old_copy_under_another_name_leaves_the_current_version_alone(tmp_pat
     copy = ingest_flow.ingest_path(backup)
 
     store = ingest_flow.graph_store
-    assert copy.source_id == first.source_id and copy.ingest_status == "unchanged"
+    assert copy.source_id != first.source_id and copy.ingest_status == "created"
+    assert "suction cups" in store.get_node(copy.chunk_ids[0]).text
     assert "parallel fingers" in store.get_node(current.chunk_ids[0]).text
     # No revision claims the old text is current, so the live file stays unchanged too.
     assert store.find_latest_revision_for_source(first.source_id).revision_id == current.revision_id
@@ -765,8 +766,10 @@ def test_a_note_and_a_pdf_with_the_same_text_do_not_replace_each_other(
     created = flow.ingest_path(first)
     again = flow.ingest_path(second)
 
-    assert (again.source_id, again.ingest_status) == (created.source_id, "unchanged")
-    assert ("Columns:" in _stored_text(flow, created.source_id)) is not note_first
+    assert again.source_id != created.source_id and again.ingest_status == "created"
+    pdf, text = (again, created) if note_first else (created, again)
+    assert "Columns:" in _stored_text(flow, pdf.source_id)
+    assert "Columns:" not in _stored_text(flow, text.source_id)
 
 
 def test_a_note_with_a_papers_text_does_not_hide_which_extractor_read_the_paper(tmp_path) -> None:
@@ -775,7 +778,7 @@ def test_a_note_with_a_papers_text_does_not_hide_which_extractor_read_the_paper(
     created = before.ingest_path(paper)
     note = tmp_path / "copied text.txt"
     note.write_text(PDFExtractor().extract(paper)["identity_text"], encoding="utf-8")
-    assert after.ingest_path(note).ingest_status == "unchanged"
+    assert after.ingest_path(note).ingest_status == "created"
 
     again = after.ingest_path(paper)
 

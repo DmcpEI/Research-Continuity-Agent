@@ -365,7 +365,9 @@ class IngestFlow:
         # one: another note may have said the same, and this file's text still belongs here.
         source_id = own.source_id if own is not None else known_id
         file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, source_id)
-        if file_match is not None:
+        if file_match is not None and (
+            source_id is not None or self._is_same_document(file_match, source_path, kind)
+        ):
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
             )
@@ -382,7 +384,9 @@ class IngestFlow:
 
         for text_hash in text_hashes:
             content_match = self.graph_store.find_revision_by_content_hash(text_hash, source_id)
-            if content_match is not None:
+            if content_match is not None and (
+                source_id is not None or self._is_same_document(content_match, source_path, kind)
+            ):
                 return self._resolve_known_text(
                     content_match,
                     "content_hash",
@@ -430,9 +434,9 @@ class IngestFlow:
     ) -> tuple[SourceRevision | None, str]:
         """The latest revision read from this file, or from one of its name and kind elsewhere.
 
-        A note or a run that was only a copy of another one, whose own file is still there, has
-        none: two notes that start as the same template are two notes once one is filled in. A
-        second download of a paper is that paper, so its next version is too."""
+        A note or a run has none when the source now holds the text of another file that is still
+        there: libraries made before names were told apart ("C++ notes", "C# notes"), or before
+        two notes with one text were two notes."""
         name = _file_name(source_path)
         own, matched_by = self.graph_store.find_revision_by_path(str(source_path)), "path"
         if own is None:
@@ -440,15 +444,35 @@ class IngestFlow:
             own = self.graph_store.find_revision_by_file_name(
                 ingest_name, kind, lambda path: _file_name(path) == name
             )
-        if own is not None and own.ingest_status is IngestStatus.unchanged and kind != "pdf":
-            written = [
-                revision
-                for revision in self.graph_store.list_source_revisions(own.source_id)
-                if revision.ingest_status is not IngestStatus.unchanged
-            ]
-            if written and _file_name(written[-1].path) != name and _is_there(written[-1].path):
+        if own is not None and kind != "pdf":
+            writer = self._writer(own.source_id)
+            if writer and _file_name(writer.path) != name and _is_there(writer.path):
                 return None, matched_by
         return own, matched_by
+
+    def _writer(self, source_id: str) -> SourceRevision | None:
+        """The revision a source's text comes from: an "unchanged" one is a second file with the
+        same text, and wrote nothing."""
+        revisions = self.graph_store.list_source_revisions(source_id)
+        return next(
+            (r for r in reversed(revisions) if r.ingest_status is not IngestStatus.unchanged), None
+        )
+
+    def _is_same_document(self, match: SourceRevision, source_path: Path, kind: str) -> bool:
+        """Whether a file with no source of its own is the one its text was found in.
+
+        A second download of a paper is that paper. A note or a run under another name is another
+        one, even with the same text (a template): the first may change or go, and this text with
+        it. Unless the first file is gone, and its text is still the current one: it was renamed.
+        A paper and a note made of its text are two sources."""
+        if not match.source_id.startswith(f"src:{kind}/"):
+            return False
+        if kind == "pdf":
+            return True
+        writer = self._writer(match.source_id)
+        return writer is None or (
+            writer.content_sha256 == match.content_sha256 and not _is_there(writer.path)
+        )
 
     def _resolve_known_text(
         self,

@@ -861,14 +861,25 @@ def create_app(
     @router.post("/sources/reread")
     def reread_source(payload: RereadRequest) -> dict[str, Any]:
         """Read a paper's PDF again, for what this version reads better (step 62)."""
-        path = source_pdf(payload.source_id)
-        try:
-            with ingest_turn():
+        with ingest_turn():
+            # Looked up in its turn: the paper may have been removed while this waited.
+            path = source_pdf(payload.source_id)
+            node = store.get_node(payload.source_id)
+            if node is None or node.kind == NodeKind.chunk:
+                raise HTTPException(status_code=404, detail="Source not found")
+            read_from = node.metadata.get("file_sha256")
+            if read_from and IngestFlow._file_sha256(path) != read_from:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{path.name} is not the file this paper was read from: it changed "
+                    "since. Add it in the Library if it is a newer version.",
+                )
+            try:
                 # Told which paper it is: one added long ago has no history to find it by.
                 result = ingester.ingest_path(path, source_id=payload.source_id)
-                return result.model_dump(mode="json")
-        except (EmptyDocumentError, UnreadablePDFError) as exc:
-            raise HTTPException(status_code=422, detail=exc.for_file(path.name)) from exc
+            except (EmptyDocumentError, UnreadablePDFError) as exc:
+                raise HTTPException(status_code=422, detail=exc.for_file(path.name)) from exc
+            return result.model_dump(mode="json")
 
     @router.get("/library/backup")
     def back_up_library() -> FileResponse:

@@ -6,7 +6,9 @@ import io
 import os
 import shutil
 import sqlite3
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -92,6 +94,39 @@ def test_a_paper_read_by_an_older_version_is_named_and_read_again(library: Libra
     # Again changes nothing, and adds no second source.
     assert library.reread(paper).json()["ingest_status"] == "unchanged"
     assert len(library.client.get("/sources").json()) == 2
+
+
+def test_a_paper_removed_while_its_reading_waits_stays_removed(
+    library: Library, tmp_path: Path
+) -> None:
+    on_disk = tmp_path / "bags.pdf"
+    on_disk.write_bytes(BAGS)
+    paper = library.flow.ingest_path(on_disk).source_id
+    with ThreadPoolExecutor(2) as pool:
+        with library.app.state.scheduler.between_ingests():
+            removed = pool.submit(library.client.delete, f"/sources/{paper}")
+            time.sleep(0.3)
+            read = pool.submit(library.reread, paper)
+            time.sleep(0.3)
+        assert removed.result(timeout=20).status_code == 200
+        assert read.result(timeout=20).status_code == 404
+    assert library.client.get("/sources").json() == []
+
+
+def test_a_file_that_now_holds_another_paper_is_not_read_into_this_one(library: Library) -> None:
+    paper = library.add("bags.pdf", BAGS)
+    before = [library.store.get_node(i).text for i in library.store.list_source_chunk_ids(paper)]
+    (library.data / "uploads" / "bags.pdf").write_bytes(make_pdf(["Another paper altogether."]))
+    answer = library.reread(paper)
+    assert answer.status_code == 409 and "bags.pdf is not the file" in answer.json()["detail"]
+    after = [library.store.get_node(i).text for i in library.store.list_source_chunk_ids(paper)]
+    assert after == before
+
+
+@pytest.mark.parametrize("source_id", ["src:pdf/none", "chk:pdf/bags:0000"])
+def test_only_a_paper_can_be_read_again(library: Library, source_id: str) -> None:
+    library.add("bags.pdf", BAGS)
+    assert library.reread(source_id).status_code == 404
 
 
 def test_a_copy_that_was_added_later_does_not_hide_the_old_reader(
