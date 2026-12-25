@@ -1096,10 +1096,6 @@ button.note-number {
 }
 
 @media (max-width: 1200px) {
-  .agent-view {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .agent-trace-column {
     display: none;
   }

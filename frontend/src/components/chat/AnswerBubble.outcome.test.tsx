@@ -42,7 +42,7 @@ describe('The line above an answer', () => {
     renderBubble({ outcome: 'unverified' });
     expect(screen.getByText(UNVERIFIED)).toHaveClass('is-warn');
     renderBubble({ outcome: 'unverified', citations: [{ source_id: 'src:pdf/a', title: 'A', excerpt: '' }] });
-    expect(screen.getByText(/a statement here cites something RCA did not find/)).toHaveClass('is-warn');
+    expect(screen.getByText(/a statement here cited a passage the model was not given/)).toHaveClass('is-warn');
   });
 
   it("shows a refusal as one, and RCA's own refusal text only once", () => {

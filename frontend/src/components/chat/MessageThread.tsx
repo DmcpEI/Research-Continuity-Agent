@@ -112,13 +112,12 @@ export function MessageThread({
   answerLength = 'balanced',
   onAnswerLengthChange,
 }: MessageThreadProps) {
-  const [query, setQuery] = useState('');
+  // What is typed and not sent, kept per conversation.
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const query = typed[conversationId] ?? '';
+  const setQuery = (text: string) => setTyped((previous) => ({ ...previous, [conversationId]: text }));
   const lastTurnRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-
-  useEffect(() => {
-    setQuery('');
-  }, [conversationId]);
 
   const turns = toTurns(messages);
   const lastTurnId = turns[turns.length - 1]?.id;
@@ -129,15 +128,20 @@ export function MessageThread({
     lastTurnRef.current?.scrollIntoView({ block: 'start' });
   }, [conversationId, lastTurnId]);
 
-  // Said once when the answer has replaced the draft.
+  // Said once when the answer has replaced the draft; not when the reader looks at another
+  // conversation, or stopped the question.
   const [announcement, setAnnouncement] = useState('');
-  const wasLoading = useRef(isLoading);
+  const waitingIn = useRef<string | null>(null);
+  const last = messages[messages.length - 1];
   useEffect(() => {
-    if (wasLoading.current !== isLoading) {
-      setAnnouncement(isLoading ? '' : 'The answer is ready.');
+    if (!isLoading && waitingIn.current === conversationId && last?.role === 'assistant' && last.outcome !== 'stopped') {
+      setAnnouncement(isFailedRequest(last) ? 'The request failed.' : 'The answer is ready.');
+    } else {
+      setAnnouncement('');
     }
-    wasLoading.current = isLoading;
-  }, [isLoading]);
+    waitingIn.current = isLoading ? conversationId : null;
+    // `last` is left out on purpose: only the end of a question counts, not every new message.
+  }, [conversationId, isLoading]);
 
   const handleSubmit = () => {
     const nextQuery = query;

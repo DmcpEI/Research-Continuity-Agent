@@ -26,10 +26,9 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
     if (isLoading || blocked) {
       return;
     }
+    box.current?.focus(); // the button pressed is about to be replaced
     if (value.trim()) {
       onSubmit();
-    } else {
-      box.current?.focus();
     }
   };
 
@@ -72,6 +71,7 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
             key="stop"
             onClick={(event) => {
               if (event.detail <= 1) {
+                box.current?.focus();
                 onStop();
               }
             }}

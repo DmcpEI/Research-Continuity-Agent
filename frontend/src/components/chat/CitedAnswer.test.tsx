@@ -66,6 +66,31 @@ describe('Passages beside an answer (step 59)', () => {
     expect(prose.textContent).not.toMatch(/chk:|src:/);
   });
 
+  it('loses no text to Markdown around a marker', () => {
+    const { container } = show(
+      '- [[chk:pdf/grippers:0001]]: 45%\n\nFact [[chk:pdf/grippers:0002]](Table)\n\n**Fig. 3.**[[chk:pdf/grippers:0002]] shows',
+    );
+    const prose = container.querySelector('.answer-prose') as HTMLElement;
+    expect(prose.textContent?.replace(/\u2060/g, '')).toMatch(/1: 45%\s+Fact2\(Table\)\s+Fig\. 3\.2 shows/);
+    expect(prose.querySelector('strong')).toHaveTextContent('Fig. 3.');
+  });
+
+  it('gives no number to a link the model wrote itself', () => {
+    show('Made up [x](#marker-0) and [Smith 2020](#marker-), real [[chk:pdf/grippers:0001]].');
+    expect(screen.getAllByRole('button', { name: /^Show passage/ })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Smith 2020' })).toBeInTheDocument();
+  });
+
+  it('shortens a long closest sentence until the whole passage is asked for', async () => {
+    const long = `Suction grippers hold boxes ${'very firmly and '.repeat(40)}well.`;
+    show(undefined, { citations: [{ ...citations[0], passages: [passage('chk:pdf/grippers:0001', long, null)] }] });
+    const mark = () => note(1).querySelector('mark')?.textContent ?? '';
+    expect(mark().length).toBeLessThan(410);
+    expect(mark()).toMatch(/ …$/);
+    await userEvent.setup().click(within(note(1)).getByRole('button', { name: 'Whole passage' }));
+    expect(mark()).toBe(long);
+  });
+
   it('every number shows its own passage, again on a second press', async () => {
     const user = userEvent.setup();
     show();

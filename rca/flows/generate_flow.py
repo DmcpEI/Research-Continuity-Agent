@@ -169,7 +169,10 @@ Rules:
     _NO_BLOCK = "chk:no-such-block/"
     _SPACED_CITATION = re.compile(r"(?<![ \t])[ \t]*\[\[(?:src|chk):[^[\]]+\]\]")
     # Markers that follow one another support the same statement.
-    _CITATION_RUN = re.compile(r"(?<!\s)(?:\s*\[\[(?:src|chk):[^[\]]+\]\])+")
+    _CITATION_RUN = re.compile(
+        r"(?<!\s)\s*\[\[(?:src|chk):[^[\]]+\]\]"
+        r"(?:[ \t]{0,3}(?:[,;&]|,?[ \t]{0,3}(?:and|or)\b)?[ \t]{0,3}\[\[(?:src|chk):[^[\]]+\]\])*"
+    )
     _ABSTENTION_SCORE_THRESHOLD = 0.50
     # A floor for "retrieval found nothing related" on cross-encoder/ms-marco-MiniLM-L-6-v2
     # logits, not an unanswerable detector: the facts check refuses those end to end, and the
@@ -554,10 +557,10 @@ Rules:
             kept = [cited_id for cited_id in ids if cited_id in shown]
             if len(kept) == len(ids):
                 return match.group(0)
+            space = match.group(0)[: match.group(0).index("[")]
             if not kept:
                 lost_source = True
-                return ""
-            space = match.group(0)[: match.group(0).index("[")]
+                return space if "\n" in space else ""  # paragraphs stay apart
             return space + "".join(f"[[{cited_id}]]" for cited_id in kept)
 
         checked = cls._CITATION_RUN.sub(replace, answer_text)

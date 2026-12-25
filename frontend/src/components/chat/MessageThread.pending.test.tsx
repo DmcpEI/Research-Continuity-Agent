@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Message } from '../../hooks/useChat';
 import { MessageThread } from './MessageThread';
 
@@ -110,5 +110,37 @@ describe('Where the page stands', () => {
     rerender(thread([...both, reply], '', false));
     expect(scrolled).toHaveLength(2);
     expect(screen.getByText('The answer is ready.')).toHaveAttribute('role', 'status');
+  });
+
+  it('does not call an answer ready that failed, was stopped, or belongs to another conversation', () => {
+    const asked = [user('u1', 'First?')];
+    const end = (outcome: 'error' | 'stopped') => {
+      const { rerender, unmount } = render(thread(asked));
+      rerender(thread([...asked, { ...reply, outcome }], '', false));
+      const said = screen.getAllByRole('status').map((item) => item.textContent);
+      unmount();
+      return said;
+    };
+    expect(end('error')).toContain('The request failed.');
+    expect(end('stopped').join('')).toBe('');
+
+    const { rerender } = render(thread(asked));
+    rerender(
+      <MessageThread conversationId="c2" messages={[...asked, reply]} isLoading={false} onSend={vi.fn()} startedAt={0} />,
+    );
+    expect(screen.queryByText('The answer is ready.')).not.toBeInTheDocument();
+  });
+
+  it('keeps what is typed with its conversation', () => {
+    const at = (conversationId: string) => (
+      <MessageThread conversationId={conversationId} messages={[]} isLoading={false} onSend={vi.fn()} />
+    );
+    const { rerender } = render(at('c1'));
+    const box = () => screen.getByRole('textbox', { name: 'Ask a question' });
+    fireEvent.change(box(), { target: { value: 'half a question' } });
+    rerender(at('c2'));
+    expect(box()).toHaveValue('');
+    rerender(at('c1'));
+    expect(box()).toHaveValue('half a question');
   });
 });

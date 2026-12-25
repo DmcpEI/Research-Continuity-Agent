@@ -13,15 +13,17 @@ export type Note = {
 export type Marker = { note: Note; claim: string };
 
 export type CitedText = {
-  // Markdown with each marker as `[<MARK>k]`, k being its place in `markers`.
+  // Markdown with each marker as `‹<MARK>k›`, k being its place in `markers`.
   text: string;
   markers: Marker[];
   notes: Note[];
 };
 
-// A private-use character: it cannot be typed, and Markdown reads `[<MARK>0]` as plain text.
+// A private-use character, which cannot be typed, between marks Markdown gives no meaning. (Square
+// brackets made `- [0]: 45%` a link definition and `[0](x)` a link. The marks are punctuation, so
+// that `**Fig. 3.**` followed by one still ends its bold.)
 const MARK = '\uE000';
-export const MARKER_TOKEN = /\[\uE000(\d+)\]/g;
+export const MARKER_TOKEN = /‹\uE000(\d+)›/g;
 
 const ANY_MARKER = String.raw`\[\[(?:(?:src|chk):[^[\]]+|[\w:/.-]+|\d+(?:\s*,\s*\d+)*)\]\]|\[(?:src|chk):[^[\]\s]+\]`;
 // Markers in a row, with the space before them (the lookbehind keeps a long run of spaces linear).
@@ -88,11 +90,16 @@ function isPassage(value: unknown): value is ApiCitedPassage {
 
 /** Every citation marker of an answer, numbered in reading order, and the notes they point to. */
 export function citeText(content: string, citations: ApiCitation[]): CitedText {
-  const sources = citations.filter(({ source_id: id }) => typeof id === 'string' && /^(?:src|chk):./.test(id.trim()));
+  // Saved answers come back from browser storage: anything may be in the list, or no list at all.
+  const sources = (Array.isArray(citations) ? citations : []).filter(
+    (citation) => typeof citation?.source_id === 'string' && /^(?:src|chk):./.test(citation.source_id.trim()),
+  );
   // What a marker can point to: a passage by its own id, else the source it belongs to.
   const targets = new Map<string, Omit<Note, 'number'>>();
+  const cited = new Map<string, Omit<Note, 'number'>>();
   for (const { source_id: id, title, passages } of sources) {
     const source = { sourceId: toSourceId(id), title: displayTitle(String(title || id)) };
+    cited.set(source.sourceId, { ...source, passage: null });
     const kept = (Array.isArray(passages) ? passages : []).filter(isPassage);
     for (const passage of kept) {
       targets.set(passage.node_id, { ...source, passage });
@@ -105,7 +112,8 @@ export function citeText(content: string, citations: ApiCitation[]): CitedText {
   const notes = new Map<string, Note>();
   const noteFor = (id: string): Note | undefined => {
     const key = targets.has(id) ? id : toSourceId(id);
-    const target = targets.get(key);
+    // A marker for a source as a whole, or for a passage that was not kept: the source alone.
+    const target = targets.get(key) ?? cited.get(key);
     if (target && !notes.has(key)) {
       notes.set(key, { number: notes.size + 1, ...target });
     }
@@ -114,9 +122,9 @@ export function citeText(content: string, citations: ApiCitation[]): CitedText {
 
   const markers: Marker[] = [];
   const text = replaceMarkers(content, (ids, before) => {
-    const cited = new Set(ids.map((id) => noteFor(id.toLowerCase())).filter((note) => note !== undefined));
-    const claim = cited.size > 0 ? lastStatement(before) : '';
-    return [...cited].map((note) => `[${MARK}${markers.push({ note, claim }) - 1}]`).join('');
+    const found = new Set(ids.map((id) => noteFor(id.toLowerCase())).filter((note) => note !== undefined));
+    const claim = found.size > 0 ? lastStatement(before) : '';
+    return [...found].map((note) => `‹${MARK}${markers.push({ note, claim }) - 1}›`).join('');
   });
   // A source no marker points to is still listed.
   for (const key of targets.keys()) {

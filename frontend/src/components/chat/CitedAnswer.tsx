@@ -11,18 +11,25 @@ type CitedAnswerProps = {
   footer?: ReactNode;
 };
 
-type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[] };
+type MarkdownNode = {
+  type: string;
+  value?: string;
+  data?: { hName: string; hProperties: Record<string, string> };
+  children?: MarkdownNode[];
+};
 
-const MARKER_URL = '#marker-';
-
-/** Turns each marker token into a link node, so a number is never read as Markdown by accident. */
+/** Turns each marker token into a <cite>, which an answer's own Markdown has no way to write. */
 function remarkMarkers() {
   const split = (value: string): MarkdownNode[] =>
     value.split(MARKER_TOKEN).map((part, index, parts) =>
       index % 2 === 0
         ? // A word joiner keeps a number on the line of the word it follows.
           { type: 'text', value: index < parts.length - 1 && part ? `${part}\u2060` : part }
-        : { type: 'link', url: `${MARKER_URL}${part}`, children: [{ type: 'text', value: part }] },
+        : {
+            type: 'marker',
+            data: { hName: 'cite', hProperties: { id: part } },
+            children: [{ type: 'text', value: part }],
+          },
     );
   const visit = (node: MarkdownNode) => {
     if (node.value !== undefined && node.type !== 'text') {
@@ -53,8 +60,8 @@ export function CitedAnswer({ cited, onOpenSource, children, footer }: CitedAnsw
 
   // Kept while only the chosen note changes, so the button that was pressed stays in the page.
   const prose = useMemo(() => {
-    const Link = ({ href = '', children: label }: ComponentProps<'a'>) => {
-      const index = href.startsWith(MARKER_URL) ? Number(href.slice(MARKER_URL.length)) : -1;
+    const Marker = ({ id: place }: ComponentProps<'cite'>) => {
+      const index = Number(place);
       const marker = markers[index];
       return marker ? (
         <button
@@ -66,14 +73,15 @@ export function CitedAnswer({ cited, onOpenSource, children, footer }: CitedAnsw
         >
           {marker.note.number}
         </button>
-      ) : (
-        <a href={href} rel="noreferrer" target="_blank">
-          {label}
-        </a>
-      );
+      ) : null;
     };
+    const Link = ({ href, children: label }: ComponentProps<'a'>) => (
+      <a href={href} rel="noreferrer" target="_blank">
+        {label}
+      </a>
+    );
     return (
-      <ReactMarkdown components={{ a: Link }} remarkPlugins={[remarkGfm, remarkMarkers]}>
+      <ReactMarkdown components={{ a: Link, cite: Marker }} remarkPlugins={[remarkGfm, remarkMarkers]}>
         {text}
       </ReactMarkdown>
     );

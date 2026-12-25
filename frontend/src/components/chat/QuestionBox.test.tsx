@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { QuestionBox } from './QuestionBox';
 
 const onSubmit = vi.fn();
-function Box(props: { isLoading?: boolean; blocked?: string | null }) {
+function Box(props: { isLoading?: boolean; onStop?: () => void; blocked?: string | null }) {
   const [value, setValue] = useState('');
   return (
     <QuestionBox
@@ -29,6 +29,21 @@ describe('Question box (step 59)', () => {
     render(<Box />);
     await user.type(box(), 'one{Shift>}{Enter}{/Shift}two{Enter}');
     expect(onSubmit.mock.calls).toEqual([['one\ntwo']]);
+  });
+
+  it('keeps the keyboard in the box when a button that then goes away was pressed', async () => {
+    const user = userEvent.setup();
+    const onStop = vi.fn();
+    const { rerender } = render(<Box onStop={onStop} />);
+    await user.type(box(), 'one');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    rerender(<Box isLoading onStop={onStop} />);
+    expect(box()).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    rerender(<Box onStop={onStop} />);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(box()).toHaveFocus();
   });
 
   it('leaves Enter to an input method that is still composing a word', async () => {

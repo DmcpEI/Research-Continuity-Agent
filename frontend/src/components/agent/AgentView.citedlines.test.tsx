@@ -7,7 +7,10 @@ vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client');
   return { ...actual, sendAgent: vi.fn() };
 });
-vi.mock('../../hooks/useSources', () => ({ useSources: () => ({ data: [], isSuccess: true }) }));
+const jampacker = 'src:pdf/jampacker_an_efficient_and_reliable_robotic_bin_packing_system_for_cuboid_objects';
+vi.mock('../../hooks/useSources', () => ({
+  useSources: () => ({ data: [{ id: jampacker, title: 'JamPacker_An_Efficient_System', kind: 'paper' }], isSuccess: true }),
+}));
 
 const reply = (answer: string) =>
   ({
@@ -51,8 +54,19 @@ describe('Agent answer lines that cite the same paper', () => {
     expect(screen.getByText(/fault recovery module/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Show passage 1' })).toHaveLength(3);
     // Its source opens; before, the citation of a task did nothing.
-    await user.click(screen.getByRole('button', { name: /^Open src:pdf\/jampacker/ }));
+    await user.click(screen.getByRole('button', { name: 'Open JamPacker An Efficient System' }));
     expect(screen.getByTitle('PDF viewer').getAttribute('src')).toContain('/src:pdf/jampacker_');
+    await user.click(screen.getByRole('button', { name: 'Close source' }));
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+  });
+
+  it('gives no number to a source the library does not have', async () => {
+    vi.mocked(sendAgent).mockResolvedValueOnce(reply(`Real [[${PAPER}:0000]]. Made up [[chk:pdf/nonexistent_paper:0004]].`));
+    const user = userEvent.setup();
+    render(<AgentView onModelRefused={() => undefined} />);
+    await user.type(screen.getByRole('textbox', { name: 'Describe a task' }), 'JamPacker?{Enter}');
+    expect(await screen.findAllByRole('button', { name: /^Show passage/ })).toHaveLength(1);
+    expect(screen.queryByText(/nonexistent/)).not.toBeInTheDocument();
   });
 
   // The max-iterations and no-tool fallback answers paste raw search hits (rca/agent/tools.py), each

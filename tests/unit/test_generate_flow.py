@@ -1763,7 +1763,17 @@ def test_a_statement_whose_only_source_was_not_shown_makes_the_answer_unverified
     assert [p.node_id for c in result.citations for p in c.passages] == ["chk:pdf/jampacker:0001"]
 
 
-@pytest.mark.parametrize("markers", ["[[2]][[7]]", "[[7]] [[2]]", "[[7, 2]]"])
+@pytest.mark.parametrize(
+    "markers",
+    [
+        "[[2]][[7]]",
+        "[[7]] [[2]]",
+        "[[7, 2]]",
+        "[[2]], [[7]]",
+        "[[7]] and [[2]]",
+        "[[2]], [[7]], and [[9]]",
+    ],
+)
 def test_a_made_up_source_beside_a_real_one_does_not_change_the_answer(markers) -> None:
     reply = f"JamPacker uses planning and recovery modules for bin packing {markers}."
     flow = GenerateFlow(
@@ -1802,10 +1812,19 @@ def test_a_passage_too_weak_for_the_context_cannot_be_cited() -> None:
     assert flow.generate_answer("How does JamPacker handle recovery?").outcome == "unverified"
 
 
+def test_a_marker_dropped_at_the_start_of_a_paragraph_does_not_join_it_to_the_last() -> None:
+    text = "One [[chk:pdf/a:0001]].\n\n[[chk:pdf/a:0009]] Two."
+    hit = RetrievalHit(node_id="chk:pdf/a:0001", title="A", score=1.0, excerpt="One")
+    assert (
+        GenerateFlow._drop_unshown_citations(text, [hit])[0] == "One [[chk:pdf/a:0001]].\n\n Two."
+    )
+
+
 def test_checking_many_markers_takes_linear_time() -> None:
     text = "[[chk:pdf/a:0001]] " * 20_000 + "x"
     started = time.perf_counter()
     GenerateFlow._drop_unshown_citations(text, [])
+    GenerateFlow._drop_unshown_citations("[[chk:pdf/a:0001]]" + " " * 50_000 + "x", [])
     assert time.perf_counter() - started < 0.5
 
 

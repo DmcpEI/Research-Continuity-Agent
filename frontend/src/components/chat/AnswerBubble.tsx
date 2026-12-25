@@ -61,7 +61,7 @@ function verdict(outcome: BubbleOutcome, notes: Note[]): { text: string; tone?: 
       return {
         text:
           notes.length > 0
-            ? 'Not verified: a statement here cites something RCA did not find in your library.'
+            ? 'Not verified: a statement here cited a passage the model was not given.'
             : 'Not verified: this answer names no passage to check it against.',
         tone: 'warn',
       };

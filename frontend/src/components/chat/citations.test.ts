@@ -39,10 +39,17 @@ describe('Citations as numbers (step 59)', () => {
     ]);
   });
 
-  it('drops a marker that points to nothing saved with the answer', () => {
-    expect(read('Fact [[chk:pdf/other:0009]]. More [[chk:pdf/a:0009]] [src:pdf/other].', [paper('a', 1)]).text).toBe(
-      'Fact. More.',
-    );
+  it('drops a marker for a source that is not saved with the answer', () => {
+    expect(read('Fact [[chk:pdf/other:0009]]. More [src:pdf/other].', [paper('a', 1)]).text).toBe('Fact. More.');
+  });
+
+  it('points to the paper alone when a marker names it as a whole, or a passage that was not kept', () => {
+    const { text, notes } = read('One [[chk:pdf/a:0001]]. Two [[src:pdf/a]]. Three [[chk:pdf/a:0009]].', [paper('a', 1)]);
+    expect(text).toBe('One[1]. Two[2]. Three[2].');
+    expect(notes).toEqual([
+      [1, 'src:pdf/a', 'chk:pdf/a:0001'],
+      [2, 'src:pdf/a', null],
+    ]);
   });
 
   it('points to the source for answers saved without passages', () => {
@@ -63,6 +70,12 @@ describe('Citations as numbers (step 59)', () => {
     ['a table', '| a | b |\n|---|---|\n| x [[chk:pdf/a:0001]] | y |', '| a | b |\n|---|---|\n| x[1] | y |'],
   ])('keeps the shape of %s', (_, content, shown) => {
     expect(read(content, [paper('a', 1)]).text).toBe(shown);
+  });
+
+  it('survives a saved list that is not one, or holds nothing', () => {
+    for (const saved of [null, {}, [null], [{ source_id: 3 }]]) {
+      expect(read('Fact [[chk:pdf/a:0001]].', saved as never)).toEqual({ text: 'Fact.', claims: [], notes: [] });
+    }
   });
 
   it('survives saved citations of the wrong shape', () => {

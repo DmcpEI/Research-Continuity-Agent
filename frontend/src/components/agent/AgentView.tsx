@@ -47,7 +47,9 @@ type AgentMessage = {
 /** The sources an answer names, with the titles the library has for them. */
 function citedSources(answer: string, sources: ApiSourceSummary[] | undefined): ApiCitation[] {
   const ids = (answer.match(/(?:src|chk):[^\s\]]+/g) ?? []).map((id) => toSourceId(id.replace(/[),.;:!?]+$/, '')));
-  return [...new Set(ids)].map((id) => ({
+  // A source the library does not have is left out once the library is known: the model made it up.
+  const known = [...new Set(ids)].filter((id) => !sources || sources.some((source) => source.id === id));
+  return known.map((id) => ({
     source_id: id,
     title: sources?.find((source) => source.id === id)?.title ?? id,
     excerpt: '',
