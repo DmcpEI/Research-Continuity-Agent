@@ -2705,3 +2705,16 @@ For writeups and portfolio material:
 - state which backend produced the metrics
 - avoid comparing runs produced under different retrieval backends, especially JSON fallback versus Chroma
 - treat human-external question authorship as a separate bias-reduction property from simple corpus size growth
+
+## Text a PDF hides (step 60a)
+
+Two of the 24 papers in the author's library hold earlier drafts of whole pages inside a cropped figure ("Foods 2021, 10, x FOR
+PEER REVIEW"), which PDFium reads as text: 13,901 of 76,882 characters in one paper, 5,500 of 95,064 in the other. The reader now
+leaves out text that its figure's crop puts out of sight. On those 24 papers and every eighth of the 2,467 open-licence ones (309):
+
+- 307 of 333 papers read exactly as before; the other 26 lose hidden text (drafts, template pages, menu labels, slide footers).
+- By eye, 6 of 6 pages checked lose nothing that can be seen.
+- Reading takes 13% longer (18.7 to 21.1 s for 309 papers).
+
+**Limits.** Text hidden in other ways (white on white, under a picture, in a figure inside a figure) is still read. Papers already in
+a library keep their old text until they are added again.

@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from rca.extractors.pdf_visible import page_text, visible_text
 from rca.extractors.table_headers import Rule, with_table_headers
 
 # PDFium serves one thread at a time per process (pypdfium2's documentation), and uploads are
@@ -31,6 +32,10 @@ def _hyphen(match: re.Match[str]) -> str:
 # Other control characters stand for glyphs with no text, mostly TeX delimiters in maths: a space
 # keeps the words around them apart.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+# The blank lines left where hidden text was.
+_GAP = re.compile(r"\s*\n\s*\n\s*")
 
 
 class UnreadablePDFError(ValueError):
@@ -92,7 +97,7 @@ class PDFExtractor:
     there, so whole lines came out as "Thisensuredconsistentperformance" (step 24).
     """
 
-    name = "pdfium+table-headers"
+    name = "pdfium+table-headers+visible"
 
     def extract(self, path: str | Path) -> dict[str, Any]:
         pdf_path = Path(path)
@@ -132,7 +137,11 @@ class PDFExtractor:
                         text_page = page.get_textpage()
                         try:
                             plain = text_page.get_text_range()
-                            raw = _rebuild_table_headers(plain, page, text_page)
+                            seen = visible_text(page, text_page)
+                            hides = seen != page_text(text_page)
+                            raw = _rebuild_table_headers(seen if hides else plain, page, text_page)
+                            if hides:
+                                raw = _GAP.sub("\n\n", raw)
                         finally:
                             text_page.close()
                     finally:

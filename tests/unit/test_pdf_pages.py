@@ -15,7 +15,7 @@ from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png
 from rca.store.graph_store import GraphStore
-from tests.pdf_fixtures import _with_xref, make_pdf
+from tests.pdf_fixtures import _with_xref, make_pdf, make_pdf_with_cropped_text
 
 FIRST = "The gripper opens the bag before it inserts any of the objects."
 SECOND = "Packing took nine seconds per object on the real robot arm."
@@ -103,19 +103,7 @@ def test_boxes_follow_a_turned_page(tmp_path: Path) -> None:
 def test_text_cropped_out_of_sight_is_not_where_the_passage_is(tmp_path: Path) -> None:
     """A figure can hold the whole earlier page, cropped to the drawing (two papers of one
     publisher): its text is read first, but the reader sees something else there."""
-    figure = f"q 0 0 50 50 re W n BT /F1 10 Tf 40 300 Td ({FIRST}) Tj ET Q".encode()
-    pdf = make_pdf([FIRST])
-    text = f"BT /F1 10 Tf 40 700 Td ({FIRST}) Tj ET".encode()
-    pdf = pdf.replace(text, b"/Fig Do " + text).replace(
-        b"<< /Length %d >>" % len(text), b"<< /Length %d >>" % (len(text) + 8)
-    )
-    pdf = pdf.replace(b"/Resources <<", b"/Resources << /XObject << /Fig 6 0 R >>")
-    form = (
-        b"6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Length %d"
-        b" /Resources << /Font << /F1 5 0 R >> >> >>\nstream\n" % len(figure)
-    )
-    pdf = pdf.replace(b"xref\n0", form + figure + b"\nendstream\nendobj\nxref\n0", 1)
-    path = _pdf(tmp_path, _with_xref(pdf))
+    path = _pdf(tmp_path, make_pdf_with_cropped_text(FIRST, hidden=FIRST))
     (box,) = locate(path, FIRST)["found"][0]["boxes"]
     assert box["y"] == pytest.approx(1 - 700 / 792, abs=0.02)
 

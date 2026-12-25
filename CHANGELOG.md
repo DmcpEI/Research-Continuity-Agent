@@ -93,6 +93,7 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 - Grounded chat abstains before the LLM call when the top cross-encoder rerank score is ≤ −3.618 (labels `low_rerank_score`, `low_retrieval_confidence`) (e9fd29d). Affects chat users and eval results: clearly out-of-corpus questions now return a refusal faster. The threshold is tied to `cross-encoder/ms-marco-MiniLM-L-6-v2`; recalibrate if the reranker changes.
 
 ### Fixed
+- Text that a PDF hides is no longer read (step 60a). Some papers hold a whole earlier draft of a page inside a cropped figure; RCA read it, so an answer could cite a sentence no reader of the paper can see. In one real library this was 18% of one paper and 6% of another. Affects papers added from now on: add a paper again to have it read again.
 - The PDF of a paper added from a folder outside the filesystem root is still shown after the paper is read again (step 60). It was refused with "Path outside allowed root" once the new reading recorded where the file was.
 - The Ask page no longer scrolls the whole window, sidebar included, by a few pixels (step 60).
 - Only passages the model was shown count as citations (step 59). A citation of a made-up passage of a real paper was accepted, and a statement whose only source did not exist stayed in an answer marked as cited. Such an answer is now `unverified` with the failure label `unresolved_citation`, and refused when no valid citation is left. 5 of 2,041 saved replies are affected. Refusals no longer show a gap before the full stop where a marker was.

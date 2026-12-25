@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from rca.extractors.pdf_extractor import PDFIUM_LOCK, UnreadablePDFError
+from rca.extractors.pdf_visible import visible_text
 
 # Two picture points per PDF point: sharp on a high-density screen at the panel's width.
 _SCALE = 2.0
@@ -132,85 +133,6 @@ def _without_echoes(
     return {index: parts[index][:2] for index in kept}
 
 
-def _clip_box(item: Any, matrix: Any) -> tuple[float, float, float, float] | None:
-    """The part of the page a clipped object can be seen in, or None when it is not clipped."""
-    from pypdfium2 import raw
-
-    clip = raw.FPDFPageObj_GetClipPath(item)
-    box = (-1e9, -1e9, 1e9, 1e9)
-    found = False
-    for path in range(max(raw.FPDFClipPath_CountPaths(clip), 0) if clip else 0):
-        xs, ys = [], []
-        for index in range(raw.FPDFClipPath_CountPathSegments(clip, path)):
-            x, y = ctypes.c_float(), ctypes.c_float()
-            segment = raw.FPDFClipPath_GetPathSegment(clip, path, index)
-            if raw.FPDFPathSegment_GetPoint(segment, x, y):
-                xs.append(matrix.a * x.value + matrix.c * y.value + matrix.e)
-                ys.append(matrix.b * x.value + matrix.d * y.value + matrix.f)
-        if xs:
-            found = True
-            box = (
-                max(box[0], min(xs)),
-                max(box[1], min(ys)),
-                min(box[2], max(xs)),
-                min(box[3], max(ys)),
-            )
-    return box if found else None
-
-
-def _cropped_text(page: Any) -> dict[int, tuple[float, float, float, float]]:
-    """The text objects drawn inside a crop, by address, with the box they can be seen in.
-
-    A figure can hold the whole page of an earlier draft, cropped to the drawing. PDFium reads
-    that text too, and a passage would be found in it, where the reader sees something else.
-    """
-    from pypdfium2 import raw
-
-    cropped = {}
-    # ponytail: one level of forms; a figure inside a figure is read as if it were not cropped.
-    for index in range(raw.FPDFPage_CountObjects(page)):
-        form = raw.FPDFPage_GetObject(page, index)
-        if raw.FPDFPageObj_GetType(form) != raw.FPDF_PAGEOBJ_FORM:
-            continue
-        matrix = raw.FS_MATRIX()
-        if not raw.FPDFPageObj_GetMatrix(form, matrix):
-            continue
-        for child in range(max(raw.FPDFFormObj_CountObjects(form), 0)):
-            item = raw.FPDFFormObj_GetObject(form, child)
-            if raw.FPDFPageObj_GetType(item) == raw.FPDF_PAGEOBJ_TEXT:
-                box = _clip_box(item, matrix)
-                if box:
-                    cropped[ctypes.cast(item, ctypes.c_void_p).value] = box
-    return cropped
-
-
-def _page_text(page: Any, text_page: Any) -> str:
-    """One character per PDFium character, so a place in it is a place on the page.
-
-    Text cropped out of sight is blank.
-    """
-    from pypdfium2 import raw
-
-    count = text_page.count_chars()
-    text = text_page.get_text_range()
-    if len(text) != count:
-        codes = (raw.FPDFText_GetUnicode(text_page, index) for index in range(count))
-        text = "".join(chr(code) if code < 0x110000 else " " for code in codes)
-    cropped = _cropped_text(page)
-    if not cropped:
-        return text
-    seen = list(text)
-    for index in range(count):
-        item = raw.FPDFText_GetTextObject(text_page, index)
-        box = cropped.get(ctypes.cast(item, ctypes.c_void_p).value) if item else None
-        if box:
-            left, bottom, right, top = text_page.get_charbox(index)
-            across, up = (left + right) / 2, (bottom + top) / 2
-            if not (box[0] <= across <= box[2] and box[1] <= up <= box[3]):
-                seen[index] = " "
-    return "".join(seen)
-
-
 def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, float]]:
     """The lines of characters first to last, as fractions of the page as it is shown."""
     from pypdfium2 import raw
@@ -259,7 +181,7 @@ def locate(
                 text_page = page.get_textpage()
             except pdfium.PdfiumError:
                 continue  # a page that cannot be read holds nothing to find
-            key, places = _key(_page_text(page, text_page))
+            key, places = _key(visible_text(page, text_page))
             text_page.close()
             page.close()
             part = _stretch(wanted, key)

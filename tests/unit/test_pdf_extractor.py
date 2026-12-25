@@ -1,7 +1,12 @@
 import pytest
 
 from rca.extractors.pdf_extractor import PDFExtractor
-from tests.pdf_fixtures import make_pdf, make_pdf_with_word_gaps, make_table_pdf
+from tests.pdf_fixtures import (
+    make_pdf,
+    make_pdf_with_cropped_text,
+    make_pdf_with_word_gaps,
+    make_table_pdf,
+)
 
 
 def test_pdf_extractor_counts_pages_without_text(tmp_path) -> None:
@@ -45,7 +50,9 @@ def test_extraction_records_which_extractor_read_the_text(tmp_path) -> None:
     path = tmp_path / "paper.pdf"
     path.write_bytes(make_pdf(["Page one."]))
 
-    assert PDFExtractor().extract(path)["metadata"]["text_extractor"] == "pdfium+table-headers"
+    assert (
+        PDFExtractor().extract(path)["metadata"]["text_extractor"] == "pdfium+table-headers+visible"
+    )
 
 
 def test_several_threads_extract_the_same_text_as_one(tmp_path) -> None:
@@ -167,3 +174,16 @@ def test_identity_text_is_the_cleaned_text_before_table_headers_are_rebuilt(tmp_
     assert "Columns:" in ruled["content"] and "Columns:" not in plain["content"]
     assert ruled["identity_text"] == plain["identity_text"] == plain["content"]
     assert "\r" not in ruled["identity_text"]
+
+
+def test_text_cropped_out_of_sight_is_not_read(tmp_path) -> None:
+    """Two papers of a real library held a whole earlier draft of a page inside a cropped figure:
+    answers could cite sentences that are not in the paper as anyone sees it (step 60a)."""
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(
+        make_pdf_with_cropped_text("The final text.", hidden="The old draft.", caption="Axis")
+    )
+    payload = PDFExtractor().extract(path)
+    assert payload["content"].split() == "Axis The final text.".split()
+    # The paper is still known by all of its text, as it was before.
+    assert "The old draft." in payload["identity_text"]
