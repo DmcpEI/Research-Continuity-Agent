@@ -2718,3 +2718,21 @@ leaves out text that its figure's crop puts out of sight. On those 24 papers and
 
 **Limits.** Text hidden in other ways (white on white, under a picture, in a figure inside a figure) is still read. Papers already in
 a library keep their old text until they are added again.
+
+## Printed titles instead of file names (step 61a)
+
+A PDF's title was its file name, with underscores and often cut at 50 or 90 characters. It is now the line on the first page that
+the file name stands for, read to its end (`rca/extractors/pdf_title.py`). Compared with arXiv's own titles for the 2,467
+open-licence papers, letters and digits only:
+
+| | Papers |
+|---|---|
+| Same as arXiv's title | 2,369 (96%) |
+| No line fits: the file name is kept | 67 |
+| Differs from arXiv's title | 31 |
+
+Most of the 31 print another title than arXiv lists ("... in Videos" for "... in Video"); in 2 the title runs on into the authors.
+On the 24 papers of the author's library all 24 are right by eye, including two in small capitals or partly in italics.
+
+Titles take part in search, so the 132 questions were asked again on copies whose papers had their printed titles: hit@5 is 65/65 (dev) and 28/28
+(test) before and after, at 25 and at 225 papers, and the same questions are refused.

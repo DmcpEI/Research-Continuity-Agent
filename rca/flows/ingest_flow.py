@@ -483,7 +483,7 @@ class IngestFlow:
     @staticmethod
     def _resolve_source_title(payload: dict[str, Any], existing_source: Node | None) -> str:
         if existing_source is not None and payload["metadata"].get("kind") == "pdf":
-            return existing_source.title
+            return payload.get("printed_title") or existing_source.title
         return payload["title"]
 
     @staticmethod

@@ -73,6 +73,21 @@ def make_pdf_with_cropped_text(shown: str, hidden: str, caption: str = "") -> by
     return _with_xref(pdf)
 
 
+def make_title_pdf(lines: list[tuple[str, int, str]]) -> bytes:
+    """One page of (font, size, text) lines from the top down; the fonts are "sans" and "serif"."""
+    y, parts = 740, []
+    for font, size, text in lines:
+        y -= size + 4
+        name = {"sans": "F1", "serif": "F2"}[font]
+        parts.append(f"BT /{name} {size} Tf 40 {y} Td ({text}) Tj ET")
+    old = b"BT /F1 10 Tf 40 700 Td (X) Tj ET"
+    stream = "\n".join(parts).encode()
+    pdf = make_pdf(["X"]).replace(old, stream)
+    pdf = pdf.replace(b"<< /Length %d >>" % len(old), b"<< /Length %d >>" % len(stream))
+    serif = b"/F2 << /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>"
+    return _with_xref(pdf.replace(b"/F1 5 0 R", b"/F1 5 0 R " + serif))
+
+
 def _with_xref(pdf: bytes) -> bytes:
     """Rebuild the xref table and startxref after objects changed length."""
     body = pdf[: pdf.index(b"xref\n")]

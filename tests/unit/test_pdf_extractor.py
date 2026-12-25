@@ -51,7 +51,8 @@ def test_extraction_records_which_extractor_read_the_text(tmp_path) -> None:
     path.write_bytes(make_pdf(["Page one."]))
 
     assert (
-        PDFExtractor().extract(path)["metadata"]["text_extractor"] == "pdfium+table-headers+visible"
+        PDFExtractor().extract(path)["metadata"]["text_extractor"]
+        == "pdfium+table-headers+visible+title"
     )
 
 

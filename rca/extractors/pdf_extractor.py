@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from rca.extractors.pdf_title import printed_title
 from rca.extractors.pdf_visible import page_text, visible_text
 from rca.extractors.table_headers import Rule, with_table_headers
 
@@ -97,7 +98,7 @@ class PDFExtractor:
     there, so whole lines came out as "Thisensuredconsistentperformance" (step 24).
     """
 
-    name = "pdfium+table-headers+visible"
+    name = "pdfium+table-headers+visible+title"
 
     def extract(self, path: str | Path) -> dict[str, Any]:
         pdf_path = Path(path)
@@ -111,6 +112,7 @@ class PDFExtractor:
         pages: list[str] = []
         plain_pages: list[str] = []
         sections: list[dict[str, Any]] = []
+        title: str | None = None
         # Read by Python, not opened by PDFium: given a path, PDFium kept the file open when
         # loading failed after parsing (a bad page tree), one handle per such upload.
         data = pdf_path.read_bytes()
@@ -139,6 +141,8 @@ class PDFExtractor:
                             plain = text_page.get_text_range()
                             seen = visible_text(page, text_page)
                             hides = seen != page_text(text_page)
+                            if index == 0:
+                                title = printed_title(pdf_path.stem, seen, text_page)
                             raw = _rebuild_table_headers(seen if hides else plain, page, text_page)
                             if hides:
                                 raw = _GAP.sub("\n\n", raw)
@@ -157,7 +161,8 @@ class PDFExtractor:
                 document.close()
 
         return {
-            "title": pdf_path.stem,
+            "title": title or pdf_path.stem,
+            "printed_title": title,
             "content": "\n\n".join(pages).strip(),
             # What a copy of the paper is known by: the text before any step that rewrites it, so a
             # new rewriting step does not make a paper already in the library look like another.
