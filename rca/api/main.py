@@ -114,6 +114,25 @@ class ModelSelectionRequest(BaseModel):
     model: str
 
 
+def _follow_uploads(store: GraphStore, upload_dir: Path) -> None:
+    """A library put back in another folder (a new computer) names its uploads where they were:
+    point each at the file of its name here, unless the old one is there and is another file."""
+    for source in store.list_source_summaries():
+        stored = Path(str(source["metadata"].get("latest_path") or ""))
+        here = upload_dir / stored.name
+        if stored.parent.parts[-2:] != (".rca", "uploads") or stored.parent == upload_dir:
+            continue
+        try:
+            if not here.is_file() or store.find_revision_by_path(str(here)):
+                continue
+            read_from = source["metadata"].get("file_sha256")
+            if stored.exists() and IngestFlow._file_sha256(here) != read_from:
+                continue
+        except OSError:
+            continue
+        store.move_file(source["id"], str(stored), str(here))
+
+
 def create_app(
     settings: Settings | None = None,
     graph_store: GraphStore | None = None,
@@ -179,7 +198,8 @@ def create_app(
     router = APIRouter()
     # The only files RCA stores itself: uploads and papers added by identifier. Removing a source
     # deletes its file only here; anything added from disk belongs to the user.
-    upload_dir = cfg.filesystem_root / ".rca" / "uploads"
+    upload_dir = (cfg.filesystem_root / ".rca" / "uploads").absolute()
+    _follow_uploads(store, upload_dir)
 
     @router.get("/health")
     def health() -> dict[str, str]:

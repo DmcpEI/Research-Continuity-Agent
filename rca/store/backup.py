@@ -22,8 +22,10 @@ To put it back:
 3. Start RCA.
 
 These were the places when the backup was made. If RCA now runs with other folders, put the parts
-there. Not in here: the questions and answers, which the browser keeps, and papers added from the
-command line, which RCA reads where they are.
+there: it finds the uploaded files again when it starts.
+
+Not in here: the questions and answers, which the browser keeps, and papers added from the command
+line, which RCA reads where they are.
 """
 
 
@@ -40,7 +42,7 @@ def write_backup(target: IO[bytes], settings: Settings, uploads: Path, name: str
             # A link is not followed: it can lead anywhere.
             if path.is_symlink() or not path.is_file():
                 return
-            if path.suffix == ".sqlite3":
+            if place.endswith(".sqlite3"):  # whatever its own file is called
                 copy = Path(scratch) / "copy.sqlite3"
                 copy.unlink(missing_ok=True)
                 with (

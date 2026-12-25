@@ -332,3 +332,43 @@ def test_reading_again_never_adds_a_second_paper(library: Library, has_history: 
     assert [row["id"] for row in library.client.get("/sources").json()] == [paper]
     assert not library.source(paper)["outdated"]
     assert library.reread(paper).json()["ingest_status"] == "unchanged"
+
+
+@pytest.mark.parametrize("old_is_there", [False, True])
+def test_a_backup_put_back_on_another_computer_finds_its_files(
+    tmp_path: Path, old_is_there: bool
+) -> None:
+    old = Library(tmp_path / "old")
+    paper = old.add("bags.pdf", BAGS)
+    note = old.add("log.md", b"The gripper dropped two crates.")
+    zipped = old.client.get("/library/backup").content
+    if not old_is_there:
+        shutil.rmtree(tmp_path / "old")
+    with zipfile.ZipFile(io.BytesIO(zipped)) as archive:
+        archive.extractall(tmp_path)
+    new = tmp_path / "new"
+    new.mkdir()
+    shutil.move(next(tmp_path.glob("rca-backup-*")), new / ".rca")
+    SharedSystemClient.clear_system_cache()
+
+    again = Library(new)
+    assert not again.source(paper)["file_missing"]
+    assert again.client.get(f"/sources/{paper}/pdf").content == BAGS
+    # Its next version goes to it, and removing takes the file here, not the old one.
+    assert again.add("log.md", b"It dropped three.") == note
+    assert again.client.delete(f"/sources/{paper}").status_code == 200
+    assert [file.name for file in (new / ".rca/uploads").iterdir()] == ["log.md"]
+    assert (tmp_path / "old/.rca/uploads/bags.pdf").exists() == old_is_there
+
+
+def test_a_library_without_its_files_does_not_take_another_file_of_that_name(
+    tmp_path: Path,
+) -> None:
+    old = Library(tmp_path / "old")
+    paper = old.add("bags.pdf", BAGS)
+    uploads = tmp_path / "new/.rca/uploads"
+    uploads.mkdir(parents=True)
+    (uploads / "bags.pdf").write_bytes(make_pdf(["Another paper."]))
+    places = old.settings.model_dump(include={"graph_db_path", "vector_dir"})
+    again = Library(tmp_path / "new", **places)
+    assert again.client.get(f"/sources/{paper}/pdf").content == BAGS

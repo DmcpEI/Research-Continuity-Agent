@@ -312,6 +312,20 @@ class GraphStore:
             ).fetchone()
         return self._row_to_revision(row)
 
+    def move_file(self, source_id: str, old: str, new: str) -> None:
+        """The file a source was read from is now at another path."""
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE source_revisions SET path = ? WHERE source_id = ? AND path = ?",
+                (new, source_id, old),
+            )
+            for name in ("$.path", "$.latest_path"):
+                connection.execute(
+                    "UPDATE nodes SET metadata = json_set(metadata, ?, ?)"
+                    " WHERE id = ? AND json_extract(metadata, ?) = ?",
+                    (name, new, source_id, name, old),
+                )
+
     def find_revision_by_file_hash(
         self,
         file_sha256: str | None,
