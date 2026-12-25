@@ -100,6 +100,7 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 
 ### Fixed
 - Files with different names never replace each other (step 61 review). Names that give the same id ("C++ notes" and "C# notes", `a.md` and `a.txt`, two names in Chinese) were taken for versions of one file, papers too, and the first one was lost. A note can also take a text another note has or had, and two notes started from one template stay two notes. Ids already in a library do not change.
+- The Library page keeps its messages and your place (step 61 review). Files can be dropped anywhere on it, also on an open source, and a file dropped elsewhere no longer replaces the app. Two removals in a row both happen; a fetch that fails after its form was closed says so, and one that ends while you type leaves the page as it is. A PDF added again for a paper that had lost it is no longer called "already in your library".
 - One paper whose folder cannot be opened no longer makes the whole Library fail; it is listed as missing its PDF.
 - Adding, replacing and removing a file no longer cross each other: removing a note while its newer version waited put the old text back on disk, and a broken version sent at the same moment undid a good one.
 - YAML runs with dates as names are read instead of ending in a server error; a YAML file that repeats itself without end, and text without its encoding mark, are refused with a reason, by `rca-ingest` too.

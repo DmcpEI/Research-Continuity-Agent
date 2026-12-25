@@ -26,7 +26,7 @@ describe('uploadOneByOne (step 33)', () => {
     expect(most).toBe(1);
     expect(sent).toEqual(['a.pdf', 'b.pdf', 'c.pdf']);
     expect(progress).toEqual(['1 of 3: a.pdf', '2 of 3: b.pdf', '3 of 3: c.pdf']);
-    expect(outcome).toEqual({ total: 3, added: 3, updated: 0, unchanged: 0, failed: [], cancelled: false, notSent: 0 });
+    expect(outcome).toEqual({ total: 3, added: 3, updated: 0, restored: 0, unchanged: 0, failed: [], cancelled: false, notSent: 0 });
   });
 
   it('keeps going after a failed file and names it with the reason', async () => {
@@ -41,6 +41,7 @@ describe('uploadOneByOne (step 33)', () => {
       total: 3,
       added: 1,
       updated: 0,
+      restored: 0,
       unchanged: 1,
       failed: [{ name: 'scan.pdf', reason: 'scan.pdf has no text layer' }],
       cancelled: false,
@@ -63,7 +64,7 @@ describe('uploadOneByOne (step 33)', () => {
     });
 
     expect(sent).toEqual(['a.pdf', 'b.pdf']);
-    expect(outcome).toEqual({ total: 3, added: 2, updated: 0, unchanged: 0, failed: [], cancelled: true, notSent: 1 });
+    expect(outcome).toEqual({ total: 3, added: 2, updated: 0, restored: 0, unchanged: 0, failed: [], cancelled: true, notSent: 1 });
   });
 
   it('stops at the first error that is not from RCA (server unreachable)', async () => {
@@ -81,6 +82,7 @@ describe('uploadOneByOne (step 33)', () => {
       total: 4,
       added: 1,
       updated: 0,
+      restored: 0,
       unchanged: 0,
       failed: [{ name: 'b.pdf', reason: 'Failed to fetch' }],
       cancelled: false,
@@ -90,11 +92,11 @@ describe('uploadOneByOne (step 33)', () => {
 });
 
 describe('uploadSummary', () => {
-  const base = { updated: 0, unchanged: 0, failed: [], cancelled: false, notSent: 0 };
+  const base = { updated: 0, restored: 0, unchanged: 0, failed: [], cancelled: false, notSent: 0 };
   it('says what was added, already there, failed, stopped or not sent', () => {
     expect(uploadSummary({ ...base, total: 2, added: 2 })).toEqual({ message: 'Added 2 of 2 files.', problems: [] });
     expect(
-      uploadSummary({ ...base, total: 3, added: 1, updated: 0, unchanged: 1, failed: [{ name: 'scan.pdf', reason: 'no text layer' }] }),
+      uploadSummary({ ...base, total: 3, added: 1, updated: 0, restored: 0, unchanged: 1, failed: [{ name: 'scan.pdf', reason: 'no text layer' }] }),
     ).toEqual({
       message: 'Added 1 of 3 files. 1 was already in your library.',
       problems: ['scan.pdf: no text layer'],
@@ -103,7 +105,7 @@ describe('uploadSummary', () => {
       message: 'Stopped after adding 3 of 20 files.',
       problems: [],
     });
-    expect(uploadSummary({ ...base, total: 5, added: 0, updated: 0, unchanged: 1, cancelled: true, notSent: 4 }).message).toBe(
+    expect(uploadSummary({ ...base, total: 5, added: 0, updated: 0, restored: 0, unchanged: 1, cancelled: true, notSent: 4 }).message).toBe(
       'Stopped after adding 0 of 5 files. 1 was already in your library.',
     );
     expect(
@@ -114,6 +116,9 @@ describe('uploadSummary', () => {
     });
     expect(uploadSummary({ ...base, total: 2, added: 2, updated: 1 }).message).toBe(
       'Added 2 of 2 files. 1 replaced an earlier version.',
+    );
+    expect(uploadSummary({ ...base, total: 1, added: 1, restored: 1 }).message).toBe(
+      'Added 1 of 1 file. 1 gave a paper its PDF back.',
     );
     // The server names the file itself in most messages.
     expect(

@@ -9,7 +9,7 @@ type SourceRowProps = {
   onAddFiles: () => void;
 };
 
-export const sourceTitle = (source: ApiSourceSummary) => displayTitle(source.title) || source.id;
+export const sourceTitle = (source: ApiSourceSummary) => displayTitle(source.title ?? '') || source.id;
 
 function shortDate(value: string | null | undefined): string {
   const date = new Date(value ?? NaN);

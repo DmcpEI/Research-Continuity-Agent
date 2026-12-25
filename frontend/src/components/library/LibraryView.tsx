@@ -47,6 +47,8 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
   const [kind, setKind] = useState<SourceKind>('paper');
   const [filter, setFilter] = useState('');
   const [message, setMessage] = useState('');
+  // Its own line: a removal or a fetch can finish while files are being added.
+  const [progress, setProgress] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   const [isFetchOpen, setFetchOpen] = useState(false);
   const [identifier, setIdentifier] = useState('');
@@ -56,6 +58,7 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
   const uploadingName = useRef('');
   const fileInput = useRef<HTMLInputElement>(null);
   const fetchToggle = useRef<HTMLButtonElement>(null);
+  const fetchForm = useRef<HTMLFormElement>(null);
   const status = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const { data: sources = [], isLoading, isError, refetch } = useSources();
@@ -66,12 +69,16 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
     void queryClient.invalidateQueries({ queryKey: ['status'] });
   };
 
+  // A new action starts with a clean page, unless files still being added have something to say.
+  const clearProblems = () => setProblems((others) => (uploadController ? others : []));
+
   const addFiles = async (files: File[]) => {
     if (files.length === 0) {
       return;
     }
     if (uploadController) {
-      setProblems(['Wait until the files being added are done, then add these.']);
+      const wait = 'Wait until the files being added are done, then add these.';
+      setProblems((others) => [...others.filter((other) => other !== wait), wait]);
       return;
     }
     const known = files.filter((file) => kindOfFile(file.name));
@@ -88,21 +95,29 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
     if (kinds.size === 1 && only) {
       setKind(only); // where the new files will be listed
     }
+    setFilter(''); // or it could hide them
     const controller = new AbortController();
     setUploadController(controller);
     try {
-      const outcome = await uploadOneByOne(known, ingestFile, {
+      const lost = new Set(sources.filter((source) => source.file_missing).map(({ id }) => id));
+      const add = async (file: File) => {
+        const result = await ingestFile(file);
+        const isBack = result.ingest_status === 'unchanged' && lost.has(result.source_id);
+        return isBack ? { ...result, ingest_status: 'restored' } : result;
+      };
+      const outcome = await uploadOneByOne(known, add, {
         signal: controller.signal,
         onProgress: (index, total, name) => {
           uploadingName.current = name;
-          setMessage(`Adding ${index} of ${total}: ${name}`);
+          setProgress(`Adding ${index} of ${total}: ${name}`);
         },
       });
       const summary = uploadSummary({ ...outcome, total: files.length });
       setMessage(summary.message);
-      setProblems([...refused, ...summary.problems]);
+      setProblems((others) => [...others, ...summary.problems]);
     } finally {
       setUploadController(null);
+      setProgress('');
       reload();
     }
   };
@@ -112,36 +127,56 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
     onSuccess: (result) => {
       setMessage(fetchedText(result));
       setIdentifier('');
+      // Only for someone still waiting there; others are reading or typing elsewhere by now.
+      if (fetchForm.current?.contains(document.activeElement)) {
+        setKind('paper');
+        setFilter('');
+        fetchToggle.current?.focus();
+      }
       setFetchOpen(false);
-      setKind('paper');
-      fetchToggle.current?.focus();
       reload();
     },
-    onError: () => setMessage(''),
+    onError: (error, asked) => {
+      setMessage('');
+      if (!isFetchOpen) {
+        setProblems((others) => [...others, `${asked}: ${errorText(error)}`]);
+      }
+    },
   });
 
   const handleFetch = (event: FormEvent) => {
     event.preventDefault();
     const value = identifier.trim();
     if (value && !fetchMutation.isPending) {
-      setProblems([]);
+      clearProblems();
       setMessage('Fetching the paper…');
       fetchMutation.mutate(value);
     }
   };
 
   const removeMutation = useMutation({
-    mutationFn: (source: ApiSourceSummary) => deleteSource(source.id),
+    mutationFn: async (source: ApiSourceSummary) => {
+      try {
+        await deleteSource(source.id);
+      } catch (error) {
+        // Already removed, in another window: that is what was asked for.
+        if (!(error instanceof ApiError && error.status === 404)) {
+          throw error;
+        }
+      }
+    },
     onSuccess: (_result, source) => {
       setOpenSourceId((open) => (open === source.id ? null : open));
       onSourceRemoved(source.id);
       setMessage(`Removed “${sourceTitle(source)}”.`);
-      status.current?.focus(); // its row, and the button in it, are gone
+      if (!(document.activeElement instanceof HTMLInputElement)) {
+        status.current?.focus(); // its row, and the button in it, are gone
+      }
       reload();
     },
     onError: (error, source) => {
       setMessage('');
-      setProblems([`Could not remove “${sourceTitle(source)}”: ${errorText(error)}`]);
+      setProblems((others) => [...others, `Could not remove “${sourceTitle(source)}”: ${errorText(error)}`]);
     },
   });
 
@@ -151,8 +186,9 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
       `Remove “${sourceTitle(source)}” from your library?\n\nAnswers will no longer use it. ` +
         'The copy RCA made of an added file is deleted; your own file stays where it is.',
     );
-    if (confirmed && !removeMutation.isPending) {
-      setProblems([]);
+    if (confirmed) {
+      clearProblems();
+      setMessage(`Removing “${sourceTitle(source)}”…`);
       removeMutation.mutate(source);
     }
   };
@@ -170,28 +206,30 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
   const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
 
   return (
-    <div className="library-layout">
+    <div
+      className="library-layout"
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDropTarget(false);
+        }
+      }}
+      onDragOver={(event) => {
+        if (holdsFiles(event)) {
+          event.preventDefault(); // or the browser opens the file in place of the app
+          setDropTarget(true);
+        }
+      }}
+      onDrop={(event) => {
+        if (holdsFiles(event)) {
+          event.preventDefault();
+          setDropTarget(false);
+          void addFiles(Array.from(event.dataTransfer.files));
+        }
+      }}
+    >
       <section
         aria-label="Library"
         className={isDropTarget ? 'library is-drop-target' : 'library'}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            setDropTarget(false);
-          }
-        }}
-        onDragOver={(event) => {
-          if (holdsFiles(event)) {
-            event.preventDefault(); // or the browser opens the file in place of the app
-            setDropTarget(true);
-          }
-        }}
-        onDrop={(event) => {
-          if (holdsFiles(event)) {
-            event.preventDefault();
-            setDropTarget(false);
-            void addFiles(Array.from(event.dataTransfer.files));
-          }
-        }}
       >
         <header className="library-header">
           <h1>Library</h1>
@@ -199,7 +237,12 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
             <button
               aria-expanded={isFetchOpen}
               className="plain-button"
-              onClick={() => setFetchOpen((open) => !open)}
+              onClick={() => {
+              if (!fetchMutation.isPending) {
+                fetchMutation.reset(); // an old error is not about what is typed next
+              }
+              setFetchOpen((open) => !open);
+            }}
               ref={fetchToggle}
               type="button"
             >
@@ -239,6 +282,7 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
               }
             }}
             onSubmit={handleFetch}
+            ref={fetchForm}
           >
             <label htmlFor="library-identifier">arXiv ID or DOI</label>
             <div>
@@ -268,13 +312,14 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
 
         {/* Always mounted, so a screen reader hears the change. */}
         <div className="library-status" ref={status} role="status" tabIndex={-1}>
-          {message}
+          {[progress, message].filter(Boolean).join(' ')}
           {uploadController && !uploadController.signal.aborted ? (
             <button
               className="plain-button"
               onClick={() => {
                 uploadController.abort();
-                setMessage(`Finishing ${uploadingName.current}, then stopping.`);
+                setProgress(`Finishing ${uploadingName.current}, then stopping.`);
+                status.current?.focus(); // this button goes
               }}
               type="button"
             >
@@ -284,8 +329,9 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
         </div>
         {problems.length > 0 ? (
           <ul className="library-problem" role="alert">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
+            {problems.map((problem, index) => (
+              // Two files can fail in the same words.
+              <li key={index}>{problem}</li>
             ))}
           </ul>
         ) : null}

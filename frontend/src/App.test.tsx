@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
@@ -61,6 +61,30 @@ describe('App without the graph (step 56)', () => {
     renderApp('/settings');
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Ask' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('is not replaced by a file dropped outside the library', async () => {
+    renderApp('/');
+    const box = await screen.findByRole('textbox', { name: 'Ask a question' });
+    // fireEvent gives false when something prevented the browser from opening the file.
+    expect(fireEvent.dragOver(box, { dataTransfer: { types: ['Files'] } })).toBe(false);
+    expect(fireEvent.drop(box, { dataTransfer: { types: ['Files'] } })).toBe(false);
+    expect(fireEvent.drop(box, { dataTransfer: { types: ['text/plain'] } })).toBe(true); // text still can
+  });
+
+  it('gives the keyboard back to the page when the opened row is no longer listed', async () => {
+    const user = userEvent.setup();
+    renderApp('/library');
+    await user.click(await screen.findByRole('button', { name: 'Paper A' }));
+    await user.click(screen.getByRole('button', { name: 'Notes 0' }));
+    await user.click(screen.getByRole('button', { name: 'Close source' }));
+    expect(screen.getByRole('main')).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Papers 2' }));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(screen.getByRole('button', { name: 'Paper A' })); // a click that gives no focus
+    await user.click(screen.getByRole('button', { name: 'Close source' }));
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('opens a source beside the library, and closes it by hand or when it is removed', async () => {

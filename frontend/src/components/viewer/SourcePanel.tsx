@@ -23,7 +23,7 @@ type SourcePanelProps = {
 /** The open source beside the chat or the library; there is no panel without one. */
 export function SourcePanel({ sourceId, title, passage, fileMissing = false, onClose }: SourcePanelProps) {
   const [width, setWidth] = useState(() => lastWidth ?? startWidth());
-  const isPaper = !/^src:(?:note|experiment)\//.test(sourceId);
+  const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper ? passage : undefined);
   const page = (place instanceof Error ? undefined : place?.found[0]?.page) ?? passage?.page;
   const openedFrom = useRef<Element | null>(null);
@@ -35,9 +35,11 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, onC
   const handleClose = () => {
     onClose();
     // The close button is gone with the panel: go back to the citation or row that opened it.
-    if (openedFrom.current instanceof HTMLElement) {
-      openedFrom.current.focus();
-    }
+    // To the page when that is gone too (another tab of the library), or never had the focus
+    // (Safari does not give it to a clicked button).
+    const opener = openedFrom.current;
+    const isThere = opener instanceof HTMLElement && opener.isConnected && opener !== document.body;
+    (isThere ? opener : document.getElementById('main'))?.focus();
   };
 
   const handleResizeStart = (event: React.MouseEvent<HTMLDivElement>) => {

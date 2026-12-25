@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Sidebar } from './components/shell/Sidebar';
 import { ChatView } from './components/chat/ChatView';
@@ -20,6 +20,21 @@ export default function App() {
   const onTasks = useRef(false);
   onTasks.current = pathname === '/agent';
   const openPicker = useCallback(() => setPickerOpen(onTasks.current), []);
+
+  // A file dropped outside the Library would replace the app, and an answer on its way, with the file.
+  useEffect(() => {
+    const keepApp = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes('Files')) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('dragover', keepApp);
+    window.addEventListener('drop', keepApp);
+    return () => {
+      window.removeEventListener('dragover', keepApp);
+      window.removeEventListener('drop', keepApp);
+    };
+  }, []);
 
   if (pathname !== '/' && pathname !== '/library' && pathname !== '/agent') {
     return <Navigate to="/" replace />;

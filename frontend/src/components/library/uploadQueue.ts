@@ -26,6 +26,8 @@ export type UploadOutcome = {
   added: number;
   /** Of those added, the ones that took the place of what an earlier file had given. */
   updated: number;
+  /** Of those added, the PDFs a paper had lost. */
+  restored: number;
   unchanged: number;
   failed: { name: string; reason: string }[];
   cancelled: boolean;
@@ -50,6 +52,7 @@ export async function uploadOneByOne(
     total: files.length,
     added: 0,
     updated: 0,
+    restored: 0,
     unchanged: 0,
     failed: [],
     cancelled: false,
@@ -69,6 +72,7 @@ export async function uploadOneByOne(
       } else {
         outcome.added += 1;
         outcome.updated += result.ingest_status === 'updated' ? 1 : 0;
+        outcome.restored += result.ingest_status === 'restored' ? 1 : 0;
       }
     } catch (error) {
       outcome.failed.push({ name: file.name, reason: reasonText(error) });
@@ -88,6 +92,9 @@ export function uploadSummary(outcome: UploadOutcome): { message: string; proble
     : `Added ${outcome.added} of ${files}.`;
   if (outcome.updated > 0) {
     message += ` ${outcome.updated} replaced an earlier version.`;
+  }
+  if (outcome.restored > 0) {
+    message += ` ${outcome.restored} gave a paper its PDF back.`;
   }
   if (outcome.unchanged > 0) {
     message += ` ${outcome.unchanged} ${outcome.unchanged === 1 ? 'was' : 'were'} already in your library.`;

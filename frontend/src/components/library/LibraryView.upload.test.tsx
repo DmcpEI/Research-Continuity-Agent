@@ -72,7 +72,7 @@ describe('LibraryView adds files one at a time (step 33)', () => {
     await screen.findByText('Adding 2 of 3: b.pdf');
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(await screen.findByText('Finishing b.pdf, then stopping.')).toBeInTheDocument();
+    expect(await screen.findByText('Finishing b.pdf, then stopping.')).toHaveFocus(); // Stop is gone
     const loadsBefore = sourceLoads();
     await release();
 

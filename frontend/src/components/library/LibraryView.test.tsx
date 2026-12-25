@@ -23,7 +23,7 @@ const LIBRARY = [
 ];
 
 /** The library page on a server that holds `sources`; `answer` replies to anything but the list. */
-function show(sources: ApiSourceSummary[], answer: (url: string, init?: RequestInit) => Response = () => json({})) {
+function show(sources: ApiSourceSummary[], answer: (url: string, init?: RequestInit) => Response | Promise<Response> = () => json({})) {
   let held = sources;
   const calls: string[] = [];
   vi.stubGlobal(
@@ -33,7 +33,7 @@ function show(sources: ApiSourceSummary[], answer: (url: string, init?: RequestI
       if (url === '/api/sources') {
         return json(held);
       }
-      const reply = answer(url, init);
+      const reply = await answer(url, init);
       if (init?.method === 'DELETE' && reply.ok) {
         held = held.filter(({ id }) => !url.endsWith(id));
       }
@@ -145,6 +145,91 @@ describe('The Library page (step 61d)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('slides.pptx: not a PDF, a note');
     expect(calls.filter((call) => call === 'POST /api/sources/ingest')).toHaveLength(1);
     expect(screen.getByRole('button', { name: /^Notes/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('adds files dropped on the paper that is open beside the list', async () => {
+    const { user } = show(LIBRARY, (url) =>
+      url.startsWith('/api/source-text/') ? json({ text: 'We met.' }) : json({ source_id: 'x', ingest_status: 'created' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Notes 1' }));
+    await user.click(screen.getByRole('button', { name: 'Lab meeting on bags' }));
+    const files = [new File(['x'], 'log.md')];
+    fireEvent.drop(screen.getByRole('complementary', { name: 'Source' }), { dataTransfer: { types: ['Files'], files } });
+    expect(await screen.findByText('Added 1 of 1 file.')).toBeInTheDocument();
+  });
+
+  it('counts a PDF that a paper had lost as added, not as one it already had', async () => {
+    show(LIBRARY, () => json({ source_id: 'src:pdf/crates', ingest_status: 'unchanged' }));
+    await screen.findByText('Bag All You Need');
+    fireEvent.drop(screen.getByRole('region', { name: 'Library' }), {
+      dataTransfer: { types: ['Files'], files: [new File(['x'], 'crates.pdf')] },
+    });
+    expect(await screen.findByText('Added 1 of 1 file. 1 gave a paper its PDF back.')).toBeInTheDocument();
+  });
+
+  it('drops the filter when files are added, so they can be seen', async () => {
+    const { user } = show(LIBRARY, () => json({ source_id: 'x', ingest_status: 'created' }));
+    await user.type(await screen.findByRole('searchbox', { name: 'Find' }), 'bag');
+    fireEvent.drop(screen.getByRole('region', { name: 'Library' }), {
+      dataTransfer: { types: ['Files'], files: [new File(['x'], 'log.md')] },
+    });
+    expect(await screen.findByText('Added 1 of 1 file.')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Find' })).toHaveValue('');
+  });
+
+  it('removes two sources one after the other, and says it is at work', async () => {
+    const answers: (() => void)[] = [];
+    const { calls, onSourceRemoved, user } = show(LIBRARY, () => new Promise((done) => answers.push(() => done(json({})))));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await user.click(await screen.findByRole('button', { name: 'Remove “Bag All You Need”' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Removing “Bag All You Need”…');
+    await user.click(screen.getByRole('button', { name: 'Remove “Crates for Fresh Produce”' }));
+    expect(calls.filter((call) => call.startsWith('DELETE'))).toHaveLength(2);
+    answers.forEach((answer) => answer());
+    await waitFor(() => expect(onSourceRemoved).toHaveBeenCalledTimes(2));
+  });
+
+  it('takes a source that is already gone off the list', async () => {
+    const { onSourceRemoved, user } = show(LIBRARY, () => json({ detail: 'Source not found' }, 404));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await user.click(await screen.findByRole('button', { name: 'Remove “Bag All You Need”' }));
+    expect(await screen.findByText('Removed “Bag All You Need”.')).toBeInTheDocument();
+    expect(onSourceRemoved).toHaveBeenCalledWith('src:pdf/bags');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a fetch failed after its form was closed', async () => {
+    let answer = () => {};
+    const { user } = show(LIBRARY, () => new Promise((done) => (answer = () => done(json({ detail: 'Not on arXiv.' }, 404)))));
+    await user.click(await screen.findByRole('button', { name: 'Add by arXiv ID or DOI' }));
+    await user.type(screen.getByLabelText('arXiv ID or DOI'), '9999.99999{Enter}{Escape}');
+    answer();
+    expect(await screen.findByRole('alert')).toHaveTextContent('9999.99999: Not on arXiv.');
+  });
+
+  it('leaves the page alone when a fetch ends while someone types in Find', async () => {
+    let answer = () => {};
+    const result = { source_id: 'x', title: 'New', ingest_status: 'created', origin: { kind: 'arxiv', identifier: '1' } };
+    const { user } = show(LIBRARY, () => new Promise((done) => (answer = () => done(json(result)))));
+    await user.click(await screen.findByRole('button', { name: 'Notes 1' }));
+    await user.click(screen.getByRole('button', { name: 'Add by arXiv ID or DOI' }));
+    await user.type(screen.getByLabelText('arXiv ID or DOI'), '2501.10868{Enter}');
+    const find = screen.getByRole('searchbox', { name: 'Find' });
+    await user.type(find, 'lab');
+    answer();
+    expect(await screen.findByText('Added “New” (arXiv 1).')).toBeInTheDocument();
+    expect(find).toHaveFocus();
+    expect(find).toHaveValue('lab');
+    expect(screen.getByRole('button', { name: 'Notes 1' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows a source without a title, and a folder of code as text', async () => {
+    const odd = source('src:git/tool', null as unknown as string, 'git');
+    const { calls, user } = show([odd], () => json({ text: 'def grip(): ...' }));
+    await user.click(await screen.findByRole('button', { name: 'Notes 1' }));
+    await user.click(screen.getByRole('button', { name: 'src:git/tool' }));
+    expect(await screen.findByText('def grip(): ...')).toBeInTheDocument();
+    expect(calls.some((call) => call.includes('/pdf'))).toBe(false);
   });
 
   it('offers another try when the library cannot be loaded', async () => {
