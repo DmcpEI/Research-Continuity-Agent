@@ -140,15 +140,15 @@ const ABBREVIATION = /(?:\b(?:al|cf|e\.g|i\.e|etc|vs|resp|approx|no|Fig|Figs|Eq|
 /** A stretch of a text: where it starts and where it ends. */
 type Span = [start: number, end: number];
 
-const NUMBER = /\d+(?:[.,]\d+)*/g;
+const NUMBER = /\d{1,3}(?:,\d{3})+(?![\d,])(?:\.\d+)?|\d+(?:\.\d+)?/g;
 /** A row of a table: three numbers or more, and not many more words than numbers. */
 const isRow = (line: string) => {
   const numbers = (line.match(NUMBER) ?? []).length;
   return numbers >= 3 && line.trim().split(/\s+/).length <= 3 * numbers;
 };
 
-/** Where the sentences of a passage are; the rows of a table, which have no full stops, one by one. */
-function sentenceSpans(text: string): Span[] {
+/** Where the sentences of a passage are; `byRow` also takes the rows of a short table one by one. */
+function sentenceSpans(text: string, byRow: boolean): Span[] {
   const found: Span[] = [];
   let open = false;
   const add = (start: number, end: number) => {
@@ -158,7 +158,8 @@ function sentenceSpans(text: string): Span[] {
     } else if (part.trim()) {
       found.push([start, end]);
     }
-    open = found.length > 0 && ABBREVIATION.test(part);
+    // Of all that is joined so far: the "5." of "Fig. 5." is not a list number.
+    open = found.length > 0 && ABBREVIATION.test(text.slice(found[found.length - 1][0], end));
   };
   let from = 0;
   for (const gap of text.matchAll(SENTENCE_END)) {
@@ -168,7 +169,7 @@ function sentenceSpans(text: string): Span[] {
   add(from, text.length);
   return found.flatMap(([start, end]) => {
     const lines = text.slice(start, end).split('\n');
-    const rows = lines.filter(isRow).length;
+    const rows = byRow ? lines.filter(isRow).length : 0;
     if (lines.length === 1 || (rows < 2 && end - start <= 500)) {
       return [[start, end] as Span];
     }
@@ -191,7 +192,7 @@ function sentenceSpans(text: string): Span[] {
 }
 
 /** The sentences of a passage; joined, they are the passage again, apart from the space between them. */
-export const sentences = (text: string) => sentenceSpans(text).map(([start, end]) => text.slice(start, end));
+export const sentences = (text: string) => sentenceSpans(text, false).map(([start, end]) => text.slice(start, end));
 
 /** The statement a marker follows: what comes after the marker before it, in the same sentence. */
 function lastStatement(before: string): string {
@@ -216,61 +217,99 @@ function words(text: string): Set<string> {
   return new Set((found ?? []).filter((word) => !COMMON.has(word)).map((word) => (/^\d/.test(word) ? word : word.slice(0, 5))));
 }
 
-const plain = (number: string) => number.replace(/,(?=\d{3}(?!\d))/g, '');
-/** The numbers of a text; "114, 243", as some PDFs give it, counts as 114243 too. */
-const numbersIn = (text: string) =>
-  new Set([
-    ...(text.match(NUMBER) ?? []).map(plain),
-    ...(text.match(/\d{1,3}(?:, \d{3})+(?!\d)/g) ?? []).map((number) => number.replace(/, /g, '')),
-  ]);
-// Not what a statement says about its subject: "Table 5", "block [4]", the number of a list item.
+// Numbers that say nothing about the subject: "Table 5", "block [4]", "[28]", a list item, "4.2 Results".
 const REFERENCE =
-  /\b(?:tables?|tab|figures?|figs?|sections?|sec|equations?|eqs?|blocks?|appendix)\.?\s*[[(]?\d+(?:\.\d+)*[\])]?(?:\s*(?:and|,|-|–)\s*\[?\d+(?![\d.]))*|^\s*\d+[.)]\s/gi;
-// Decimals, percentages and numbers of three digits or more, but no years and no part of a name
-// (GPT-3.5, PCK@0.05, 360°).
-const EXACT = /(?<![\p{L}\d.,_@>]|\p{L}-)(?:\d+(?:,\d{3})*\.\d+|\d+(?=\s?%)|\d{1,3}(?:,\d{3})+(?!\d)|(?!(?:19|20)\d\d(?!\d))\d{3,}(?!,\d))(?![\d\p{L}°])/gu;
+  /\b(?:tables?|tab|figures?|figs?|sections?|sec|equations?|eqs?|blocks?|appendix)\.?\s*[[(]?\d+(?:\.\d+)*[\])]?(?:\s*(?:and|,|-|–)\s*\[?\d+(?![\d.]|\s?%|\s\p{Ll}))*|\[\d+(?:\s*[,–-]\s*\d+)*\]|^\s*\d+[.)]\s|^\s*[1-9]\d?(?:\.\d{1,2})+\.?\s+(?=\p{Lu}\p{L})/gimu;
+const withoutReferences = (text: string) => text.replace(REFERENCE, ' ');
 
-const exactMatches = (text: string) => {
-  const own = text.replace(REFERENCE, ' ');
-  return [...own.matchAll(EXACT)].map((match) => ({
-    number: plain(match[0]),
-    isValue: match[0].includes('.') || /^\s?%/.test(own.slice(match.index + match[0].length)),
-  }));
+/** A number in a text: `value` with its "million", `written` without it. */
+type Amount = { value: number; written: number; decimals: number; isPercent: boolean };
+
+const SCALES: Record<string, number> = { thousand: 1e3, k: 1e3, K: 1e3, million: 1e6, M: 1e6, billion: 1e9, B: 1e9 };
+
+function amountOf(number: string, after: string): Amount {
+  const scale = SCALES[/^(?:\s(thousand|million|billion)|([kKMB]))\b/.exec(after)?.slice(1).find(Boolean) ?? ''];
+  const written = Number(number.replace(/[, ]/g, ''));
+  return {
+    value: written * (scale ?? 1),
+    written,
+    decimals: scale ? 0 : (number.split('.')[1]?.length ?? 0),
+    isPercent: /^\s?(?:%|per\s?cent\b)/.test(after),
+  };
+}
+const amounts = (text: string, pattern: RegExp) =>
+  [...text.matchAll(pattern)].map((match) => {
+    const end = match.index + match[0].length;
+    return amountOf(match[0], text.slice(end, end + 12));
+  });
+
+// Decimals, percentages and numbers of three digits or more, also with a unit, but no years and no
+// part of a name (GPT-3.5, PCK@0.05, 360°).
+const EXACT =
+  /(?<![\p{L}\d.,_@>]|\p{L}-)(?:\d+(?:,\d{3})*\.\d+|\d+(?=\s?(?:%|per\s?cent\b))|\d{1,3}(?:,\d{3})+(?!\d)|(?!(?:19|20)\d\d(?!\d))\d{3,}(?!,\d))(?![\d°]|(?!(?:[kKMBsmx]|ms|[cmk]m|k?Hz)\b)\p{L})/gu;
+// "114, 243", as some PDFs give it.
+const SPACED = /\d{1,3}(?:, \d{3})+(?!\d)/g;
+
+const isScore = ({ decimals, isPercent }: Amount) => decimals > 0 || isPercent;
+const isEqual = (a: number, b: number) => Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a));
+
+/** Whether a part gives an amount of the statement, also as "83%" for "0.83". */
+const gives = (part: Amount[], inTable: boolean) => (amount: Amount) =>
+  part.some((other) => {
+    if (inTable && isEqual(other.written, amount.written)) {
+      return true; // the unit is in the header
+    }
+    if (other.isPercent === amount.isPercent) {
+      // "0.0" is not the 0 of "from 0 to 4".
+      return isEqual(other.value, amount.value) && (amount.isPercent || amount.decimals === 0 || other.decimals > 0);
+    }
+    const [percent, fraction] = amount.isPercent ? [amount, other] : [other, amount];
+    return fraction.decimals > 0 && (isEqual(percent.value, fraction.value) || isEqual(percent.value / 100, fraction.value));
+  });
+
+/** "17.11%" and "17%", or "0.834" and "0.83": one is the other, rounded. */
+const isRounded = (a: Amount, b: Amount) => {
+  const decimals = Math.min(a.decimals, b.decimals);
+  const short = a.value.toFixed(decimals);
+  return short.replace(/^0\.|\D/g, '').length >= 2 && short === b.value.toFixed(decimals);
 };
-const statesValue = (text: string) => exactMatches(text).some(({ isValue }) => isValue);
 
 /**
  * The part of a passage closest to a statement: the sentence or table row that holds most of its
  * exact numbers, and of those the one that shares most words. Null when none is clearly closest, or
- * when the closest states other values than the statement. A reading aid: it proves nothing.
+ * when the closest gives other scores than the statement. A reading aid: it proves nothing.
  */
 export function closestPart(claim: string, text: string): Span | null {
-  const spans = sentenceSpans(text);
-  const parts = spans.map(([start, end]) => text.slice(start, end));
   const wanted = words(claim);
   // The numbers of a statement that only the words it rests on would share.
-  const exact = [...new Set(exactMatches(claim).map(({ number }) => number))];
-  const held = parts.map((part) => {
-    const numbers = numbersIn(part);
-    return exact.filter((number) => numbers.has(number));
+  const exact = amounts(withoutReferences(claim), EXACT).filter(
+    (amount, index, all) => all.findIndex(({ value, isPercent }) => value === amount.value && isPercent === amount.isPercent) === index,
+  );
+  const exactWords = new Set((claim.match(NUMBER) ?? []).filter((word) => exact.some(({ written }) => isEqual(written, Number(word.replace(/,/g, ''))))));
+  const parts = sentenceSpans(text, true).map((span) => {
+    const part = text.slice(...span);
+    const own = withoutReferences(part);
+    const have = words(part);
+    const shared = [...wanted].filter((word) => have.has(word));
+    const names = shared.filter((word) => !/^\d/.test(word)).length;
+    const row = isRow(part);
+    // Without a word in common, or a table around it, the same number is chance.
+    const held = row || names > 0 ? exact.filter(gives([...amounts(own, NUMBER), ...amounts(own, SPACED)], row)) : [];
+    return { span, row, names, held, shared, size: have.size, scores: amounts(own, EXACT).filter(isScore) };
   });
-  // A score says more than how many there were: "85.9 with 288 tokens".
-  const weight = held.map((numbers) => numbers.reduce((sum, number) => sum + (number.includes('.') ? 2 : 1), 0));
-  const most = Math.max(0, ...weight);
 
+  // A score says more than how many there were: "85.9 with 288 tokens".
+  const weigh = (held: Amount[]) => held.reduce((sum, { decimals }) => sum + (decimals > 0 ? 2 : 1), 0);
+  const most = Math.max(0, ...parts.map(({ held }) => weigh(held)));
   let best = -1;
   let bestScore = -1;
-  parts.forEach((part, index) => {
-    if (weight[index] < most) {
-      return;
-    }
+  parts.forEach(({ held, shared, size }, index) => {
     // Parts with the same exact numbers differ by their other words.
-    const have = words(part);
-    const shared = [...wanted].filter((word) => have.has(word) && !(most > 0 && exact.includes(plain(word))));
-    const sum = shared.reduce((total, word) => total + (/^\d/.test(word) ? 2 : 1), 0);
+    const telling = most > 0 ? shared.filter((word) => !exactWords.has(word)) : shared;
+    const sum = telling.reduce((total, word) => total + (/^\d/.test(word) ? 2 : 1), 0);
     // Long sentences share more words by chance.
-    const score = sum / Math.sqrt(have.size + 5);
-    if ((most > 0 || shared.length >= 3) && score > bestScore) {
+    const score = sum / Math.sqrt(size + 5);
+    if (weigh(held) === most && (most > 0 || shared.length >= 3) && score > bestScore) {
       best = index;
       bestScore = score;
     }
@@ -279,25 +318,33 @@ export function closestPart(claim: string, text: string): Span | null {
     return null;
   }
   // One value in several places, and no word to tell them apart.
-  const isUnclear = most > 0 && bestScore === 0 && weight.filter((sum) => sum === most).length > 1;
-  const own = numbersIn(claim.replace(REFERENCE, ' '));
-  const sharesNumber = [...numbersIn(parts[best])].some((number) => own.has(number));
-  if (isUnclear || (!sharesNumber && statesValue(claim) && statesValue(parts[best]))) {
+  const isUnclear = most > 0 && bestScore === 0 && parts.filter(({ held }) => weigh(held) === most).length > 1;
+  const stated = exact.filter(isScore);
+  const { scores } = parts[best];
+  const saysOther =
+    most === 0 && stated.length > 0 && scores.length > 0 && !stated.some((a) => scores.some((b) => isRounded(a, b)));
+  if (isUnclear || saysOther) {
     return null;
   }
 
-  // Values of one statement in several rows of a table: from the first of them to the last.
+  // Values of one statement in several rows of a table: all of them, when they are near each other.
   let [first, last] = [best, best];
-  const missing = new Set(exact.filter((number) => !held[best].includes(number)));
+  const missing = new Set(exact.filter((amount) => !parts[best].held.includes(amount)));
+  const near: number[] = [];
   for (const step of [-1, 1]) {
-    for (let row = best; missing.size > 0 && parts[row] !== undefined && isRow(parts[row]); row += step) {
-      if (held[row].some((number) => missing.delete(number))) {
-        first = Math.min(first, row);
-        last = Math.max(last, row);
-      }
+    for (let row = best + step; Math.abs(row - best) <= 10 && parts[row]?.row && parts[best].row; row += step) {
+      near.push(row);
     }
   }
-  return [spans[first][0], spans[last][1]];
+  // A row the statement names comes before one that has the value by chance.
+  near.sort((a, b) => Number(parts[b].names > 0) - Number(parts[a].names > 0) || Math.abs(a - best) - Math.abs(b - best));
+  for (const row of near) {
+    if (parts[row].held.filter((amount) => missing.delete(amount)).length > 0) {
+      first = Math.min(first, row);
+      last = Math.max(last, row);
+    }
+  }
+  return [parts[first].span[0], parts[last].span[1]];
 }
 
 export function pagesLabel(passage: ApiCitedPassage | null): string | null {

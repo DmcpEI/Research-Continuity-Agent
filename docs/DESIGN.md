@@ -161,8 +161,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   under the answer.
 - Each passage shows the sentence closest to the statement it is cited for: the sentence or table
   rows with its exact numbers first, then the one that shares most words. That is a reading aid, not proof: the whole passage is one press away.
-  Nothing is marked when no sentence is close, when the closest states another value than the
-  statement, or when its value is in several places that no word tells apart.
+  Nothing is marked when no sentence is close, when the closest gives other scores (decimals,
+  percentages) than the statement, or when its value is in several places that no word tells apart.
 - A paper opens over the passages, in the same panel; "Back to passages" returns to what was pressed.
   With a paper open, another number goes to that passage's page.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A

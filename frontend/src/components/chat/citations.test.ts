@@ -95,6 +95,11 @@ describe('Citations as numbers (step 59)', () => {
     expect(claims).toEqual(['The robot packs heavy boxes first', 'and the planner checks stability after']);
   });
 
+  it('takes a table, or lines of numbers, as one statement', () => {
+    const lines = 'GripNet reached these rates:\nSim: 0.85, 0.83, 0.84\nReal: 0.71, 0.73, 0.72';
+    expect(read(`${lines} [[chk:pdf/a:0001]]`, [paper('a', 1)]).claims).toEqual([lines]);
+  });
+
   it('copies with numbers and what they stand for', () => {
     expect(withReferences(citeText('B packs [[chk:pdf/b:0002]].', [paper('b', 2)]))).toBe(
       'B packs[1].\n\nReferences\n[1] Paper b, p. 2\n',
@@ -147,7 +152,67 @@ OldNet [3] 1/10 2/10 1/10 0.14`;
     expect(marked('GripNet achieved an average grasp success rate of 0.83 in real-world experiments', results)).toBe(
       'GripNet (Ours) 8/10 8/10 9/10 0.83',
     );
-    expect(marked('PickNet achieved an average grasp success rate of 73%', results)).toBeNull();
+    expect(marked('PickNet achieved an average grasp success rate of 73%', results)).toBe('PickNet [28] 8/10 6/10 7/10 0.73');
+  });
+
+  it.each([
+    // [the statement, the right words, words that only share a number with it]
+    ['GripNet improves the success rate by 5% on unseen objects', 'GripNet improves success on unseen objects by five points.', 'The setup is in Fig. 5.'],
+    ['GripNet improves the success rate by 5% on unseen objects', 'GripNet improves success on unseen objects by five points.', 'We build on ResNet [5].'],
+    ['Depth input improves grasp success by 12% on novel objects', 'Depth input improves grasp success on novel objects.', 'Training ran for 12 epochs of success.'],
+    ['The method of [128] reached high accuracy on grasping', 'The method reached high accuracy on grasping novel objects.', 'We follow [128].'],
+    ['The set has 1.6 million images of objects', 'The set has 1,600,000 images of objects.', 'Its loss on objects was 1.6 at the end.'],
+    ['It runs on Python 3.10 with CUDA support enabled', 'It runs with CUDA support enabled on Python.', 'The error was 3.10 mm.'],
+    ['Success rose to 0.9 on novel objects', 'The success rate rose to 0.90 on novel objects.', 'We set momentum 0.9.'],
+    ['GripNet reached 90% accuracy', 'GripNet reached 0.90 accuracy there.', 'We used 90 objects for GripNet.'],
+    ['GripNet reached 83 percent success in real experiments', 'GripNet reached 83% success there.', 'GripNet had 83 real objects in experiments.'],
+    ['GripNet reached 100% success there', 'GripNet reached success each time there.', 'See part 1 on GripNet.'],
+    ['The similarity of GripNet objects is 0.0', 'The similarity of GripNet objects is 0.00.', 'GripNet objects range from 0 to 4 here.'],
+    ['GripNet uses 20,000 images per object', 'In Section 6.2, 20 thousand images per object are used.', 'GripNet and 20 people met.'],
+    ['The set has 1.6 million images of objects', 'The set has 1.6M images of objects.', 'Its loss on objects was 1.6 at the end.'],
+    ['GripNet needs 125ms and stays under 100 grams, though 100 is a lot', 'GripNet needs 125.5 or 125 ms.', 'GripNet needs 7 tries.'],
+    ['In Table 5, 83% of the grasps succeed', 'Overall 83% of the grasps succeed.', 'The other grasps in Table 5 succeed later.'],
+  ])('takes a number only where it means the same: %s', (claim, right, chance) => {
+    expect(marked(claim, `${right} ${chance}`)).toBe(right);
+    expect(marked(claim, `${chance} ${right}`)).toBe(right);
+  });
+
+  it.each(['83.0%', '0.83', '83.4%', '83 percent'])('knows 83%% written as %s', (written) => {
+    const sentence = `GripNet reached a success rate of ${written} in real experiments.`;
+    expect(marked('GripNet reached a success rate of 83% in real experiments', `We tested it. ${sentence}`)).toBe(sentence);
+  });
+
+  it.each([
+    ['GripNet reached 0.91 over 3 trials', 'GripNet reached 0.85 over 3 trials.'],
+    ['GripNet reached 91% success on 5 objects', 'GripNet reached 85% success on 5 household objects.'],
+  ])('another number in common does not make another score right: %s', (claim, passage) => {
+    expect(marked(claim, passage)).toBeNull();
+  });
+
+  it('does not take the number of a heading for a score', () => {
+    const section = '4.2 Results\nGripNet grasps novel objects in clutter with high success.';
+    expect(marked('GripNet grasps novel objects with 0.83 success in clutter', section)).toContain('GripNet grasps novel');
+  });
+
+  it('reads the unit of a table from its header', () => {
+    const table = 'Corpus Lines Words Tokens\nWMT 29.47M 1 003M 883.5M\nUGC 51.39M 1 125M 1 041M';
+    expect(marked('The WMT corpus has 29.47 million lines', table)).toBe('WMT 29.47M 1 003M 883.5M');
+    expect(marked('The WMT corpus has 29.47 million lines', table.replace(/M/g, ''))).toContain('29.47');
+  });
+
+  it('counts a number of the statement once, however often it is repeated', () => {
+    const right = 'The score returns L minus 1.0 there.';
+    const chance = 'The score counts below 100 stars.';
+    expect(marked('With 100 stars or fewer than 100 stars, so not 100, the score returns 1.0', `${chance} ${right}`)).toBe(right);
+  });
+
+  it('joins rows the statement names, and not across a long table', () => {
+    const near = 'Method A B C\nOldNet 0.61 0.50 0.73\nGripNet 0.80 0.81 0.83\nPickNet 0.70 0.71 0.73';
+    expect(marked('GripNet reached 0.83 while PickNet had 0.73', near)).toBe(
+      'GripNet 0.80 0.81 0.83\nPickNet 0.70 0.71 0.73',
+    );
+    const far = ['GripNet 0.80 0.81 0.83', ...Array(40).fill('OtherNet 0.50 0.51 0.52'), 'PickNet 0.08 0.09 0.10'].join('\n');
+    expect(marked('GripNet reached 0.83 and PickNet 0.10', far)).toBe('GripNet 0.80 0.81 0.83');
   });
 
   it('marks from the first to the last row when the values are in several', () => {
@@ -176,6 +241,7 @@ OldNet [3] 1/10 2/10 1/10 0.14`;
     const caption = 'We compare with GPT-3.5 as of 2019. Table 3.1 lists the accuracy of all planners on boxes. GPT-3.5 fails 4.2 times in 9.';
     expect(marked('Table 3.1 gives the accuracy of the planners on boxes', caption)).toMatch(/^Table 3\.1 lists/);
     expect(marked('The accuracy of all planners on boxes, GPT-3.5 among them', caption)).toMatch(/^Table 3\.1 lists/);
+    expect(marked('In 2019 the accuracy of all planners on boxes was listed', caption)).toMatch(/^Table 3\.1 lists/);
   });
 
   it('marks a sentence that runs over a line end, as it stands in the passage', () => {

@@ -215,11 +215,22 @@ def locate(
         if best is not None and held(best) >= 0.5 * len(wanted):
             parts = {index: pages[index][2] for index in (best, best + 1) if index in pages}
             quoted = {}
+            # Too short to look for by pieces, such as a row of a table: only when it is there once.
+            is_short = 0 < len(wanted_quote) < _SEED // 2
+            if is_short:
+                held_parts = (
+                    pages[index][0][start:end] for index, (start, end, _) in parts.items()
+                )
+                is_short = sum(text.count(wanted_quote) for text in held_parts) == 1
             for index, (start, end, matched) in parts.items():
                 # A passage found in part may start before what was found of it.
                 margin = 0 if matched == len(wanted) else len(wanted_quote)
                 around = max(0, start - margin)
-                part = _stretch(wanted_quote, pages[index][0][around : end + margin])
+                near = pages[index][0][around : end + margin]
+                part = _stretch(wanted_quote, near)
+                if part is None and is_short and wanted_quote in near:
+                    place = near.find(wanted_quote)
+                    part = (place, place + len(wanted_quote), len(wanted_quote))
                 if part:
                     quoted[index] = (around + part[0], around + part[1], part[2])
             spans = _without_echoes(quoted, len(wanted_quote)) or _without_echoes(

@@ -71,6 +71,18 @@ def test_only_the_quote_is_boxed_and_a_lost_quote_falls_back_to_the_passage(tmp_
     ] == [whole]
 
 
+def test_a_short_quote_is_boxed_only_when_it_is_there_once(tmp_path: Path) -> None:
+    passage = f"{FIRST} DWA 85 83. {SECOND} TEB 71."
+    path = _pdf(tmp_path, make_pdf([passage]))
+    whole = locate(path, passage)["found"][0]["boxes"][0]
+    row = locate(path, passage, "DWA 85 83")["found"][0]["boxes"][0]
+    assert row["width"] < whole["width"] / 5
+    assert whole["x"] < row["x"] < whole["x"] + whole["width"]
+    # "the" is there several times, "PRM 9" not at all: the passage, not a guess.
+    for quote in ("the", "PRM 9"):
+        assert locate(path, passage, quote)["found"][0]["boxes"] == [whole]
+
+
 def test_a_passage_that_is_not_in_the_pdf_is_not_found(tmp_path: Path) -> None:
     path = _pdf(tmp_path, make_pdf([FIRST]))
     for passage in ("", "of", SECOND, "Something else that this paper never says. " * 20 + FIRST):
