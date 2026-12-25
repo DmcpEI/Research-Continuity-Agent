@@ -15,7 +15,7 @@ from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png
 from rca.store.graph_store import GraphStore
-from tests.pdf_fixtures import _with_xref, make_pdf, make_pdf_with_cropped_text
+from tests.pdf_fixtures import _with_xref, make_pdf, make_pdf_with_cropped_text, make_table_pdf
 
 FIRST = "The gripper opens the bag before it inserts any of the objects."
 SECOND = "Packing took nine seconds per object on the real robot arm."
@@ -108,6 +108,30 @@ def test_text_cropped_out_of_sight_is_not_where_the_passage_is(tmp_path: Path) -
     assert box["y"] == pytest.approx(1 - 700 / 792, abs=0.02)
 
 
+def test_hidden_text_inside_a_passage_gets_no_box(tmp_path: Path) -> None:
+    pdf = make_pdf_with_cropped_text(FIRST, hidden="An old draft of the page.", after=SECOND)
+    (found,) = locate(_pdf(tmp_path, pdf), f"{FIRST} {SECOND}")["found"]
+    assert [round(792 * (1 - box["y"] - box["height"])) for box in found["boxes"]] == [
+        pytest.approx(698, abs=3),
+        pytest.approx(678, abs=3),
+    ]
+
+
+def test_words_repeated_on_every_page_do_not_end_the_search(tmp_path: Path) -> None:
+    """Running headers and download lines add up over a long paper; without a page number the
+    search stopped there, and 21 of 1,737 real passages were not found or marked on page 1."""
+    header = "Transactions on Automation Science and Engineering 2024 "
+    path = _pdf(tmp_path, make_pdf([header] * 24 + [header + FIRST]))
+    found = locate(path, header + FIRST)["found"]
+    assert [place["page"] for place in found] == [25]
+
+
+def test_the_quote_is_boxed_where_the_passage_is(tmp_path: Path) -> None:
+    path = _pdf(tmp_path, make_table_pdf([(40, 700, SECOND), (40, 500, FIRST), (40, 480, SECOND)]))
+    (found,) = locate(path, f"{FIRST} {SECOND}", SECOND)["found"]
+    assert [box["y"] for box in found["boxes"]] == [pytest.approx(1 - 488 / 792, abs=0.01)]
+
+
 def test_a_page_as_a_picture(tmp_path: Path) -> None:
     path = _pdf(tmp_path, make_pdf([FIRST]).replace(b"[0 0 612 792]", b"[0 0 611 791]"))
     png = page_png(path, 1)
@@ -198,10 +222,10 @@ def test_the_text_of_a_note_is_given_once_without_the_overlaps(library) -> None:
     )
     chunks = [text[:600].strip(), text[450:1050].strip(), text[900:].strip()]
     _add(store, "src:note/m", NodeKind.note, root / "m.md", chunks)
-    assert client.get("/sources/src:note/m/text").json() == {
+    assert client.get("/source-text/src:note/m").json() == {
         "id": "src:note/m",
         "title": "A",
         "kind": "note",
         "text": text,
     }
-    assert client.get("/sources/src:note/none/text").status_code == 404
+    assert client.get("/source-text/src:note/none").status_code == 404

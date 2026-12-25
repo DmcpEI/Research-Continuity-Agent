@@ -20,3 +20,6 @@ if (typeof window.localStorage?.clear !== 'function') {
   };
   Object.defineProperty(window, 'localStorage', { value: storage, configurable: true });
 }
+
+// jsdom has no layout, so it has no scrollIntoView; code that scrolls must not fail tests by it.
+Element.prototype.scrollIntoView ??= () => undefined;

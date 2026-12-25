@@ -262,7 +262,8 @@ def create_app(
             raise HTTPException(status_code=404, detail="Page not found")
         return Response(picture, media_type="image/png")
 
-    @router.get("/sources/{source_id:path}/text")
+    # Not under /sources/{id}: a note can be called "text".
+    @router.get("/source-text/{source_id:path}")
     def get_source_text(source_id: str) -> dict[str, str]:
         """The text of a source as RCA read it, put together from its passages."""
         node = store.get_node(source_id)
@@ -271,7 +272,7 @@ def create_app(
         text = ""
         for chunk_id in store.list_source_chunk_ids(node.id):
             chunk = store.get_node(chunk_id)
-            text = _joined(text, chunk.text or "") if chunk else text
+            text = _joined(text, chunk.text or "", cfg.chunk_overlap) if chunk else text
         return {"id": node.id, "title": node.title, "kind": node.kind.value, "text": text}
 
     @router.get("/sources/{source_id:path}")
@@ -826,9 +827,9 @@ def _chat_payload(result: GeneratedAnswer, model: str) -> dict[str, Any]:
     }
 
 
-def _joined(text: str, chunk: str) -> str:
+def _joined(text: str, chunk: str, overlap: int) -> str:
     """A passage added to the text before it, without the words the two share."""
-    for shared in range(min(len(text), len(chunk)), 19, -1):
+    for shared in range(min(len(text), len(chunk), overlap), 19, -1):
         if text.endswith(chunk[:shared]):
             return text + chunk[shared:]
     return f"{text}\n\n{chunk}" if text else chunk

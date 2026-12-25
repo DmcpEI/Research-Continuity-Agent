@@ -52,17 +52,23 @@ def make_pdf_with_word_gaps(words: list[str], gap: int = -225, width_at_space: i
     return _with_xref(pdf)
 
 
-def make_pdf_with_cropped_text(shown: str, hidden: str, caption: str = "") -> bytes:
+def make_pdf_with_cropped_text(
+    shown: str, hidden: str, caption: str = "", after: str = ""
+) -> bytes:
     """One page with a figure cropped to its lower left corner: `hidden` stands outside the crop,
-    so no reader sees it; `caption` stands inside."""
+    so no reader sees it; `caption` stands inside. `after` is one line below `shown`, with the figure
+    between them in the file."""
     figure = (
         f"q 0 0 300 50 re W n BT /F1 10 Tf 40 300 Td ({hidden}) Tj ET"
         f" BT /F1 10 Tf 5 20 Td ({caption}) Tj ET Q"
     ).encode()
     text = f"BT /F1 10 Tf 40 700 Td ({shown}) Tj ET".encode()
     pdf = make_pdf([shown])
-    pdf = pdf.replace(text, b"/Fig Do " + text).replace(
-        b"<< /Length %d >>" % len(text), b"<< /Length %d >>" % (len(text) + 8)
+    page = b"/Fig Do " + text
+    if after:
+        page = text + b" /Fig Do " + f"BT /F1 10 Tf 40 680 Td ({after}) Tj ET".encode()
+    pdf = pdf.replace(text, page).replace(
+        b"<< /Length %d >>" % len(text), b"<< /Length %d >>" % len(page)
     )
     pdf = pdf.replace(b"/Resources <<", b"/Resources << /XObject << /Fig 6 0 R >>")
     form = (

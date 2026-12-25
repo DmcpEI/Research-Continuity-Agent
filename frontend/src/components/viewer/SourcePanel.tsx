@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getPdfUrl } from '../../api/client';
-import { PaperPages } from './PaperPages';
+import { PaperPages, usePlace } from './PaperPages';
 import { PdfViewer } from './PdfViewer';
 import type { OpenPassage } from './openPassage';
 import { SourceText } from './SourceText';
@@ -21,6 +21,9 @@ type SourcePanelProps = {
 /** The open source beside the chat or the library; there is no panel without one. */
 export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelProps) {
   const [width, setWidth] = useState(() => lastWidth ?? startWidth());
+  const isPaper = !/^src:(?:note|experiment)\//.test(sourceId);
+  const place = usePlace(sourceId, isPaper ? passage : undefined);
+  const page = (place instanceof Error ? undefined : place?.found[0]?.page) ?? passage?.page;
   const openedFrom = useRef<Element | null>(null);
 
   useEffect(() => {
@@ -57,7 +60,6 @@ export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelPr
     window.addEventListener('mouseup', handleMouseUp);
   };
 
-  const isPaper = !/^src:(?:note|experiment)\//.test(sourceId);
   return (
     <aside aria-label="Source" className="source-panel" style={{ width }}>
       <div className="source-panel-resize-handle" onMouseDown={handleResizeStart} />
@@ -65,10 +67,10 @@ export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelPr
         <span className="source-panel-title" title={title}>
           {title ?? 'Source'}
         </span>
-        {isPaper ? (
+        {isPaper && !(place instanceof Error) ? (
           <a
             className="source-panel-link"
-            href={`${getPdfUrl(sourceId)}${passage?.page ? `#page=${passage.page}` : ''}`}
+            href={`${getPdfUrl(sourceId)}${page ? `#page=${page}` : ''}`}
             rel="noreferrer"
             target="_blank"
           >
@@ -88,7 +90,7 @@ export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelPr
         {!isPaper ? (
           <SourceText passage={passage} sourceId={sourceId} />
         ) : passage ? (
-          <PaperPages passage={passage} sourceId={sourceId} />
+          <PaperPages passage={passage} place={place} sourceId={sourceId} />
         ) : (
           <PdfViewer sourceId={sourceId} />
         )}

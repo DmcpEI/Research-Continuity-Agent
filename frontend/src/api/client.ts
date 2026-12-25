@@ -388,7 +388,7 @@ export async function locatePassage(passage: {
 
 /** A source as RCA read it: a note, an experiment, or a paper whose file is gone. */
 export async function getSourceText(sourceId: string): Promise<string> {
-  const response = await fetch(`/api/sources/${sourceId}/text`);
+  const response = await fetch(`/api/source-text/${sourceId}`);
   return (await parseJson<{ text: string }>(response)).text;
 }
 

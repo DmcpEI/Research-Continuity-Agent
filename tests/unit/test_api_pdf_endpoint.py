@@ -132,17 +132,22 @@ def test_pdf_endpoint_shows_a_paper_rca_read_from_another_folder(tmp_path: Path)
     client = TestClient(create_app(settings=settings, graph_store=store))
     assert client.get(f"/sources/{source_id}/pdf").status_code == 403  # nothing says RCA read it
 
-    store.insert_source_revision(
-        SourceRevision(
-            source_id=source_id,
-            revision_number=1,
-            ingest_status=IngestStatus.created,
-            path=str(outside),
-            ingest_name="paper",
-            title="Elsewhere",
-            content_sha256="0" * 64,
+    def read_from(path: Path, number: int) -> None:
+        store.insert_source_revision(
+            SourceRevision(
+                source_id=source_id,
+                revision_number=number,
+                ingest_status=IngestStatus.created,
+                path=str(path),
+                ingest_name="paper",
+                title="Elsewhere",
+                content_sha256="0" * 64,
+            )
         )
-    )
+
+    read_from(tmp_path / "papers" / "another.pdf", 1)  # says nothing about this file
+    assert client.get(f"/sources/{source_id}/pdf").status_code == 403
+    read_from(outside, 2)
     assert client.get(f"/sources/{source_id}/pdf").status_code == 200
 
 

@@ -46,7 +46,7 @@ describe('A passage in its source (step 60)', () => {
     expect(mark).toHaveStyle({ left: '10%', top: '25%', width: '50%', height: '2%' });
     expect(mark.closest('figure')).toContainElement(screen.getByRole('img', { name: 'Page 4' }));
     expect(scrolled).toEqual([mark]);
-    expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=3');
+    expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=4');
   });
 
   it('says so when the passage is not in the PDF, and opens the page it was read from', async () => {
@@ -61,17 +61,39 @@ describe('A passage in its source (step 60)', () => {
     for (const [status, words] of [[404, /is not where RCA read it/], [422, /could not be shown/]] as const) {
       serve({
         '/passages/locate': () => json({ detail: 'x' }, status),
-        '/text': () => json({ text: `Before. ${PASSAGE.text} After.` }),
+        '/source-text/src:pdf/a': () => json({ text: `Before. ${PASSAGE.text} After.` }),
       });
       const { container, unmount } = open();
       expect(await screen.findByText(words)).toBeInTheDocument();
       await waitFor(() => expect(container.querySelector('mark')).toHaveTextContent(/^Foam seals them\.$/));
+      expect(screen.queryByRole('link', { name: 'Open PDF' })).not.toBeInTheDocument();
       unmount();
     }
   });
 
+  it('says that a removed source is gone, and nothing about kept text', async () => {
+    serve({});
+    open();
+    expect(await screen.findByRole('alert')).toHaveTextContent('This source is no longer in your library.');
+    expect(screen.queryByText(/text RCA kept/)).not.toBeInTheDocument();
+  });
+
+  it('marks the sentence inside the cited passage, not the same words before it', async () => {
+    serve({ '/source-text/src:note/m': () => json({ text: `Foam seals them. Later: ${PASSAGE.text}` }) });
+    const { container } = open('src:note/m');
+    await waitFor(() => expect(container.querySelector('mark')).toBeInTheDocument());
+    expect(container.querySelector('mark')?.previousSibling?.textContent).toMatch(/porous boxes\. $/);
+  });
+
+  it('says so when a changed note no longer holds the passage', async () => {
+    serve({ '/source-text/src:note/m': () => json({ text: 'Something else.' }) });
+    const { container } = open('src:note/m');
+    expect(await screen.findByRole('status')).toHaveTextContent('was not found in the text, so nothing is marked');
+    expect(container.querySelector('mark')).toBeNull();
+  });
+
   it('shows a note as text, and no link to a PDF it does not have', async () => {
-    serve({ '/sources/src:note/m/text': () => json({ text: '# Meeting\n\n- Foam seals\n  them.' }) });
+    serve({ '/source-text/src:note/m': () => json({ text: '# Meeting\n\n- Foam seals\n  them.' }) });
     const { container } = open('src:note/m');
     await waitFor(() => expect(container.querySelector('mark')?.textContent).toBe('Foam seals\n  them.'));
     expect(container.querySelector('.source-text')?.textContent).toBe('# Meeting\n\n- Foam seals\n  them.');
@@ -79,7 +101,7 @@ describe('A passage in its source (step 60)', () => {
   });
 
   it('says when a note cannot be loaded', async () => {
-    serve({});
+    serve({ '/source-text/src:note/m': () => json({ detail: 'x' }, 500) });
     open('src:note/m');
     expect(await screen.findByRole('alert')).toHaveTextContent('This source could not be loaded.');
   });

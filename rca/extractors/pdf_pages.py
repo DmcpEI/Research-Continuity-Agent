@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from rca.extractors.pdf_extractor import PDFIUM_LOCK, UnreadablePDFError
-from rca.extractors.pdf_visible import visible_text
+from rca.extractors.pdf_visible import page_text, visible_text
 
 # Two picture points per PDF point: sharp on a high-density screen at the panel's width.
 _SCALE = 2.0
@@ -73,6 +73,7 @@ def page_png(path: Path, number: int) -> bytes | None:
             return None
         size = (bitmap.width, bitmap.height, bitmap.stride)
         pixels = bytes(bitmap.buffer)
+        bitmap.close()  # while the lock is held, not when Python gets to it
     return _png(*size, pixels)
 
 
@@ -134,7 +135,10 @@ def _without_echoes(
 
 
 def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, float]]:
-    """The lines of characters first to last, as fractions of the page as it is shown."""
+    """The lines of characters first to last, as fractions of the page as it is shown.
+
+    Characters cropped out of sight between them get no box.
+    """
     from pypdfium2 import raw
 
     def shown(x: float, y: float) -> tuple[float, float]:
@@ -143,9 +147,19 @@ def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, f
         raw.FPDF_PageToDevice(page, 0, 0, _GRID, _GRID, 0, x, y, across, down)
         return across.value / _GRID, down.value / _GRID
 
+    text, seen = page_text(text_page), visible_text(page, text_page)
+    runs: list[tuple[int, int]] = []
+    start = first
+    for index in range(first, last + 2):
+        if index > last or text[index] != seen[index]:
+            if seen[start:index].strip():
+                runs.append((start, index - start))
+            start = index + 1
+
     boxes = []
-    for index in range(text_page.count_rects(first, last - first + 1)):
-        left, bottom, right, top = text_page.get_rect(index)
+    for left, bottom, right, top in (
+        text_page.get_rect(index) for run in runs for index in range(text_page.count_rects(*run))
+    ):
         (x1, y1), (x2, y2) = shown(left, bottom), shown(right, top)
         x1, x2 = sorted((min(max(x1, 0), 1), min(max(x2, 0), 1)))
         y1, y2 = sorted((min(max(y1, 0), 1), min(max(y2, 0), 1)))
@@ -175,6 +189,12 @@ def locate(
             ),
         )
         pages: dict[int, tuple[str, list[int], tuple[int, int, int]]] = {}
+
+        # A passage is on one page or runs on to the next; words that repeat elsewhere, such as a
+        # running header, are not it.
+        def held(index: int) -> int:
+            return sum(pages[near][2][2] for near in (index, index + 1) if near in pages)
+
         for index in order:
             try:
                 page = document[index]
@@ -187,21 +207,19 @@ def locate(
             part = _stretch(wanted, key)
             if part:
                 pages[index] = (key, places, part)
-                if sum(held_part[2] for _, _, held_part in pages.values()) >= 0.95 * len(wanted):
+                if max(held(index - 1), held(index)) >= 0.95 * len(wanted):
                     break
-
-        # A passage is on one page or runs on to the next; words that repeat elsewhere are not it.
-        def held(index: int) -> int:
-            return sum(pages[near][2][2] for near in (index, index + 1) if near in pages)
 
         best = max(pages, key=held, default=None)
         found: list[dict[str, Any]] = []
         if best is not None and held(best) >= 0.5 * len(wanted):
             parts = {index: pages[index][2] for index in (best, best + 1) if index in pages}
             quoted = {}
-            for index, (start, end, _matched) in parts.items():
-                around = max(0, start - len(wanted_quote))
-                part = _stretch(wanted_quote, pages[index][0][around : end + len(wanted_quote)])
+            for index, (start, end, matched) in parts.items():
+                # A passage found in part may start before what was found of it.
+                margin = 0 if matched == len(wanted) else len(wanted_quote)
+                around = max(0, start - margin)
+                part = _stretch(wanted_quote, pages[index][0][around : end + margin])
                 if part:
                     quoted[index] = (around + part[0], around + part[1], part[2])
             spans = _without_echoes(quoted, len(wanted_quote)) or _without_echoes(
