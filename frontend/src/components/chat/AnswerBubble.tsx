@@ -1,33 +1,11 @@
-import { memo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { type AnswerOutcome, type ApiCitation, type NamedPaper } from '../../api/client';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { CitationChip } from './CitationChip';
-import { CitedPassages } from './CitedPassages';
+import { CitedAnswer } from './CitedAnswer';
+import { type CitedText, citeText, type Note, withReferences } from './citations';
 import { QueryTrace } from './QueryTrace';
 import { displayTitle } from './suggestions';
 
 type BubbleOutcome = AnswerOutcome | 'error' | 'stopped';
-
-// `icon` is decorative (hidden from screen readers); `detail` is the explanation, shown as a
-// tooltip and kept in the page for keyboard, touch and screen-reader users.
-type Badge = { label: string; className: string; icon?: string; detail?: string };
-
-const BADGES: Record<BubbleOutcome, Badge | null> = {
-  answered: { label: '✓ Cited', className: 'is-grounded' },
-  // Says what the reply says (it notes a gap), not that a reader would judge it incomplete.
-  partial: {
-    icon: '◐',
-    label: 'Cited, gap noted',
-    className: 'is-partial',
-    detail: 'The answer cites your papers and says part of what you asked is not in them.',
-  },
-  unverified: { label: '⚠ Unverified', className: 'is-unverified' },
-  not_found: { label: 'No evidence found', className: 'is-not-found' },
-  conversational: null,
-  error: { label: 'Request failed', className: 'is-error' },
-  stopped: { label: 'Stopped', className: 'is-not-found' },
-};
 
 type AnswerBubbleProps = {
   content: string;
@@ -43,34 +21,77 @@ type AnswerBubbleProps = {
   onRetry?: () => void;
 };
 
-// A marker left unfinished at the end: a draft mid-write, or a reply cut off by the length
-// limit. Only a marker's start counts, so ordinary text such as `arr[i` stays.
-export function dropUnfinishedMarker(content: string): string {
-  // A numbered citation (step 25) mid-write: "[[1", "[[1, ", "[[12]". A single "[1" is a
-  // paper's own reference and stays.
-  const numbered = /\[\[[\d,\s]*\]?$/.exec(content);
-  if (numbered) {
-    return content.slice(0, numbered.index);
+const OUTCOMES: readonly BubbleOutcome[] = [
+  'answered',
+  'partial',
+  'unverified',
+  'not_found',
+  'conversational',
+  'error',
+  'stopped',
+];
+
+// RCA's own refusals say what the line above them already says.
+const PLAIN_REFUSALS = [
+  "I couldn't find evidence for this in your knowledge base.",
+  'No relevant context found in your knowledge base.',
+];
+
+const count = (total: number, noun: string) => `${total} ${noun}${total === 1 ? '' : 's'}`;
+
+/** "Cites 3 passages from 2 papers": what was checked, and no more than that. */
+function cites(notes: Note[]): string {
+  const sources = [...new Set(notes.map(({ sourceId }) => sourceId))];
+  const from = count(sources.length, sources.every((id) => id.startsWith('src:pdf/')) ? 'paper' : 'source');
+  const passages = notes.filter(({ passage }) => passage).length;
+  if (notes.length === 0) {
+    return 'Cites your library';
   }
-  const tail = /\[\[?([^[\]\s]*)$/.exec(content);
-  if (!tail) {
-    return content;
-  }
-  const start = tail[1];
-  const isMarker = /^(?:src|chk):/.test(start) || 'src:'.startsWith(start) || 'chk:'.startsWith(start);
-  return isMarker ? content.slice(0, tail.index) : content;
+  return passages > 0 ? `Cites ${count(passages, 'passage')} from ${from}` : `Cites ${from}`;
 }
 
-// Citation markers are shown as chips, not inline; the streamed draft drops them the same way.
-export function stripCitationMarkers(content: string): string {
-  return dropUnfinishedMarker(content)
-    .replace(/\[\[[\w:/.-]+\]\]/g, '')
-    .replace(/\[\[\d+(?:\s*,\s*\d+)*\]\]/g, '')
-    .replace(/\[(?:src|chk):[^[\]\s]+\]/g, '')
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .trim();
+function verdict(outcome: BubbleOutcome, notes: Note[]): { text: string; tone?: 'refusal' | 'warn' | 'bad' } | null {
+  switch (outcome) {
+    case 'answered':
+      return { text: `${cites(notes)}.` };
+    // Says what the reply says (it notes a gap), not that a reader would judge it incomplete.
+    case 'partial':
+      return { text: `${cites(notes)}, and says that part of what you asked is not in them.` };
+    case 'unverified':
+      return {
+        text:
+          notes.length > 0
+            ? 'Not verified: a statement here cites something RCA did not find in your library.'
+            : 'Not verified: this answer names no passage to check it against.',
+        tone: 'warn',
+      };
+    case 'not_found':
+      return { text: 'Your library does not answer this.', tone: 'refusal' };
+    case 'error':
+      return { text: 'The request failed.', tone: 'bad' };
+    default: // a reply about the chat itself, or "You stopped this request."
+      return null;
+  }
+}
+
+function CopyButton({ cited }: { cited: CitedText }) {
+  const [result, setResult] = useState('');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(withReferences(cited)); // missing on plain http from another machine
+      setResult('Copied.');
+    } catch {
+      setResult('Your browser did not allow copying.');
+    }
+  };
+  return (
+    <>
+      <button onClick={() => void copy()} type="button">
+        {cited.notes.length > 0 ? 'Copy with references' : 'Copy'}
+      </button>
+      <span role="status">{result}</span>
+    </>
+  );
 }
 
 export const AnswerBubble = memo(function AnswerBubble({
@@ -85,76 +106,53 @@ export const AnswerBubble = memo(function AnswerBubble({
   onCitationClick,
   onRetry,
 }: AnswerBubbleProps) {
-  const normalizedCitations = citations.filter((citation, index, all) => {
-    const sourceId = citation.source_id?.trim();
-    const isValid = sourceId.startsWith('src:') || sourceId.startsWith('chk:');
-    if (!isValid) {
-      return false;
-    }
-    return all.findIndex((item) => item.source_id === citation.source_id) === index;
-  });
-
-  const displayContent = stripCitationMarkers(content);
-
+  const cited = useMemo(() => citeText(content, citations), [citations, content]);
   // An outcome this build does not know (newer server) falls back to the grounded flag too.
-  const fallback = grounded ? BADGES.answered : BADGES.unverified;
-  const known = outcome !== undefined && Object.prototype.hasOwnProperty.call(BADGES, outcome);
-  const badge = known ? BADGES[outcome] : fallback;
+  const known = outcome !== undefined && OUTCOMES.includes(outcome);
+  const shown = known ? outcome : grounded ? 'answered' : 'unverified';
+  const line = verdict(shown, cited.notes);
+  const isAnswer = shown === 'answered' || shown === 'partial' || shown === 'unverified';
+  const body =
+    shown === 'not_found' && PLAIN_REFUSALS.includes(cited.text)
+      ? { ...cited, text: '' }
+      : cited;
 
   return (
-    <article className="answer-bubble">
-      {badge ? (
-        <header>
-          <span className={`grounded-badge ${badge.className}`} title={badge.detail}>
-            {/* a no-break space: a plain one collapses at the end of a flex item */}
-            {badge.icon ? <span aria-hidden="true">{`${badge.icon}\u00a0`}</span> : null}
-            {badge.label}
-            {badge.detail ? <span className="visually-hidden">{badge.detail}</span> : null}
-          </span>
-        </header>
-      ) : null}
-
-      {namedPaper?.title ? (
-        <p className="answer-named-paper">
-          {`“${namedPaper.description}” read as: ${displayTitle(namedPaper.title)}`}
-        </p>
-      ) : null}
-
-      {Array.isArray(missingPapers) && missingPapers.length > 0 ? (
-        <p className="answer-missing-paper">
-          {`No paper title in your library matches ${missingPapers.map((name) => `“${name}”`).join(' or ')}.`}
-        </p>
-      ) : null}
-
-      <div className="answer-prose">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayContent}</ReactMarkdown>
-      </div>
-
-      {cutOff ? (
-        <p className="answer-cut-off">This answer was cut off at the length limit, so it may be incomplete.</p>
-      ) : null}
-
-      {normalizedCitations.length > 0 ? (
-        <div className="citations-row">
-          {normalizedCitations.map((citation) => (
-            <CitationChip
-              key={`${citation.source_id}-${citation.title}`}
-              onClick={onCitationClick}
-              sourceId={citation.source_id}
-            />
-          ))}
-        </div>
-      ) : null}
-
-      <CitedPassages citations={citations} />
-
-      {onRetry ? (
-        <button className="answer-retry" type="button" onClick={onRetry}>
-          Retry
-        </button>
-      ) : null}
-
-      <QueryTrace trace={trace} />
+    <article aria-label="Answer">
+      <CitedAnswer
+        cited={body}
+        footer={
+          <>
+            {cutOff ? (
+              <p className="answer-cut-off">
+                This answer was cut off at the length limit, so it may be incomplete.
+              </p>
+            ) : null}
+            {onRetry ? (
+              <button className="answer-retry" onClick={onRetry} type="button">
+                Retry
+              </button>
+            ) : null}
+            <div className="answer-foot">
+              {isAnswer ? <CopyButton cited={cited} /> : null}
+              <QueryTrace trace={trace} />
+            </div>
+          </>
+        }
+        onOpenSource={onCitationClick}
+      >
+        {line ? <p className={line.tone ? `verdict is-${line.tone}` : 'verdict'}>{line.text}</p> : null}
+        {namedPaper?.title ? (
+          <p className="answer-named-paper">
+            {`“${namedPaper.description}” read as: ${displayTitle(namedPaper.title)}`}
+          </p>
+        ) : null}
+        {Array.isArray(missingPapers) && missingPapers.length > 0 ? (
+          <p className="answer-missing-paper">
+            {`No paper title in your library matches ${missingPapers.map((name) => `“${name}”`).join(' or ')}.`}
+          </p>
+        ) : null}
+      </CitedAnswer>
     </article>
   );
 });

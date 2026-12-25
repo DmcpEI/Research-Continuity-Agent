@@ -49,9 +49,10 @@ describe('Agent answer lines that cite the same paper', () => {
     expect(await screen.findByText(/computes internal corner points/)).toBeInTheDocument();
     expect(screen.getByText(/dependency graph of objects/)).toBeInTheDocument();
     expect(screen.getByText(/fault recovery module/)).toBeInTheDocument();
-    expect(
-      screen.getAllByText('src:pdf/jampacker_an_efficient_and_reliable_robotic_bin_packing_system_for_cuboid_objects'),
-    ).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Show passage 1' })).toHaveLength(3);
+    // Its source opens; before, the citation of a task did nothing.
+    await user.click(screen.getByRole('button', { name: /^Open src:pdf\/jampacker/ }));
+    expect(screen.getByTitle('PDF viewer').getAttribute('src')).toContain('/src:pdf/jampacker_');
   });
 
   // The max-iterations and no-tool fallback answers paste raw search hits (rca/agent/tools.py), each

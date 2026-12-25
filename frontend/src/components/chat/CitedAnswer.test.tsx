@@ -1,0 +1,163 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ApiCitation } from '../../api/client';
+import { AnswerBubble } from './AnswerBubble';
+
+const passage = (node_id: string, text: string, pages: [number, number] | null) => ({
+  node_id,
+  text,
+  text_sha256: 'a'.repeat(64),
+  page_start: pages?.[0] ?? null,
+  page_end: pages?.[1] ?? null,
+  revision_id: 'rev-1',
+});
+
+const citations: ApiCitation[] = [
+  {
+    source_id: 'src:pdf/grippers',
+    title: 'All_About_Grippers',
+    excerpt: 'x',
+    passages: [
+      passage('chk:pdf/grippers:0001', 'Unrelated opening. Suction grippers hold smooth boxes. The end of it.', [3, 4]),
+      passage('chk:pdf/grippers:0002', 'Cups fail on porous cardboard boxes.', [5, 5]),
+    ],
+  },
+  { source_id: 'src:note/ideas', title: 'Ideas', excerpt: 'y', passages: [passage('src:note/ideas', 'ried it. Try foam.', null)] },
+];
+const ANSWER =
+  'Suction grippers hold boxes [[chk:pdf/grippers:0001]][[src:note/ideas]]. Great![[chk:pdf/grippers:0002]] Use `a [[chk:pdf/grippers:0002]]`.';
+
+const onOpen = vi.fn();
+const show = (content = ANSWER, props = {}) =>
+  render(
+    <AnswerBubble
+      citations={citations}
+      content={content}
+      grounded
+      onCitationClick={onOpen}
+      outcome="answered"
+      trace={null}
+      {...props}
+    />,
+  );
+const respond = (results: { node_id: string; status: string }[]) =>
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ results })));
+const note = (number: number) => screen.getByRole('listitem', { name: `Passage ${number}` });
+const marker = (number: number) => screen.getByRole('button', { name: `Show passage ${number}` });
+
+describe('Passages beside an answer (step 59)', () => {
+  const original = Element.prototype.scrollIntoView;
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    respond([]);
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+    vi.restoreAllMocks();
+    onOpen.mockReset();
+  });
+
+  it('shows a number at each marker, and none of them as Markdown or in code', () => {
+    const { container } = show();
+    const prose = container.querySelector('.answer-prose') as HTMLElement;
+    expect(within(prose).getAllByRole('button').map((button) => button.textContent)).toEqual(['1', '2', '3']);
+    expect(prose.querySelector('img')).toBeNull(); // "!" before a link would make an image
+    expect(prose.querySelector('code')).toHaveTextContent(/^a$/);
+    expect(prose.textContent).not.toMatch(/chk:|src:/);
+  });
+
+  it('every number shows its own passage, again on a second press', async () => {
+    const user = userEvent.setup();
+    show();
+    for (const number of [1, 2, 3]) {
+      await user.click(marker(number));
+      expect(note(number)).toHaveFocus();
+      expect(note(number)).toHaveClass('is-lit');
+    }
+    expect(document.querySelectorAll('.is-lit')).toHaveLength(1);
+    await user.click(marker(3));
+    marker(3).focus();
+    await user.click(marker(3));
+    expect(note(3)).toHaveFocus();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(5);
+  });
+
+  it('goes back from a passage to its place in the text', async () => {
+    const user = userEvent.setup();
+    show();
+    marker(2).focus();
+    await user.keyboard('{Enter}');
+    await user.click(within(note(2)).getByRole('button', { name: 'Back to the text from passage 2' }));
+    expect(marker(2)).toHaveFocus();
+  });
+
+  it('marks the closest sentence, and shows the whole passage on request', async () => {
+    const user = userEvent.setup();
+    show();
+    expect(note(1).querySelector('mark')).toHaveTextContent('Suction grippers hold smooth boxes.');
+    expect(note(1)).not.toHaveTextContent('Unrelated opening.');
+    expect(note(2).querySelector('mark')).toBeNull(); // nothing close: the start, unmarked
+    expect(note(2)).toHaveTextContent('… it. Try foam.');
+    await user.click(within(note(1)).getByRole('button', { name: 'Whole passage' }));
+    expect(note(1)).toHaveTextContent('Unrelated opening. Suction grippers hold smooth boxes. The end of it.');
+  });
+
+  it('opens the source of a passage', async () => {
+    show();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open All About Grippers, pp. 3–4' }));
+    expect(onOpen).toHaveBeenCalledWith('src:pdf/grippers');
+    expect(screen.getByRole('button', { name: 'Open Ideas' })).toBeInTheDocument();
+  });
+
+  it('asks once whether the passages changed, when the reader turns to them', async () => {
+    const fetchSpy = respond([
+      { node_id: 'chk:pdf/grippers:0001', status: 'changed' },
+      { node_id: 'src:note/ideas', status: 'removed' },
+    ]);
+    const user = userEvent.setup();
+    show();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await user.click(marker(1));
+    expect(await within(note(1)).findByText(/has changed since this answer/)).toBeInTheDocument();
+    expect(within(note(2)).getByText('This passage is no longer in your library.')).toBeInTheDocument();
+    await user.click(marker(2));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).passages).toEqual(
+      ['chk:pdf/grippers:0001', 'src:note/ideas', 'chk:pdf/grippers:0002'].map((node_id) => ({
+        node_id,
+        text_sha256: 'a'.repeat(64),
+      })),
+    );
+  });
+
+  it('says when that check failed, and tries again the next time', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('boom', { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ results: [] })));
+    const user = userEvent.setup();
+    show();
+    await user.click(marker(1));
+    const failure = 'Could not check whether these passages changed.';
+    expect(await screen.findByText(failure)).toBeInTheDocument();
+    await user.click(marker(2));
+    await waitFor(() => expect(screen.queryByText(failure)).not.toBeInTheDocument());
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('copies the answer with its references, and says so', async () => {
+    const user = userEvent.setup();
+    show('Boxes hold [[chk:pdf/grippers:0002]].');
+    await user.click(screen.getByRole('button', { name: 'Copy with references' }));
+    expect(await screen.findByText('Copied.')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toContain('Boxes hold[1].\n\nReferences\n[1] All About Grippers, p. 5');
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+    await user.click(screen.getByRole('button', { name: 'Copy with references' }));
+    expect(await screen.findByText('Your browser did not allow copying.')).toBeInTheDocument();
+  });
+
+  it('shows no notes for an answer without sources', () => {
+    show('Fact.', { citations: [] });
+    expect(screen.queryByRole('complementary', { name: 'Passages cited' })).not.toBeInTheDocument();
+  });
+});

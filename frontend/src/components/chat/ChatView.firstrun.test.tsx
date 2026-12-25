@@ -103,7 +103,7 @@ describe('ChatView on first run', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete “My real question”' }));
     // Before, the deleted conversation stayed active: no welcome state, and new messages went to
     // a conversation that no list showed.
-    expect(await screen.findByText(/Add PDFs in Library/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your library is empty/)).toBeInTheDocument();
     await waitFor(() => expect(storedConversations().map((c) => c.title)).toEqual(['New conversation']));
 
     vi.mocked(sendChat).mockResolvedValueOnce({
@@ -134,7 +134,7 @@ describe('ChatView on first run', () => {
 
   it('points an empty library to Library instead of suggesting questions', async () => {
     renderChat();
-    const empty = await screen.findByText(/Add PDFs in Library/);
+    const empty = await screen.findByText(/Your library is empty/);
     expect(within(empty.closest('.thread-empty-state') as HTMLElement).queryAllByRole('button')).toHaveLength(0);
   });
 

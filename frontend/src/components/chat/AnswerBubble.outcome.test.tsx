@@ -9,58 +9,72 @@ function renderBubble(props: Partial<BubbleProps>) {
   );
 }
 
-describe('Answer outcome badge', () => {
-  it('shows a cited answer as cited, not grounded (it checks citations, not support)', () => {
-    renderBubble({ outcome: 'answered', grounded: true });
-    expect(screen.getByText('✓ Cited')).toBeInTheDocument();
+const CITED = 'Cites your library.';
+const UNVERIFIED = 'Not verified: this answer names no passage to check it against.';
+const passage = (id: string) => ({ node_id: id, text: 'T', text_sha256: 'a'.repeat(64) });
+
+describe('The line above an answer', () => {
+  it.each([
+    ['src:pdf/a', 'src:pdf/b', 'Cites 3 passages from 2 papers.'],
+    ['src:pdf/a', 'src:note/b', 'Cites 3 passages from 2 sources.'],
+  ])('counts what the answer cites (%s, %s)', (one, other, line) => {
+    renderBubble({
+      outcome: 'answered',
+      citations: [
+        { source_id: one, title: 'A', excerpt: '', passages: [passage('chk:pdf/a:0001'), passage('chk:pdf/a:0002')] },
+        { source_id: other, title: 'B', excerpt: '', passages: [passage('chk:x/b:0001')] },
+      ],
+    });
+    expect(screen.getByText(line)).toBeInTheDocument();
   });
 
-  it('shows a cited reply that says part is missing as noting a gap, not as fully cited', () => {
-    const { container } = renderBubble({ outcome: 'partial', grounded: true });
-    const badge = container.querySelector('.grounded-badge');
-    expect(badge).toHaveTextContent('Cited, gap noted');
-    // the explanation is in the page for keyboard, touch and screen-reader users, not only a tooltip
+  it('says that a cited reply notes a gap', () => {
+    renderBubble({
+      outcome: 'partial',
+      citations: [{ source_id: 'src:pdf/a', title: 'A', excerpt: '', passages: [passage('chk:pdf/a:0001')] }],
+    });
     expect(
-      screen.getByText('The answer cites your papers and says part of what you asked is not in them.'),
+      screen.getByText('Cites 1 passage from 1 paper, and says that part of what you asked is not in them.'),
     ).toBeInTheDocument();
-    expect(screen.getByText('◐')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.queryByText('✓ Cited')).not.toBeInTheDocument();
   });
 
-  it('shows an uncited answer as unverified', () => {
+  it('warns about an answer without a source, and about a statement whose source is made up', () => {
     renderBubble({ outcome: 'unverified' });
-    expect(screen.getByText('⚠ Unverified')).toBeInTheDocument();
+    expect(screen.getByText(UNVERIFIED)).toHaveClass('is-warn');
+    renderBubble({ outcome: 'unverified', citations: [{ source_id: 'src:pdf/a', title: 'A', excerpt: '' }] });
+    expect(screen.getByText(/a statement here cites something RCA did not find/)).toHaveClass('is-warn');
   });
 
-  it('shows a refusal as "no evidence found", not as an unverified answer', () => {
-    renderBubble({ outcome: 'not_found' });
-    expect(screen.getByText('No evidence found')).toBeInTheDocument();
-    expect(screen.queryByText('⚠ Unverified')).not.toBeInTheDocument();
+  it("shows a refusal as one, and RCA's own refusal text only once", () => {
+    renderBubble({ outcome: 'not_found', content: "I couldn't find evidence for this in your knowledge base." });
+    expect(screen.getByText('Your library does not answer this.')).toBeInTheDocument();
+    expect(screen.queryByText(/find evidence/)).not.toBeInTheDocument();
+    renderBubble({ outcome: 'not_found', content: 'The papers describe bags, not boxes.' });
+    expect(screen.getByText('The papers describe bags, not boxes.')).toBeInTheDocument();
+    expect(screen.queryByText(UNVERIFIED)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy with references' })).not.toBeInTheDocument();
   });
 
-  it('shows no badge on a reply about the chat itself', () => {
+  it('shows no line on a reply about the chat itself', () => {
     const { container } = renderBubble({ outcome: 'conversational' });
-    expect(container.querySelector('.grounded-badge')).toBeNull();
+    expect(container.querySelector('.verdict')).toBeNull();
     expect(screen.getByText('Some reply')).toBeInTheDocument();
   });
 
   it('shows a failed request as failed, not as an unverified answer', () => {
     renderBubble({ outcome: 'error' });
-    expect(screen.getByText('Request failed')).toBeInTheDocument();
-    expect(screen.queryByText('⚠ Unverified')).not.toBeInTheDocument();
+    expect(screen.getByText('The request failed.')).toBeInTheDocument();
+    expect(screen.queryByText(UNVERIFIED)).not.toBeInTheDocument();
   });
 
   it.each([
-    [true, '✓ Cited'],
-    [false, '⚠ Unverified'],
-  ])('falls back to the grounded flag (%s) for messages saved without an outcome', (grounded, label) => {
-    renderBubble({ grounded });
-    expect(screen.getByText(label)).toBeInTheDocument();
-  });
-
-  it('falls back to the grounded flag for an outcome this build does not know', () => {
-    renderBubble({ outcome: 'toString' as BubbleProps['outcome'], grounded: true });
-    expect(screen.getByText('✓ Cited')).toBeInTheDocument();
+    [undefined, true, CITED],
+    [undefined, false, UNVERIFIED],
+    // An outcome this build does not know falls back to the flag too.
+    ['toString', true, CITED],
+  ])('falls back to the grounded flag for outcome %s, %s', (outcome, grounded, line) => {
+    renderBubble({ outcome: outcome as BubbleProps['outcome'], grounded });
+    expect(screen.getByText(line)).toBeInTheDocument();
   });
 });
 
@@ -97,7 +111,7 @@ describe('Answer cut off at the length limit', () => {
   it('says so under an answer the model stopped mid-way', () => {
     renderBubble({ outcome: 'answered', grounded: true, cutOff: true });
     expect(screen.getByText(NOTE)).toBeInTheDocument();
-    expect(screen.getByText('✓ Cited')).toBeInTheDocument(); // what it says is still cited
+    expect(screen.getByText(CITED)).toBeInTheDocument(); // what it says is still cited
   });
 
   it('says nothing under an answer that finished', () => {

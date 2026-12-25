@@ -1,8 +1,11 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
-import { AnswerBubble, stripCitationMarkers } from './AnswerBubble';
+import { AnswerBubble } from './AnswerBubble';
+import { stripCitationMarkers } from './citations';
+import { QuestionBox } from './QuestionBox';
 import { ANSWER_LENGTHS } from './answerLength';
 import { isFailedRequest, type Message } from '../../hooks/useChat';
 
@@ -18,6 +21,8 @@ type MessageThreadProps = {
   // Questions about papers in this library (see suggestions.ts); none while it is loading.
   suggestions?: string[];
   libraryEmpty?: boolean;
+  // How many sources a question searches; not shown while unknown.
+  sourceCount?: number;
   // A problem the reader should know about, shown above the question box.
   notice?: string | null;
   // While a question runs: the server's current step, when it was sent, and how to stop it.
@@ -56,11 +61,11 @@ function PendingBlock({ stage, startedAt, draft }: { stage: ChatStage | null; st
   const shown = stripCitationMarkers(draft);
   return (
     <>
-      <div className="thread-pending" aria-live="polite">
-        <span>{stage ? (STAGE_TEXT[stage] ?? 'Working') : 'Sending the question'}</span>
+      {/* Only the stage is announced: not every second, and not every piece of the draft. */}
+      <p className="thread-pending">
+        <span aria-live="polite">{stage ? (STAGE_TEXT[stage] ?? 'Working') : 'Sending the question'}</span>
         <span className="thread-pending-elapsed">{seconds} s</span>
-      </div>
-      {/* The draft sits outside the live region so a screen reader is not read every piece. */}
+      </p>
       {shown ? (
         <div className="answer-prose thread-draft" data-testid="thread-draft">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{shown}</ReactMarkdown>
@@ -68,6 +73,23 @@ function PendingBlock({ stage, startedAt, draft }: { stage: ChatStage | null; st
       ) : null}
     </>
   );
+}
+
+type Turn = { id: string; question: Message | null; replies: Message[] };
+
+/** Each question with what follows it. */
+function toTurns(messages: Message[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const message of messages) {
+    if (message.role === 'user') {
+      turns.push({ id: message.id, question: message, replies: [] });
+    } else if (turns.length === 0) {
+      turns.push({ id: message.id, question: null, replies: [message] });
+    } else {
+      turns[turns.length - 1].replies.push(message);
+    }
+  }
+  return turns;
 }
 
 export function MessageThread({
@@ -81,6 +103,7 @@ export function MessageThread({
   inputDisabledReason = null,
   suggestions = [],
   libraryEmpty = false,
+  sourceCount = 0,
   notice = null,
   stage = null,
   startedAt = null,
@@ -90,48 +113,45 @@ export function MessageThread({
   onAnswerLengthChange,
 }: MessageThreadProps) {
   const [query, setQuery] = useState('');
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const inputDisabled = isLoading || Boolean(inputDisabledReason);
-  const inputTitle = inputDisabledReason ?? undefined;
+  const lastTurnRef = useRef<HTMLElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setQuery('');
   }, [conversationId]);
 
+  const turns = toTurns(messages);
+  const lastTurnId = turns[turns.length - 1]?.id;
+
+  // The question just asked, or the last one of a conversation just opened, goes to the top; the
+  // answer then grows below it and the page stays where the reader is.
+  useLayoutEffect(() => {
+    lastTurnRef.current?.scrollIntoView({ block: 'start' });
+  }, [conversationId, lastTurnId]);
+
+  // Said once when the answer has replaced the draft.
+  const [announcement, setAnnouncement] = useState('');
+  const wasLoading = useRef(isLoading);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [isLoading, messages]);
-
-  // Follow the draft as it grows, unless the reader has scrolled up to read something else.
-  useEffect(() => {
-    const body = endRef.current?.parentElement;
-    if (isLoading && draft && body && body.scrollHeight - body.scrollTop - body.clientHeight < 200) {
-      endRef.current?.scrollIntoView({ block: 'end' });
+    if (wasLoading.current !== isLoading) {
+      setAnnouncement(isLoading ? '' : 'The answer is ready.');
     }
-  }, [draft, isLoading]);
+    wasLoading.current = isLoading;
+  }, [isLoading]);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-        if (!query.trim() || inputDisabled) {
-      return;
-    }
-
+  const handleSubmit = () => {
     const nextQuery = query;
     setQuery('');
-    try {
-      await onSend(nextQuery);
-    } catch {
-      // Sending failures already append an assistant-side error bubble.
-    }
+    // Sending failures already append an assistant-side error bubble.
+    onSend(nextQuery).catch(() => undefined);
   };
 
   const shouldShowEmptyState = showWelcomeEmptyState && messages.length === 0 && !isLoading;
 
   // Only the latest turn can be retried, so a retry never reorders the conversation.
   const latest = [...messages].reverse().find((message) => message.role !== 'system');
-  const retryId =
-    onRetry && !inputDisabled && latest?.role === 'assistant' && isFailedRequest(latest) ? latest.id : null;
+  const canRetry = onRetry && !isLoading && !inputDisabledReason;
+  const retryId = canRetry && latest?.role === 'assistant' && isFailedRequest(latest) ? latest.id : null;
 
   const handleSuggestionClick = (suggestion: string) => {
     setQuery(suggestion);
@@ -140,59 +160,73 @@ export function MessageThread({
 
   return (
     <div className="message-thread">
+      <h1 className="visually-hidden">Ask</h1>
       <div className="thread-body">
         {shouldShowEmptyState ? (
           <div className="thread-empty-state">
-            <div className="thread-empty-logo" aria-hidden="true">
-              RCA
-            </div>
-            <p className="thread-empty-title">Research Continuity Agent</p>
+            <h2 className="question">What do you want to know from your papers?</h2>
             {libraryEmpty ? (
-              <p className="thread-empty-hint">Your library is empty. Add PDFs in Library, then ask about them.</p>
+              <p className="thread-empty-hint">
+                Your library is empty. Add PDFs in <Link to="/library">Library</Link>, then ask about them.
+              </p>
+            ) : (
+              <p className="thread-empty-hint">
+                RCA answers from your library, shows the passage behind each statement, and says when the library
+                does not have the answer.
+              </p>
+            )}
+            {suggestions.length > 0 ? (
+              <ul className="examples">
+                {suggestions.map((suggestion) => (
+                  <li key={suggestion}>
+                    <button onClick={() => handleSuggestionClick(suggestion)} type="button">
+                      {suggestion}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             ) : null}
-            <div className="thread-empty-chip-row">
-              {suggestions.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  className="thread-empty-chip"
-                  type="button"
-                  onClick={() => handleSuggestionClick(suggestion)}
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
           </div>
         ) : null}
 
-        {messages.map((message) =>
-          message.role === 'assistant' ? (
-            <AnswerBubble
-              citations={message.citations ?? NO_CITATIONS}
-              content={message.content}
-              grounded={Boolean(message.grounded)}
-              cutOff={message.cutOff === true}
-              namedPaper={message.namedPaper}
-              missingPapers={message.missingPapers}
-              key={message.id}
-              outcome={message.outcome}
-              onCitationClick={onCitationClick}
-              onRetry={message.id === retryId ? () => onRetry?.(message.id) : undefined}
-              trace={message.trace ?? null}
-            />
-          ) : message.role === 'system' ? (
-            <div className="model-switch-divider" key={message.id}>
-              <span>{message.content}</span>
-            </div>
-          ) : (
-            <div className="user-message-row" key={message.id}>
-              <div className="user-message-bubble">{message.content}</div>
-            </div>
-          ),
-        )}
-
-        {isLoading ? <PendingBlock stage={stage} startedAt={startedAt} draft={draft} /> : null}
-        <div ref={endRef} />
+        {turns.map(({ id, question, replies }, index) => (
+          <section
+            aria-label={question ? 'Question and answer' : undefined}
+            className="turn"
+            key={id}
+            ref={index === turns.length - 1 ? lastTurnRef : undefined}
+          >
+            {question ? <h2 className="question">{question.content}</h2> : null}
+            {replies.map((message) =>
+              message.role === 'system' ? (
+                <p className="thread-note" key={message.id}>
+                  {message.content}
+                </p>
+              ) : (
+                <AnswerBubble
+                  citations={message.citations ?? NO_CITATIONS}
+                  content={message.content}
+                  grounded={Boolean(message.grounded)}
+                  cutOff={message.cutOff === true}
+                  namedPaper={message.namedPaper}
+                  missingPapers={message.missingPapers}
+                  key={message.id}
+                  outcome={message.outcome}
+                  onCitationClick={onCitationClick}
+                  onRetry={message.id === retryId ? () => onRetry?.(message.id) : undefined}
+                  trace={message.trace ?? null}
+                />
+              ),
+            )}
+            {isLoading && index === turns.length - 1 ? (
+              <PendingBlock stage={stage} startedAt={startedAt} draft={draft} />
+            ) : null}
+          </section>
+        ))}
+        {isLoading && turns.length === 0 ? <PendingBlock stage={stage} startedAt={startedAt} draft={draft} /> : null}
+        <p className="visually-hidden" role="status">
+          {announcement}
+        </p>
       </div>
 
       {notice ? (
@@ -201,61 +235,37 @@ export function MessageThread({
         </p>
       ) : null}
 
-      <form className="thread-input-bar" onSubmit={handleSubmit} title={inputTitle}>
-        <input
-          aria-label="Ask a question"
-          className="thread-input"
-          disabled={inputDisabled}
-          ref={inputRef}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Ask a question about your research…"
-          type="text"
-          title={inputTitle}
-          value={query}
-        />
-        {onAnswerLengthChange ? (
-          <select
-            aria-label="Answer length"
-            className="thread-length-select"
-            title="How long the next answer should be"
-            value={answerLength}
-            onChange={(event) => onAnswerLengthChange(event.target.value as AnswerLength)}
-          >
-            {ANSWER_LENGTHS.map((length) => (
-              <option key={length} value={length}>
-                {ANSWER_LENGTH_LABELS[length]}
-              </option>
-            ))}
-          </select>
+      <QuestionBox
+        blocked={inputDisabledReason}
+        isLoading={isLoading}
+        label="Ask a question"
+        onChange={setQuery}
+        onStop={onStop}
+        onSubmit={handleSubmit}
+        placeholder="Ask a question about your research…"
+        ref={inputRef}
+        submitLabel="Ask"
+        value={query}
+      >
+        {sourceCount > 0 ? (
+          <span>{sourceCount === 1 ? 'Searches your 1 source' : `Searches all ${sourceCount} sources`}</span>
         ) : null}
-        {/* While a question runs, Stop takes Send's place, so it stays put as the draft grows. */}
-        {/* Separate keys: Stop never inherits Send's focus, so a second Enter does nothing, and
-            the second click of a double-click on Send (detail 2) does not stop the question. */}
-        {isLoading && onStop ? (
-          <button
-            className="thread-send-btn"
-            key="stop"
-            type="button"
-            onClick={(event) => {
-              if (event.detail <= 1) {
-                onStop();
-              }
-            }}
-          >
-            Stop
-          </button>
-        ) : (
-          <button
-            key="send"
-            className="thread-send-btn"
-            disabled={inputDisabled || !query.trim()}
-            type="submit"
-            title={inputTitle}
-          >
-            Send
-          </button>
-        )}
-      </form>
+        {onAnswerLengthChange ? (
+          <label>
+            Answer length
+            <select
+              onChange={(event) => onAnswerLengthChange(event.target.value as AnswerLength)}
+              value={answerLength}
+            >
+              {ANSWER_LENGTHS.map((length) => (
+                <option key={length} value={length}>
+                  {ANSWER_LENGTH_LABELS[length]}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+      </QuestionBox>
     </div>
   );
 }

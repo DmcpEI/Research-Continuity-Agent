@@ -11,7 +11,7 @@ describe('MessageThread answer outcome', () => {
     window.HTMLElement.prototype.scrollIntoView = original;
   });
 
-  it('passes a stored refusal through to the badge', () => {
+  it('shows a stored refusal as one', () => {
     render(
       <MessageThread
         conversationId="c1"
@@ -30,7 +30,7 @@ describe('MessageThread answer outcome', () => {
       />,
     );
 
-    expect(screen.getByText('No evidence found')).toBeInTheDocument();
+    expect(screen.getByText('Your library does not answer this.')).toBeInTheDocument();
   });
 
   it('shows the paper a stored answer was read as, and nothing for answers without one', () => {

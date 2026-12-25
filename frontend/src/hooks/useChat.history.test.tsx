@@ -78,7 +78,7 @@ describe('useChat after a failed request', () => {
   });
 
   it('does not send the failed turn as history with the next question', async () => {
-    vi.mocked(sendChat).mockRejectedValueOnce(new Error('API 502')).mockResolvedValueOnce({
+    vi.mocked(sendChat).mockRejectedValueOnce(new Error('API 502')).mockResolvedValue({
       answer: 'It recovers from failed placements. [[src:pdf/jampacker]]',
       citations: [],
       outcome: 'answered',
@@ -94,8 +94,17 @@ describe('useChat after a failed request', () => {
       await result.current.send('What does JamPacker recover from, briefly?');
     });
 
-    const history = vi.mocked(sendChat).mock.calls[1][3];
-    expect(history).toEqual([{ role: 'user', content: 'What does JamPacker recover from, briefly?' }]);
+    // Nor the question itself: it goes as the query, and the model would read it twice.
+    expect(vi.mocked(sendChat).mock.calls[1][3]).toEqual([]);
+
+    await act(async () => {
+      await result.current.send('Why?');
+    });
+    // Without passage ids, which the model would copy for passages it is not shown this time.
+    expect(vi.mocked(sendChat).mock.calls[2][3]).toEqual([
+      { role: 'user', content: 'What does JamPacker recover from, briefly?' },
+      { role: 'assistant', content: 'It recovers from failed placements.' },
+    ]);
   });
 
   it('takes the failed question back out of the thread so it can be sent again', () => {

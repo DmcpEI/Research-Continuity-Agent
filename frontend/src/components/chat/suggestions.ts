@@ -12,7 +12,9 @@ function isReadable(title: string): boolean {
 }
 
 function pickTitles(sources: ApiSourceSummary[], count: number): string[] {
-  const titles = [...new Set(sources.map((source) => displayTitle(source.title)).filter(Boolean))];
+  // A meeting note or a run does not "address a problem".
+  const papers = sources.filter(({ kind }) => kind === 'paper');
+  const titles = [...new Set(papers.map((source) => displayTitle(source.title)).filter(Boolean))];
   const readable = titles.filter(isReadable);
   return (readable.length > 0 ? readable : titles).slice(0, count);
 }

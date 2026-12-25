@@ -25,6 +25,14 @@ describe('displayTitle', () => {
 });
 
 describe('chatSuggestions', () => {
+  it('asks only about papers, not about notes or experiment runs', () => {
+    const note = { ...source('src:note/a', 'Lab meeting'), kind: 'note' };
+    expect(chatSuggestions([note, source('src:pdf/f', 'JamPacker')])).toEqual([
+      'What problem does “JamPacker” address, and how?',
+    ]);
+    expect(chatSuggestions([note])).toEqual([]);
+  });
+
   it('asks about up to three library titles, preferring readable ones', () => {
     const sources = [
       source('src:pdf/a', 'LLM-Pack_Intuitive_Grocery_Handling_for_Logistics_Applications'),

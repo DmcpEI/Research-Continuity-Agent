@@ -42,11 +42,9 @@ describe('ChatView retry after a failed request', () => {
       'What does JamPacker recover from?',
       'What does JamPacker recover from?',
     ]);
-    expect(vi.mocked(sendChat).mock.calls[1][3]).toEqual([
-      { role: 'user', content: 'What does JamPacker recover from?' },
-    ]);
+    expect(vi.mocked(sendChat).mock.calls[1][3]).toEqual([]); // the question goes as the query only
     expect(screen.getAllByText('What does JamPacker recover from?')).toHaveLength(1);
-    await waitFor(() => expect(screen.queryByText('Request failed')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('The request failed.')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 });

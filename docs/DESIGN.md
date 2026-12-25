@@ -71,7 +71,7 @@ page is white, the ink is near black, and the evidence sits next to the sentence
 - **Two voices, two typefaces.** RCA's words are sans serif; words quoted from a source are serif,
   always. The reader can tell who is speaking without a label.
 - **One link colour, one marker.** The only strong colour on a page is a yellow marker, which
-  will only ever cover the passage that supports an answer (it arrives with step 59).
+  only ever covers the words of a passage that a citation points to.
 - **Text before boxes.** Questions are headings and answers are text. Space and a thin line separate
   things; cards inside cards, pills and letter tiles are being removed (steps 58 to 61).
 - **Labels are words.** No spaced capitals, no monospace labels, no icon without a name.
@@ -138,14 +138,25 @@ recent questions, and at the bottom the model in use with one line on whether RC
 The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
 while another one is open. Deleting a question is one click, with Undo in the same place.
 
+### Ask
+
+- The question is a heading. One line says what was checked ("Cites 3 passages from 1 paper."), in
+  words, never "supported". A refusal is that line in bold and is neutral, not amber.
+- The answer is 16 px text, 560 px wide (about 75 characters). Citations are numbers in reading order.
+- The passages stand beside the text, 240 to 340 px, and under it when the page is narrower than
+  860 px (a container query, so an open PDF counts). Each shows the sentence closest to the
+  statement it is cited for, found by shared words. That is a reading aid, not proof: the whole
+  passage is one press away, and without a close sentence nothing is marked.
+- Pressing a number lights its passage and moves the focus there; the passage's number goes back.
+- A new question goes to the top of the page. The page then stays still while the answer grows.
+- The question box takes several lines; Enter asks, Shift+Enter breaks the line. The next question
+  can be typed, not sent, while one is running.
+
 ### Alignment (the "by eye" rules)
 
-- **One reading column.** Question, answer, pending line and question box share the same left and
-  right edges: `min(100%, 68ch + 2 × var(--s-6))`, centred in the work area. Today the answer card,
-  the "Thinking" line and the input each start at a different x.
+- **One reading column.** Question, answer, pending line and question box share the same left edge.
 - **Text aligns to text, not box to box.** A bordered element is pulled out by its own padding so
-  its text sits on the column edge. The answer loses its outer card: badge line, text, sources,
-  trace, separated by space, not by nested boxes (today: card in card in card).
+  its text sits on the column edge. The answer has no card: its parts are separated by space.
 - **Rows share a baseline grid.** Page headers and panel headers are all 48 px tall, so their
   text baselines line up.
 - **Icons are optically centred**, 16 px in a 28 px target, stroke 1.5, all drawn the same way.
@@ -181,9 +192,9 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 
 | Where | Empty | Busy | Error |
 |---|---|---|---|
-| Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "Request failed" badge, the reason in plain words, Retry |
-| Answer | n/a | n/a | Outcome badge is the state (section 4) |
-| Evidence panel | "Select an answer to see its passages" | Skeleton lines | "This PDF is no longer on disk. Re-add it in Library." |
+| Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
+| Answer | n/a | n/a | The line above the answer is the state |
+| Source panel | not shown | the browser's own | "This PDF is no longer on disk. Re-add it in Library." |
 | Library | "Add your first PDFs", with the drop target | Skeleton rows on load; per-file progress on upload | Row-level message; the list stays usable |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |
 | Sidebar foot | "Ready" | "Loading the list of models…" | "RCA is not answering", or what is wrong in words |
@@ -193,11 +204,11 @@ shape, so the pending block shows stages instead.
 
 ## 4. Recommendations, ranked
 
-1. **Make the citation show the passage.** Render each `[[...]]` marker as a numbered link at its
+1. **Done in step 59.** **Make the citation show the passage.** Render each `[[...]]` marker as a numbered link at its
    place in the sentence. Under the answer, a numbered source list: paper title, then the excerpt
    the API already sends. Clicking a number scrolls to and flashes that passage in the side panel
    (`--t-slow`). This is the product claim made visible, and it is the screenshot for the README.
-2. **Side panel becomes Evidence, not Graph.** Default tab: the passages behind the selected
+2. **Done in step 59, beside the text instead of in a panel.** **Side panel becomes Evidence, not Graph.** Default tab: the passages behind the selected
    answer, then "Open PDF". The graph and "Concepts" are gone (step 56).
 3. **An honest pending state.** Now: elapsed seconds and the typical time for this model, plus
    Stop. With plan step 11 (stage events from the server): the real stage list, each with its
@@ -219,7 +230,7 @@ shape, so the pending block shows stages instead.
    visible flag on a source whose file is gone.
 9. **Remove dead ends.** Drop Settings from the rail until it has content. Replace the
    suggestions. Title "RCA", a favicon.
-10. **Question box**: auto-growing `<textarea>`, Enter sends, Shift+Enter breaks the line.
+10. **Done in step 59.** **Question box**: auto-growing `<textarea>`, Enter sends, Shift+Enter breaks the line.
 11. **Agent screen uses the same parts**: same column, same question box, same pending block, its
     trace in the same side-panel slot as Evidence. One layout learned once.
 12. ~~Replace window events with one small React context.~~ Done in step 58 without a context: the

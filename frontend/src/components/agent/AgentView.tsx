@@ -1,15 +1,18 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   type ApiAgentResponse,
   type ApiAgentToolCall,
   type ApiAgentTrace,
+  type ApiCitation,
   ApiError,
+  type ApiSourceSummary,
   sendAgent,
 } from '../../api/client';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { CitationChip } from '../chat/CitationChip';
+import { CitedAnswer } from '../chat/CitedAnswer';
+import { citeText, toSourceId } from '../chat/citations';
+import { QuestionBox } from '../chat/QuestionBox';
 import { agentExamples } from '../chat/suggestions';
+import { SourcePanel } from '../viewer/SourcePanel';
 import { useSources } from '../../hooks/useSources';
 import { saveToStorage } from '../../storage';
 
@@ -41,46 +44,37 @@ type AgentMessage = {
   error?: string | null;
 };
 
-function _normalizeSourceId(raw: string): string {
-  return raw.replace(/[),.;:!?]+$/g, '').trim();
+/** The sources an answer names, with the titles the library has for them. */
+function citedSources(answer: string, sources: ApiSourceSummary[] | undefined): ApiCitation[] {
+  const ids = (answer.match(/(?:src|chk):[^\s\]]+/g) ?? []).map((id) => toSourceId(id.replace(/[),.;:!?]+$/, '')));
+  return [...new Set(ids)].map((id) => ({
+    source_id: id,
+    title: sources?.find((source) => source.id === id)?.title ?? id,
+    excerpt: '',
+  }));
 }
 
-function _extractSourceIds(text: string): string[] {
-  const matches = text.match(/(?:src|chk):[^\s\]]+/g) ?? [];
-  const unique = new Set<string>();
-  for (const value of matches) {
-    const normalized = _normalizeSourceId(value);
-    if (normalized.startsWith('src:') || normalized.startsWith('chk:')) {
-      unique.add(normalized);
-    }
-  }
-  return Array.from(unique);
-}
-
-function _toPaperSourceId(sourceId: string): string {
-  if (sourceId.startsWith('src:')) {
-    return sourceId;
-  }
-  if (!sourceId.startsWith('chk:')) {
-    return sourceId;
-  }
-  return sourceId.replace(/^chk:/, 'src:').replace(/:\d+$/, '');
-}
-
-function _dedupePaperSourceIds(sourceIds: string[]): string[] {
-  const seen = new Set<string>();
-  const deduped: string[] = [];
-
-  for (const sourceId of sourceIds) {
-    const paperId = _toPaperSourceId(sourceId);
-    if (seen.has(paperId)) {
-      continue;
-    }
-    seen.add(paperId);
-    deduped.push(paperId);
-  }
-
-  return deduped;
+function TaskAnswer({
+  content,
+  sources,
+  onOpenSource,
+  children,
+}: {
+  content: string;
+  sources: ApiSourceSummary[] | undefined;
+  onOpenSource: (sourceId: string) => void;
+  children: ReactNode;
+}) {
+  const cited = useMemo(
+    // Only the `source_id:` line of a pasted search hit (fallback answers) goes: it is for the model.
+    () => citeText(content.replace(/^source_id: (?:src|chk):\S+$/gm, ''), citedSources(content, sources)),
+    [content, sources],
+  );
+  return (
+    <article aria-label="Answer">
+      <CitedAnswer cited={cited} footer={children} onOpenSource={onOpenSource} />
+    </article>
+  );
 }
 
 function ToolCallRow({ toolCall }: { toolCall: ApiAgentToolCall }) {
@@ -95,7 +89,7 @@ function ToolCallRow({ toolCall }: { toolCall: ApiAgentToolCall }) {
   return (
     <div className="agent-tool-call-row">
       <button className="agent-tool-toggle" onClick={() => setExpanded((value) => !value)} type="button">
-        <span className="query-trace-chevron">{expanded ? '▾' : '›'}</span>
+        <span>{expanded ? '▾' : '›'}</span>
         <span>{summary}</span>
       </button>
       {expanded ? (
@@ -145,6 +139,7 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [openSource, setOpenSource] = useState<string | null>(null);
   const { data: sources } = useSources();
 
   const latestTrace = useMemo(() => {
@@ -156,8 +151,7 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
     return null;
   }, [messages]);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleSubmit = async () => {
     const trimmed = query.trim();
     if (!trimmed || isLoading) {
       return;
@@ -222,51 +216,22 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
         <div className="thread-body">
           {messages.length === 0 ? (
             <div className="thread-empty-state">
-              <div className="thread-empty-logo" aria-hidden="true">
-                AG
-              </div>
-              <p className="thread-empty-title">Describe a multi-step task</p>
-              <div className="thread-empty-chip-row">
+              <h2 className="question">Describe a task with more than one step</h2>
+              <ul className="examples">
                 {agentExamples(sources ?? []).map((example) => (
-                  <button className="thread-empty-chip" key={example} onClick={() => setQuery(example)} type="button">
-                    {example}
-                  </button>
+                  <li key={example}>
+                    <button onClick={() => setQuery(example)} type="button">
+                      {example}
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           ) : null}
 
           {messages.map((message) => (
             message.role === 'assistant' ? (
-              <article className="answer-bubble" key={message.id}>
-                {(() => {
-                  // Every line stays: the sources row below lists each paper once (step 31c). Only the
-                  // `source_id:` line of a pasted search hit (fallback answers) goes: it is for the model.
-                  const displayContent = message.content
-                    .replace(/^source_id: (?:src|chk):\S+$/gm, '')
-                    .replace(/\[\[[\w:/.-]+\]\]/g, '')
-                    .replace(/\[(?:src|chk):[^[\]\s]+\]/g, '')
-                    .split('\n')
-                    .map((line) => line.trimEnd())
-                    .join('\n')
-                    .trim();
-                  const sourceIds = _dedupePaperSourceIds(_extractSourceIds(message.content));
-
-                  return (
-                    <>
-                      <div className="answer-prose">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayContent}</ReactMarkdown>
-                      </div>
-                      {sourceIds.length > 0 ? (
-                        <div className="citations-row">
-                          {sourceIds.map((sourceId) => (
-                            <CitationChip key={`${message.id}-${sourceId}`} sourceId={sourceId} />
-                          ))}
-                        </div>
-                      ) : null}
-                    </>
-                  );
-                })()}
+              <TaskAnswer content={message.content} key={message.id} onOpenSource={setOpenSource} sources={sources}>
                 {message.trace?.stopped_reason && message.trace.stopped_reason !== 'final_answer' ? (
                   <div className="agent-error-line">{stopReasonText(message.trace.stopped_reason)}</div>
                 ) : null}
@@ -278,11 +243,11 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
                     ))}
                   </div>
                 ) : null}
-              </article>
+              </TaskAnswer>
             ) : (
-              <div className="user-message-row" key={message.id}>
-                <div className="user-message-bubble">{message.content}</div>
-              </div>
+              <h2 className="question" key={message.id}>
+                {message.content}
+              </h2>
             )
           ))}
 
@@ -298,32 +263,31 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
           ) : null}
         </div>
 
-        <form className="thread-input-bar" onSubmit={handleSubmit}>
-          <input
-            aria-label="Describe a task"
-            className="thread-input"
-            disabled={isLoading}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Describe a task involving papers, files, or experiments..."
-            type="text"
-            value={query}
-          />
-          <button className="thread-send-btn" disabled={isLoading || !query.trim()} type="submit">
-            Run Task
-          </button>
-        </form>
+        <QuestionBox
+          isLoading={isLoading}
+          label="Describe a task"
+          onChange={setQuery}
+          onSubmit={() => void handleSubmit()}
+          placeholder="Describe a task involving papers, files, or experiments…"
+          submitLabel="Run task"
+          value={query}
+        />
       </div>
 
-      <div className="agent-trace-column">
-        {latestTrace ? (
-          <TracePanel trace={latestTrace} />
-        ) : (
-          <aside className="agent-trace-panel is-empty">
-            <h3>Trace</h3>
-            <p>Run the agent to see iterations, tool calls, and stop reason.</p>
-          </aside>
-        )}
-      </div>
+      {openSource ? (
+        <SourcePanel onClose={() => setOpenSource(null)} sourceId={openSource} />
+      ) : (
+        <div className="agent-trace-column">
+          {latestTrace ? (
+            <TracePanel trace={latestTrace} />
+          ) : (
+            <aside className="agent-trace-panel is-empty">
+              <h3>Trace</h3>
+              <p>Run the agent to see iterations, tool calls, and stop reason.</p>
+            </aside>
+          )}
+        </div>
+      )}
     </section>
   );
 }

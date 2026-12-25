@@ -9,6 +9,7 @@ import {
   type NamedPaper,
   sendChat,
 } from '../api/client';
+import { stripCitationMarkers } from '../components/chat/citations';
 
 export type Message = {
   id: string;
@@ -52,7 +53,8 @@ export function toApiHistory(messages: Message[]): ApiChatMessage[] {
       const next = messages.slice(index + 1).find((later) => later.role !== 'system');
       return !(message.role === 'user' && next !== undefined && isFailedRequest(next));
     })
-    .map((message) => ({ role: message.role as 'user' | 'assistant', content: message.content }));
+    // Without passage ids: the model would copy them for passages it is not shown this time.
+    .map(({ role, content }) => ({ role: role as 'user' | 'assistant', content: stripCitationMarkers(content) }));
 }
 
 type UseChatArgs = {
@@ -120,7 +122,8 @@ export function useChat({
       content: trimmed,
       timestamp: now,
     };
-    const outboundHistory = toApiHistory([...messages, userMessage]);
+    // Not the new question: the server gets it as the query, and the model would read it twice.
+    const outboundHistory = toApiHistory(messages);
 
     setMessagesByConversation((previous) => ({
       ...previous,

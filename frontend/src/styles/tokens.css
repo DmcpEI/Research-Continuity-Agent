@@ -28,6 +28,9 @@
   --btn: light-dark(#16191a, #e9ecea);
   --btn-text: light-dark(#ffffff, #121414);
 
+  /* The words of a passage a citation points to; only behind --text */
+  --mark: light-dark(#ffe873, #5e5210);
+
   /* Outcomes and health only */
   --ok: light-dark(#1f6b43, #86c9a1);
   --ok-soft: light-dark(rgb(31 107 67 / 0.1), rgb(134 201 161 / 0.1));

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { MessageThread } from './MessageThread';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { ANSWER_LENGTHS } from './answerLength';
@@ -23,10 +23,6 @@ function storedAnswerLength(): AnswerLength | null {
   return ANSWER_LENGTHS.find((length) => length === stored) ?? null;
 }
 
-function toPaperSourceId(sourceId: string): string {
-  return sourceId.startsWith('chk:') ? sourceId.replace(/^chk:/, 'src:').replace(/:\d+$/, '') : sourceId;
-}
-
 export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
   const { active, pendingConversationId, openSource, openSourceId } = chats;
   const { data: sources, isSuccess: sourcesLoaded } = useSources();
@@ -45,9 +41,6 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
   });
 
   const waitingElsewhere = pendingConversationId !== null && pendingConversationId !== active.id;
-
-  // Stable between renders, so the memoised answers do not re-render for every draft token.
-  const handleCitationClick = useCallback((sourceId: string) => openSource(toPaperSourceId(sourceId)), [openSource]);
 
   const handleSend = async (query: string) => {
     if (waitingElsewhere) {
@@ -85,7 +78,7 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
         // The pending block and Stop belong to the conversation that is waiting.
         isLoading={isLoading && pendingConversationId === active.id}
         messages={chats.messagesByConversation[active.id] ?? []}
-        onCitationClick={handleCitationClick}
+        onCitationClick={openSource}
         onSend={handleSend}
         onRetry={handleRetry}
         stage={stage}
@@ -94,9 +87,10 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
         onStop={stop}
         answerLength={answerLength ?? defaultAnswerLength ?? 'balanced'}
         onAnswerLengthChange={changeAnswerLength}
-        inputDisabledReason={waitingElsewhere ? 'Waiting for response in another conversation.' : null}
+        inputDisabledReason={waitingElsewhere ? 'Another question is still being answered. You can ask this one when it is done.' : null}
         showWelcomeEmptyState={active.messageCount === 0}
         suggestions={chatSuggestions(sources ?? [])}
+        sourceCount={sources?.length}
         libraryEmpty={sourcesLoaded && (sources ?? []).length === 0}
         notice={
           chats.storageFull

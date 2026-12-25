@@ -69,7 +69,7 @@ describe('Stop in the input bar', () => {
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
-  it('ignores the second click of a double-click on Send', () => {
+  it('ignores the second click of a double-click on Ask', () => {
     const onStop = vi.fn();
     render(thread({ onStop }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }), { detail: 2 });
@@ -78,11 +78,10 @@ describe('Stop in the input bar', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
-  it('does not inherit the focus Send had, so a second Enter cannot stop the question', () => {
+  it('does not inherit the focus Ask had, so a second Enter cannot stop the question', () => {
     const onStop = vi.fn();
     const { rerender } = render(thread({ isLoading: false, onStop }));
-    const send = screen.getByRole('button', { name: 'Send' });
-    send.removeAttribute('disabled');
+    const send = screen.getByRole('button', { name: 'Ask' });
     send.focus();
     rerender(thread({ isLoading: true, onStop }));
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Stop' }));

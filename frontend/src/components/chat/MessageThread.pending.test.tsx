@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import type { Message } from '../../hooks/useChat';
 import { MessageThread } from './MessageThread';
 
 describe('Pending block while a question runs', () => {
@@ -29,10 +30,10 @@ describe('Pending block while a question runs', () => {
     expect(screen.getByText('3 s')).toBeInTheDocument();
     expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument();
 
-    // In the input bar, in place of Send, so it stays put while the draft grows above it.
+    // In the input bar, in place of Ask, so it stays put while the draft grows above it.
     const stopButton = screen.getByRole('button', { name: 'Stop' });
     expect(stopButton.closest('form')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();
     stopButton.click();
     expect(onStop).toHaveBeenCalledTimes(1);
   });
@@ -79,44 +80,35 @@ describe('Draft while the answer is written', () => {
   });
 });
 
-describe('Following the draft', () => {
+describe('Where the page stands', () => {
   const original = window.HTMLElement.prototype.scrollIntoView;
+  const scrolled: string[] = [];
+  beforeEach(() => {
+    scrolled.length = 0;
+    window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, options?: unknown) {
+      scrolled.push(`${this.querySelector('h2')?.textContent} ${JSON.stringify(options)}`);
+    };
+  });
   afterEach(() => {
     window.HTMLElement.prototype.scrollIntoView = original;
   });
 
-  const noMessages: never[] = []; // stable, as the app's state is between pieces
+  const user = (id: string, content: string) => ({ id, role: 'user' as const, content, timestamp: new Date(0) });
+  const reply = { id: 'a2', role: 'assistant' as const, content: 'Done.', outcome: 'answered' as const, timestamp: new Date(0) };
+  const thread = (messages: Message[], draft = '', isLoading = true) => (
+    <MessageThread conversationId="c1" messages={messages} isLoading={isLoading} onSend={vi.fn()} startedAt={0} draft={draft} />
+  );
 
-  function renderDraft(draft: string) {
-    return (
-      <MessageThread conversationId="c1" messages={noMessages} isLoading onSend={vi.fn()} stage="generating" startedAt={Date.now()} draft={draft} />
-    );
-  }
-
-  function placeBody(container: HTMLElement, distanceFromBottom: number) {
-    const body = container.querySelector('.thread-body') as HTMLElement;
-    Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 2000 });
-    Object.defineProperty(body, 'clientHeight', { configurable: true, value: 500 });
-    body.scrollTop = 1500 - distanceFromBottom;
-  }
-
-  it('keeps the newest text in view while the reader is at the bottom', () => {
-    const scroll = vi.fn();
-    window.HTMLElement.prototype.scrollIntoView = scroll;
-    const { container, rerender } = render(renderDraft('Jam'));
-    placeBody(container, 0);
-    scroll.mockClear();
-    rerender(renderDraft('JamPacker packs'));
-    expect(scroll).toHaveBeenCalled();
-  });
-
-  it('leaves the reader alone after they scroll up', () => {
-    const scroll = vi.fn();
-    window.HTMLElement.prototype.scrollIntoView = scroll;
-    const { container, rerender } = render(renderDraft('Jam'));
-    placeBody(container, 900);
-    scroll.mockClear();
-    rerender(renderDraft('JamPacker packs'));
-    expect(scroll).not.toHaveBeenCalled();
+  it('puts a new question at the top, then stays while its answer is written and arrives', () => {
+    const first = [user('u1', 'First?')];
+    const both = [...first, user('u2', 'Second?')];
+    const { rerender } = render(thread(first));
+    rerender(thread(both));
+    expect(scrolled).toEqual(['First? {"block":"start"}', 'Second? {"block":"start"}']);
+    rerender(thread(both, 'Jam'));
+    rerender(thread(both, 'JamPacker packs'));
+    rerender(thread([...both, reply], '', false));
+    expect(scrolled).toHaveLength(2);
+    expect(screen.getByText('The answer is ready.')).toHaveAttribute('role', 'status');
   });
 });

@@ -193,7 +193,7 @@ describe.each([
         over(colours[tint], colours[s]),
       ]),
     );
-    expect(below(4.5, [...tinted, ['btn-text', 'btn', colours.btn]])).toEqual([]);
+    expect(below(4.5, [...tinted, ['btn-text', 'btn', colours.btn], ['text', 'mark', colours.mark]])).toEqual([]);
   });
 
   it('keeps the edges of inputs and the focus ring visible', () => {
@@ -232,7 +232,7 @@ describe('theme and type rules', () => {
   it('takes every font from a token, and sets quoted passages in the serif', () => {
     const fonts = declarations(globalsCss).filter(({ property }) => /^font(?:-family)?$/.test(property));
     expect(describeAll(fonts.filter(({ value }) => !/^(?:inherit|var\(--font-(?:sans|quote|mono)\))$/.test(value)))).toEqual([]);
-    expect(globalsCss).toMatch(/\.cited-passage-text \{[^}]*var\(--font-quote\)/);
+    expect(globalsCss).toMatch(/\.note-quote \{[^}]*var\(--font-quote\)/);
   });
 
   it('uses monospace only for code, IDs and raw tool data', () => {
@@ -242,7 +242,6 @@ describe('theme and type rules', () => {
     expect(users.sort()).toEqual([
       '.agent-tool-block pre',
       '.answer-prose code',
-      '.citation-chip',
       '.library-source-id',
     ]);
   });

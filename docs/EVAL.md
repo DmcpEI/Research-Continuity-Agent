@@ -392,7 +392,7 @@ Observed examples from recent comparison:
 - Less-structured responses from other models can omit explicit source markers entirely, reducing citation usability.
 
 Why this matters:
-- The UI currently renders source references as end-of-answer source buttons/chips.
+- The UI shows each marker as a number at its place, so a marker in the wrong form is lost.
 - Citation shape drift from the model can reduce parsing quality and degrade consistency across models.
 
 Current plan item:
@@ -403,61 +403,21 @@ Minimum acceptance checks for a model profile:
 - Bullet/markdown formatting does not break answer readability in the chat surface.
 - Extracted citations map correctly to right-panel/source-button behavior.
 
-### Exact UI Acceptance Tests: Citation Rendering
+### UI acceptance tests: citations
 
-These are release-gate tests for the chat UI citation experience.
+Since step 59 a marker is shown as a number where it stands, and the passage behind it beside the
+answer. Tests: `citations.test.ts`, `CitedAnswer.test.tsx` (component) and `ChatView.citations.test.tsx`.
 
-Test data setup:
-- use fixed QA prompts with known expected source IDs
-- include one case with chunk IDs only, one with mixed chunk/source IDs, one with repeated IDs, one with malformed IDs
-
-Pass criteria notation:
-- `P0` = must pass for release
-- `P1` = should pass; can ship with explicit known issue only if non-blocking
-
-1. `CIT-001` (P0) Valid source IDs render chips
-- Input: assistant answer with `citations=[{"source_id":"src:pdf/paper_a"}]`
-- Expected: one visible chip labeled `src:pdf/paper_a`; clickable; no console/runtime error
-
-2. `CIT-002` (P0) Duplicate citations deduplicated in UI
-- Input: same `source_id` repeated in response citations
-- Expected: each unique source appears once in chip row
-
-3. `CIT-003` (P0) Chunk IDs normalize to source behavior
-- Input: `citations=[{"source_id":"chk:pdf/paper_a:0009"}]`
-- Expected: chip renders; click opens source panel and PDF successfully (normalization allowed in backend or UI contract)
-
-4. `CIT-004` (P0) Mixed citation formats survive answer cleanup
-- Input: answer text containing inline `[[...]]` plus API citation array
-- Expected: inline markers removed from prose; chip row still complete and clickable
-
-5. `CIT-005` (P0) Malformed citation IDs are ignored safely
-- Input: invalid `source_id` values (empty string, non-matching prefix)
-- Expected: invalid entries do not crash render; valid entries still render
-
-6. `CIT-006` (P1) Long source IDs remain readable
-- Input: very long IDs
-- Expected: chip layout wraps/scrolls without overlapping input bar or truncating entire row
-
-7. `CIT-007` (P0) Citation click opens the source panel
-- Input: click a citation chip in assistant message
-- Expected: the source panel opens with the corresponding PDF endpoint, also on a second click and after closing it
-
-8. `CIT-008` (P0) Unknown source returns graceful empty/error state
-- Input: valid-format but non-existent source ID
-- Expected: the source panel shows controlled "not found / unavailable" state; app remains interactive
-
-9. `CIT-009` (P1) Keyboard accessibility for citation chips
-- Input: tab to chip, press Enter/Space
-- Expected: same behavior as mouse click
-
-10. `CIT-010` (P0) Multi-turn persistence correctness
-- Input: switch conversations and return
-- Expected: chips and selected source linkage remain scoped to the correct conversation
-
-Suggested automation split:
-- unit/component tests: `CIT-001` to `CIT-006`
-- end-to-end tests: `CIT-007` to `CIT-010`
+| ID | Must hold |
+|---|---|
+| `CIT-001` | Every number opens its own passage, by mouse and keyboard, again on a second press |
+| `CIT-002` | One passage has one number, however often it is cited |
+| `CIT-003` | A marker with a passage id leads to its paper; answers saved before step 29 lead to the paper only |
+| `CIT-004` | No raw id is ever shown, in finished answers, drafts or code; lists and tables keep their shape |
+| `CIT-005` | Malformed or unknown citations are left out and never break the page |
+| `CIT-007` | The paper of a passage opens beside the answer, also after it was closed |
+| `CIT-008` | An unknown source shows that it is not available |
+| `CIT-010` | The open source belongs to its conversation |
 
 ---
 
