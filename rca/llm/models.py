@@ -43,6 +43,9 @@ _TEXT_FAMILY_PATTERNS = (
     "yi",
     "nemotron",
 )
+# Think whatever Ollama is asked, and write it into the answer: 75 of 89 saved answers of
+# qwen3:4b, none of any other model we measured (step 63f). Its "-instruct" tags do not think.
+_THINKS_IN_THE_ANSWER = re.compile(r"qwen3:4b(?!-instruct)", re.IGNORECASE)
 _CODING_SPECIALIZED_PATTERNS = ("coder", "code", "starcoder", "codestral")
 
 
@@ -130,6 +133,9 @@ def build_model_options(
 
         score, reasons = _rank_model(name, preferred)
         recommended = forced_include or score >= 10
+        if _THINKS_IN_THE_ANSWER.match(name) and lowered not in include_set:
+            recommended = False
+            reasons = ["writes its thinking in the answer"]
         options.append(
             ModelOption(
                 name=name,

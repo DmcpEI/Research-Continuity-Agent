@@ -166,7 +166,7 @@ Path guards in `ToolRegistry.call` redirect filesystem calls that cannot work wi
 
 ### Model picker
 
-Models are read live from the backend (`/api/tags` for Ollama), so each machine sees its own list. Embedding-only names (`embed`, `bge`, `e5`, `gte`, `nomic-embed`) are excluded, the rest are ranked for text retrieval and synthesis (instruction-tuned and text families first; multimodal models stay as compatible candidates), and `RCA_MODEL_RECOMMEND_INCLUDE`, `RCA_MODEL_RECOMMEND_EXCLUDE` and `RCA_MODEL_RECOMMEND_PREFERRED` override the ranking. The picker groups them into "Recommended for RCA" and "Other compatible".
+Models are read live from the backend (`/api/tags` for Ollama), so each machine sees its own list. Embedding-only names (`embed`, `bge`, `e5`, `gte`, `nomic-embed`) are excluded, the rest are ranked for text retrieval and synthesis (instruction-tuned and text families first; multimodal models stay as compatible candidates), and `RCA_MODEL_RECOMMEND_INCLUDE`, `RCA_MODEL_RECOMMEND_EXCLUDE` and `RCA_MODEL_RECOMMEND_PREFERRED` override the ranking. A model measured to write its thinking into the answer (`qwen3:4b`, 75 of 89 saved answers; no other) is never recommended by its name alone, also not when it is in use; the list says why (step 63f). The picker groups them into "Recommended for RCA" and "Other compatible".
 
 ## Why two stores?
 
