@@ -9,3 +9,12 @@ export function saveToStorage(key: string, value: string): boolean {
     return false;
   }
 }
+
+/** What was saved, or null when there is nothing or storage is blocked. */
+export function readFromStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}

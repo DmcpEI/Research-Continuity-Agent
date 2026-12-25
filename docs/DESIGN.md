@@ -152,23 +152,32 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 
 - The question is a heading. One line says what was checked ("Cites 3 passages from 1 paper."), in
   words, never "supported". A refusal is that line in bold and is neutral, not amber.
-- The answer is 16 px text, 560 px wide (about 75 characters). Citations are numbers in reading order.
-- The passages stand beside the text, 240 to 340 px, and under it when the page is narrower than
-  860 px (a container query, so an open PDF counts). Each shows the sentence closest to the
-  statement it is cited for: the sentence or table rows with its exact numbers first, then the one
-  that shares most words. That is a reading aid, not proof: the whole passage is one press away.
+- The answer is 16 px text, 560 px wide (about 75 characters), in the middle of the page. Citations
+  are numbers in reading order.
+- The passages stand in a panel at the right edge (380 px, drag to change), full height, with its own
+  scroll and Close. It shows the last answer, or the one a number was pressed in; closed, it stays
+  closed until it is asked for. It opens when a question is asked, so the text never moves while it
+  is read, and is not shown when there is nothing to put in it. Below 1,100 px the passages stand
+  under the answer.
+- Each passage shows the sentence closest to the statement it is cited for: the sentence or table
+  rows with its exact numbers first, then the one that shares most words. That is a reading aid, not proof: the whole passage is one press away.
   Nothing is marked when no sentence is close, when the closest states another value than the
   statement, or when its value is in several places that no word tells apart.
+- A paper opens over the passages, in the same panel; "Back to passages" returns to what was pressed.
+  With a paper open, another number goes to that passage's page.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
   whole paper opens in the browser's own viewer, which can search and zoom; notes open as text.
 - Pressing a number lights its passage and moves the focus there; the passage's number goes back.
 - A new question goes to the top of the page. The page then stays still while the answer grows.
+- What applies to the next question stands in the box in plain words ("Balanced answer"), a native
+  menu without a border until the pointer is on it.
 - The question box takes several lines; Enter asks, Shift+Enter breaks the line. The next question
   can be typed, not sent, while one is running.
 
 ### Alignment (the "by eye" rules)
 
-- **One reading column.** Question, answer, pending line and question box share the same left edge.
+- **One reading column.** Question, answer, pending line and the text in the question box share the same
+  left edge; the edges of the box stand outside it.
 - **Text aligns to text, not box to box.** A bordered element is pulled out by its own padding so
   its text sits on the column edge. The answer has no card: its parts are separated by space.
 - **Rows share a baseline grid.** Page headers and panel headers are all 48 px tall, so their

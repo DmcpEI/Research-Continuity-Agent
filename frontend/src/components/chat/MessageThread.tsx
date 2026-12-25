@@ -18,6 +18,9 @@ type MessageThreadProps = {
   onSend: (query: string) => Promise<void>;
   onRetry?: (errorId: string) => void;
   onCitationClick?: OpenSource;
+  // Set when the passages stand in the panel beside the page, and whose they are.
+  onShowPassages?: (answerId: string, marker?: number) => void;
+  answerInPanel?: string;
   showWelcomeEmptyState?: boolean;
   inputDisabledReason?: string | null;
   // Questions about papers in this library (see suggestions.ts); none while it is loading.
@@ -95,6 +98,8 @@ export function MessageThread({
   onSend,
   onRetry,
   onCitationClick,
+  onShowPassages,
+  answerInPanel,
   showWelcomeEmptyState = false,
   inputDisabledReason = null,
   suggestions = [],
@@ -210,9 +215,12 @@ export function MessageThread({
                   cutOff={message.cutOff === true}
                   namedPaper={message.namedPaper}
                   missingPapers={message.missingPapers}
+                  id={message.id}
+                  isInPanel={message.id === answerInPanel}
                   key={message.id}
                   outcome={message.outcome}
                   onCitationClick={onCitationClick}
+                  onShowPassages={onShowPassages}
                   onRetry={message.id === retryId ? () => onRetry?.(message.id) : undefined}
                   trace={message.trace ?? null}
                 />
@@ -251,18 +259,21 @@ export function MessageThread({
           <span>{sourceCount === 1 ? 'Searches your 1 source' : `Searches all ${sourceCount} sources`}</span>
         ) : null}
         {onAnswerLengthChange ? (
-          <label>
-            Answer length
+          <label className="quiet-select">
+            <span className="visually-hidden">Answer length</span>
             <select
               onChange={(event) => onAnswerLengthChange(event.target.value as AnswerLength)}
               value={answerLength}
             >
               {ANSWER_LENGTHS.map((length) => (
                 <option key={length} value={length}>
-                  {ANSWER_LENGTH_LABELS[length]}
+                  {`${ANSWER_LENGTH_LABELS[length]} answer`}
                 </option>
               ))}
             </select>
+            <svg aria-hidden="true" fill="none" height="16" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 16 16" width="16">
+              <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+            </svg>
           </label>
         ) : null}
       </QuestionBox>

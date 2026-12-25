@@ -350,6 +350,10 @@ input {
   max-width: 45vw;
 }
 
+.source-panel[hidden] {
+  display: none;
+}
+
 .source-panel-header {
   display: flex;
   gap: var(--s-1);
@@ -406,6 +410,7 @@ input {
 .chat-view {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-width: 0;
 }
@@ -421,14 +426,19 @@ input {
   padding: 0;
 }
 
-/* A list of questions or tasks. Its width decides whether the passages fit beside the text. */
+/* A list of questions or tasks: one column in the middle of the room there is. */
 .thread-body {
   position: relative; /* or its hidden status line, placed at its end, makes the window scroll */
-  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 0 var(--s-8);
+  scrollbar-gutter: stable both-edges; /* the middle stays the middle when it scrolls */
+}
+
+.thread-body > * {
+  max-width: 560px;
+  margin-inline: auto;
 }
 
 .turn {
@@ -445,8 +455,8 @@ input {
 }
 
 .question {
-  max-width: 560px;
-  margin: 0 0 var(--s-4);
+  margin-top: 0;
+  margin-bottom: var(--s-4);
   font-size: var(--fs-lg);
   font-weight: 600;
   line-height: 1.3;
@@ -456,16 +466,8 @@ input {
 
 .answer {
   display: grid;
-  grid-template-columns: minmax(0, 560px) minmax(240px, 340px);
-  column-gap: var(--s-12);
-  row-gap: var(--s-6);
-  align-items: start;
-}
-
-@container (max-width: 860px) {
-  .answer {
-    grid-template-columns: minmax(0, 560px);
-  }
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
 }
 
 .answer-main > p {
@@ -492,7 +494,6 @@ input {
 }
 
 .answer-prose {
-  max-width: 560px;
   color: var(--text);
   font-size: var(--fs-read);
   line-height: 1.6;
@@ -602,6 +603,16 @@ input {
   background: var(--raised);
 }
 
+.source-panel .notes {
+  min-height: 0;
+  padding: 0 var(--s-2);
+  overflow-y: auto;
+}
+
+.source-panel .note:first-child {
+  border-top: none;
+}
+
 .notes ol {
   margin: 0;
   padding: 0;
@@ -677,9 +688,10 @@ button.note-number {
   color: var(--warn);
 }
 
+/* On the column with its text, so its edges stand outside it. */
 .question-box {
-  margin: 0 var(--s-8) var(--s-6);
-  max-width: 592px;
+  width: min(594px, 100% - 2 * var(--s-4)); /* the column, its padding and its border */
+  margin: 0 auto var(--s-6);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
   background: var(--bg);
@@ -715,13 +727,41 @@ button.note-number {
   font-size: var(--fs-sm);
 }
 
-.question-box-row label {
+.quiet-select {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--s-1);
+  margin-left: auto;
 }
 
-.question-box-row select,
+.quiet-select select {
+  appearance: none;
+  min-height: 28px;
+  padding: 0 var(--s-6) 0 var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.quiet-select select:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.quiet-select option {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.quiet-select svg {
+  position: absolute;
+  right: var(--s-1);
+  pointer-events: none;
+}
+
 .setting select {
   min-height: 28px;
   border: 1px solid var(--border-strong);
@@ -737,9 +777,16 @@ button.note-number {
   font-size: var(--fs-sm);
 }
 
+.question-box .main-button {
+  margin-left: auto;
+}
+
+.question-box .quiet-select + .main-button {
+  margin-left: 0;
+}
+
 .main-button {
   min-height: 36px;
-  margin-left: auto;
   padding: 0 var(--s-4);
   border: 1px solid var(--btn);
   border-radius: var(--r-sm);
@@ -755,8 +802,8 @@ button.note-number {
 }
 
 .thread-notice {
-  max-width: 592px;
-  margin: 0 var(--s-8) var(--s-2);
+  width: min(560px, 100% - 2 * var(--s-8));
+  margin: 0 auto var(--s-2);
   color: var(--warn);
   font-size: var(--fs-sm);
 }
@@ -768,7 +815,6 @@ button.note-number {
 }
 
 .thread-empty-state {
-  max-width: 560px;
   padding: var(--s-12) 0;
 }
 
@@ -878,7 +924,7 @@ button.note-number {
 }
 
 .thread-thinking {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--s-half);
   color: var(--text-2);
@@ -1065,10 +1111,6 @@ button.note-number {
   color: var(--text-3);
 }
 
-.agent-trace-panel.is-empty p {
-  color: var(--text-2);
-}
-
 .agent-trace-warning-list {
   margin-top: var(--s-2);
   display: flex;
@@ -1186,10 +1228,6 @@ button.note-number {
 .library-add {
   display: flex;
   gap: var(--s-2);
-}
-
-.library-add .main-button {
-  margin-left: 0;
 }
 
 .plain-button {

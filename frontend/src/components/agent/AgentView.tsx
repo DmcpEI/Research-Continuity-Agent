@@ -273,18 +273,11 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
 
       {openSource ? (
         <SourcePanel onClose={() => setOpenSource(null)} sourceId={openSource} title={openTitle && displayTitle(openTitle)} />
-      ) : (
+      ) : latestTrace ? (
         <div className="agent-trace-column">
-          {latestTrace ? (
-            <TracePanel trace={latestTrace} />
-          ) : (
-            <aside className="agent-trace-panel is-empty">
-              <h3>Trace</h3>
-              <p>Run the agent to see iterations, tool calls, and stop reason.</p>
-            </aside>
-          )}
+          <TracePanel trace={latestTrace} />
         </div>
-      )}
+      ) : null}
     </section>
   );
 }

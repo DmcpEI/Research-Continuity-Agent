@@ -9,6 +9,7 @@ import { displayTitle } from './suggestions';
 type BubbleOutcome = AnswerOutcome | 'error' | 'stopped';
 
 type AnswerBubbleProps = {
+  id?: string;
   content: string;
   citations: ApiCitation[];
   // Messages saved before outcomes existed only have `grounded`.
@@ -19,6 +20,10 @@ type AnswerBubbleProps = {
   missingPapers?: string[];
   trace: Record<string, unknown> | null;
   onCitationClick?: OpenSource;
+  /** Set when the passages stand in the panel beside the page: shows them, at one marker or not. */
+  onShowPassages?: (answerId: string, marker?: number) => void;
+  /** The panel shows this answer's passages now. */
+  isInPanel?: boolean;
   onRetry?: () => void;
 };
 
@@ -96,6 +101,7 @@ function CopyButton({ cited }: { cited: CitedText }) {
 }
 
 export const AnswerBubble = memo(function AnswerBubble({
+  id = '',
   content,
   citations,
   outcome,
@@ -105,6 +111,8 @@ export const AnswerBubble = memo(function AnswerBubble({
   missingPapers,
   trace,
   onCitationClick,
+  onShowPassages,
+  isInPanel = false,
   onRetry,
 }: AnswerBubbleProps) {
   const cited = useMemo(() => citeText(content, citations), [citations, content]);
@@ -135,12 +143,19 @@ export const AnswerBubble = memo(function AnswerBubble({
               </button>
             ) : null}
             <div className="answer-foot">
+              {onShowPassages && !isInPanel && cited.notes.length > 0 ? (
+                <button id={`passages-of-${id}`} onClick={() => onShowPassages(id)} type="button">
+                  Show passages
+                </button>
+              ) : null}
               {isAnswer ? <CopyButton cited={cited} /> : null}
               <QueryTrace trace={trace} />
             </div>
           </>
         }
+        id={id || undefined}
         onOpenSource={onCitationClick}
+        onShowPassage={onShowPassages && ((marker) => onShowPassages(id, marker))}
       >
         {line ? <p className={line.tone ? `verdict is-${line.tone}` : 'verdict'}>{line.text}</p> : null}
         {namedPaper?.title ? (

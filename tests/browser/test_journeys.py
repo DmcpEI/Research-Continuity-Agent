@@ -53,9 +53,15 @@ def test_a_first_paper_is_added_asked_about_and_read(page: Page, app: App, tmp_p
     marked = page.run("document.querySelector('.page-mark').closest('figure').innerHTML")
     assert "/pages/2" in marked
     page.press("Escape")
-    page.click("button", "Close source")
+    page.click("button", "Back to passages")
     page.until("document.querySelector('[aria-label=Source]') === null")
     page.until("document.activeElement.getAttribute('aria-label').startsWith('Open bagger')")
+
+    # Closed, the panel gives its room back until the passages are asked for.
+    page.click("button", "Close passages")
+    page.until("document.querySelector('.chat-view .source-panel') === null")
+    page.click("button", "Show passages")
+    page.until("document.activeElement.getAttribute('aria-label') === 'Passage 1'")
 
     # It is all still there after a reload.
     page.open(app.url)

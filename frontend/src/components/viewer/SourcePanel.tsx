@@ -1,15 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { getPdfUrl } from '../../api/client';
 import { PaperPages, usePlace } from './PaperPages';
 import { PdfViewer } from './PdfViewer';
 import type { OpenPassage } from './openPassage';
+import { SidePanel } from './SidePanel';
 import { SourceText } from './SourceText';
-
-// Kept while no panel is open, and shared by the chat and the library.
-let lastWidth: number | null = null;
-
-/** Wide enough to read a page, with room left for the answer beside it. */
-const startWidth = () => Math.max(284, Math.min(600, window.innerWidth * 0.38));
 
 type SourcePanelProps = {
   sourceId: string;
@@ -17,23 +13,28 @@ type SourcePanelProps = {
   passage?: OpenPassage;
   /** The library knows its PDF is gone: show the text RCA read from it instead. */
   fileMissing?: boolean;
+  /** The passages of the answer are behind it: closing goes back to them. */
+  isOverPassages?: boolean;
   onClose: () => void;
 };
 
-/** The open source beside the chat or the library; there is no panel without one. */
-export function SourcePanel({ sourceId, title, passage, fileMissing = false, onClose }: SourcePanelProps) {
-  const [width, setWidth] = useState(() => lastWidth ?? startWidth());
+/** The open source beside the chat or the library. */
+export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose }: SourcePanelProps) {
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper ? passage : undefined);
   const page = (place instanceof Error ? undefined : place?.found[0]?.page) ?? passage?.page;
   const openedFrom = useRef<Element | null>(null);
+  const back = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     openedFrom.current = document.activeElement;
+    if (openedFrom.current?.closest('[hidden]')) {
+      back.current?.focus(); // the passages it was pressed in are behind this panel now
+    }
   }, [sourceId, passage]);
 
   const handleClose = () => {
-    onClose();
+    flushSync(onClose); // what opened it may be hidden until then
     // The close button is gone with the panel: go back to the citation or row that opened it.
     // To the page when that is gone too (another tab of the library), or never had the focus
     // (Safari does not give it to a clicked button).
@@ -42,68 +43,55 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, onC
     (isThere ? opener : document.getElementById('main'))?.focus();
   };
 
-  const handleResizeStart = (event: React.MouseEvent<HTMLDivElement>) => {
-    event.preventDefault();
-
-    const startX = event.clientX;
-    const widest = Math.min(600, window.innerWidth * 0.45); // as max-width in the stylesheet
-    const widthBefore = Math.min(width, widest);
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      const nextWidth = widthBefore + (startX - moveEvent.clientX);
-      lastWidth = Math.min(widest, Math.max(240, nextWidth));
-      setWidth(lastWidth);
-    };
-
-    const handleMouseUp = () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  };
-
   return (
-    <aside aria-label="Source" className="source-panel" style={{ width }}>
-      <div className="source-panel-resize-handle" onMouseDown={handleResizeStart} />
-      <div className="source-panel-header">
-        <span className="source-panel-title" title={title}>
-          {title ?? 'Source'}
-        </span>
-        {isPaper && !fileMissing && !(place instanceof Error) ? (
-          <a
-            className="source-panel-link"
-            href={`${getPdfUrl(sourceId)}${page ? `#page=${page}` : ''}`}
-            rel="noreferrer"
-            target="_blank"
-          >
-            Open PDF
-          </a>
-        ) : null}
-        <button
-          aria-label="Close source"
-          className="source-panel-close-btn"
-          onClick={handleClose}
-          type="button"
-        >
-          Close
-        </button>
-      </div>
-      <div className="source-panel-content">
-        {!isPaper ? (
-          <SourceText passage={passage} sourceId={sourceId} />
-        ) : passage ? (
-          <PaperPages passage={passage} place={place} sourceId={sourceId} />
-        ) : fileMissing ? (
-          <SourceText
-            note="The PDF of this paper is not where RCA read it. This is the text RCA kept from it."
-            sourceId={sourceId}
-          />
-        ) : (
-          <PdfViewer sourceId={sourceId} />
-        )}
-      </div>
-    </aside>
+    <SidePanel
+      header={
+        <>
+          {isOverPassages ? (
+            <button className="source-panel-close-btn" onClick={handleClose} ref={back} type="button">
+              Back to passages
+            </button>
+          ) : null}
+          <span className="source-panel-title" title={title}>
+            {title ?? 'Source'}
+          </span>
+          {isPaper && !fileMissing && !(place instanceof Error) ? (
+            <a
+              className="source-panel-link"
+              href={`${getPdfUrl(sourceId)}${page ? `#page=${page}` : ''}`}
+              rel="noreferrer"
+              target="_blank"
+            >
+              Open PDF
+            </a>
+          ) : null}
+          {isOverPassages ? null : (
+            <button
+              aria-label="Close source"
+              className="source-panel-close-btn"
+              onClick={handleClose}
+              type="button"
+            >
+              Close
+            </button>
+          )}
+        </>
+      }
+      kind="source"
+      label="Source"
+    >
+      {!isPaper ? (
+        <SourceText passage={passage} sourceId={sourceId} />
+      ) : passage ? (
+        <PaperPages passage={passage} place={place} sourceId={sourceId} />
+      ) : fileMissing ? (
+        <SourceText
+          note="The PDF of this paper is not where RCA read it. This is the text RCA kept from it."
+          sourceId={sourceId}
+        />
+      ) : (
+        <PdfViewer sourceId={sourceId} />
+      )}
+    </SidePanel>
   );
 }

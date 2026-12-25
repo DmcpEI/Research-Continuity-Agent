@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
-import type { OpenSource } from '../viewer/openPassage';
+import type { OpenPassage, OpenSource } from '../viewer/openPassage';
 import { closestPart, type Marker, type Note, pagesLabel } from './citations';
 
 type PassageNotesProps = {
@@ -33,6 +33,12 @@ function splitAtClosest(stored: string, claim: string): [string, string, string]
   const [start, end] = closestPart(claim, text) ?? [text.length, text.length];
   return [text.slice(0, start), text.slice(start, end), text.slice(end)];
 }
+
+/** What to open of the passage behind a marker: its text, the words to mark, and its page. */
+export const toOpenPassage = (passage: ApiCitedPassage | null, claim: string): OpenPassage | undefined =>
+  passage
+    ? { text: passage.text, quote: splitAtClosest(passage.text, claim)[1], page: passage.page_start ?? null }
+    : undefined;
 
 function Quote({ stored, claim, whole }: { stored: string; claim: string; whole: boolean }) {
   const [before, closest, after] = useMemo(() => splitAtClosest(stored, claim), [claim, stored]);
@@ -93,12 +99,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
   };
 
   const open = (number: number, sourceId: string, passage: ApiCitedPassage | null, claim: string) => {
-    onOpenSource?.(
-      sourceId,
-      passage
-        ? { text: passage.text, quote: splitAtClosest(passage.text, claim)[1], page: passage.page_start ?? null }
-        : undefined,
-    );
+    onOpenSource?.(sourceId, toOpenPassage(passage, claim));
     // The panel takes room, so the notes can move below the answer: keep this one in sight.
     requestAnimationFrame(() => items.current[number]?.scrollIntoView({ block: 'nearest' }));
   };
@@ -112,6 +113,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
           const isWhole = whole.includes(number);
           const status = passage ? STATUS_TEXT[statuses[passage.node_id]] : undefined;
           const place = [title, pagesLabel(passage)].filter(Boolean).join(', ');
+          const placeShown = place.replace(/ (?=[\d–]+$)/, '\u00a0'); // "p. 6" stays on one line
           return (
             <li
               aria-label={`Passage ${number}`}
@@ -147,10 +149,10 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
                       onClick={() => open(number, sourceId, passage, markers[marker]?.claim ?? '')}
                       type="button"
                     >
-                      {place}
+                      {placeShown}
                     </button>
                   ) : (
-                    place
+                    placeShown
                   )}
                 </p>
                 {status ? (
