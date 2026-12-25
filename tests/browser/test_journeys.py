@@ -45,6 +45,36 @@ def test_a_first_paper_is_added_asked_about_and_read(page: Page, app: App, tmp_p
     ask(page, "How often does the bagger seal porous boxes?")
     page.sees("Cites 1 passage from 1 paper.")
 
+    # A number stays on the line of its word, whatever the width; and the full stop after it too.
+    alone = page.run("""(() => {
+      const prose = document.querySelector('.answer-prose'), alone = [];
+      const line = (node, at) => {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        return range.getBoundingClientRect().bottom;
+      };
+      for (let width = 560; width > 200; width -= 1) {
+        prose.style.width = `${width}px`;
+        for (const cite of prose.querySelectorAll('.cite')) {
+          const texts = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+          let before, after;
+          for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+            if (cite.contains(node) || !node.data.replace(/\\u2060/g, '')) continue;
+            if (cite.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) before = node;
+            else after ??= node;
+          }
+          const own = cite.getBoundingClientRect().bottom;
+          const word = before.data.replace(/\\u2060+$/, '').length - 1;
+          if (Math.abs(line(before, word) - own) > 12 || (after && Math.abs(line(after, 0) - own) > 12))
+            alone.push(width);
+        }
+      }
+      prose.style.width = '';
+      return alone;
+    })()""")
+    assert alone == []
+
     # The number leads to the passage, and the passage to its page with the words marked.
     page.click("button.cite", "1")
     page.until("document.activeElement.getAttribute('aria-label') === 'Passage 1'")
@@ -68,6 +98,12 @@ def test_a_first_paper_is_added_asked_about_and_read(page: Page, app: App, tmp_p
     page.sees("Cites 1 passage from 1 paper.")
     page.click("button", "New question")
     page.misses("Cites 1 passage")
+    page.until(f"document.activeElement === document.querySelector({QUESTION!r})")
+
+    # From another page too: the cursor is where the question goes.
+    page.click("nav a", "Library")
+    page.click("button", "New question")
+    page.until(f"document.activeElement === document.querySelector({QUESTION!r})")
 
 
 def test_a_question_the_library_does_not_answer_is_refused(page: Page, tmp_path: Path) -> None:
@@ -154,3 +190,27 @@ def test_a_task_shows_what_it_did(page: Page, tmp_path: Path) -> None:
     page.sees("The passages speak of a bagger.")
     page.sees("search_knowledge_base · success")
     page.sees("Finished with an answer.")
+
+
+def test_an_upload_can_be_stopped_whatever_its_file_is_called(page: Page, tmp_path: Path) -> None:
+    page.call(
+        "Emulation.setDeviceMetricsOverride",
+        width=1024,
+        height=768,
+        deviceScaleFactor=1,
+        mobile=False,
+    )
+    # The upload waits, as a long paper does.
+    page.call("Fetch.enable", patterns=[{"urlPattern": "*/api/sources/ingest"}])
+    name = "Grocery_Bagging_With_Two_Arms_" * 7 + ".md"
+    add(page, tmp_path, name, "The belt is fast.")
+    page.sees("Adding 1 of 1")
+    right = page.run(
+        "[...document.querySelectorAll('.library-status button')][0].getBoundingClientRect().right"
+    )
+    assert right <= 1024
+    page.click(".library-status button", "Stop")
+    page.sees("then stopping.")
+    assert page.run("document.querySelector('.library').scrollWidth") <= 1024 - 200
+    page.call("Fetch.disable")
+    page.sees("Added 1 of 1 file.")

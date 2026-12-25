@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import type { Conversations } from '../../hooks/useConversations';
 import { useStatus } from '../../hooks/useStatus';
@@ -39,8 +40,11 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps)
       <button
         className="sidebar-new"
         onClick={() => {
-          chats.startNew();
-          goToAsk();
+          flushSync(() => {
+            chats.startNew();
+            goToAsk();
+          });
+          document.getElementById('question')?.focus();
         }}
         type="button"
       >

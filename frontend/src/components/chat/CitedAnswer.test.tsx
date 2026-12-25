@@ -97,6 +97,20 @@ describe('Passages beside an answer (step 59)', () => {
     expect(mark()).toBe(long);
   });
 
+  it.each([
+    ['chk:pdf/grippers:0001', 'ously suction grippers hold smooth boxes.', '… suction grippers hold smooth boxes.'],
+    ['chk:pdf/grippers:0001', 'Well then. all suction grippers hold smooth boxes.', 'Well then. all suction grippers hold smooth boxes.'],
+    ['chk:pdf/grippers:0000', 'all suction grippers hold smooth boxes.', 'all suction grippers hold smooth boxes.'],
+  ])('shows where a passage was cut in the middle of a word: %s, %s', async (id, text, shown) => {
+    show('Suction grippers hold smooth boxes [[chk:pdf/grippers:0001]].'.replace(/chk:[^\]]+/, id), {
+      citations: [{ ...citations[0], passages: [passage(id, text, null)] }],
+    });
+    const mark = () => note(1).querySelector('mark')?.textContent;
+    expect(mark()).toBe(shown);
+    await userEvent.setup().click(within(note(1)).getByRole('button', { name: 'Whole passage' }));
+    expect(mark()).toBe(text); // as it is stored
+  });
+
   it('every number shows its own passage, again on a second press', async () => {
     const user = userEvent.setup();
     show();

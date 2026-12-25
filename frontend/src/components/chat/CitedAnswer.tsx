@@ -29,8 +29,7 @@ function remarkMarkers() {
   const split = (value: string): MarkdownNode[] =>
     value.split(MARKER_TOKEN).map((part, index, parts) =>
       index % 2 === 0
-        ? // A word joiner keeps a number on the line of the word it follows.
-          { type: 'text', value: index < parts.length - 1 && part ? `${part}\u2060` : part }
+        ? { type: 'text', value: part }
         : {
             type: 'marker',
             data: { hName: 'cite', hProperties: { id: part } },
@@ -75,15 +74,21 @@ export function CitedAnswer({ cited, onOpenSource, onShowPassage, id: givenId, c
       const index = Number(place);
       const marker = markers[index];
       return marker ? (
-        <button
-          aria-label={`Show passage ${marker.note.number}`}
-          className="cite"
-          id={markerId(index)}
-          onClick={() => show.current(index)}
-          type="button"
-        >
-          {marker.note.number}
-        </button>
+        // Word joiners keep a number on the line of its word and before a full stop. A line can
+        // break beside a button all the same, so they are in a span that does not wrap.
+        <span className="cite-place">
+          {'\u2060'}
+          <button
+            aria-label={`Show passage ${marker.note.number}`}
+            className="cite"
+            id={markerId(index)}
+            onClick={() => show.current(index)}
+            type="button"
+          >
+            {marker.note.number}
+          </button>
+          {'\u2060'}
+        </span>
       ) : null;
     };
     const Link = ({ href, children: label }: ComponentProps<'a'>) => (

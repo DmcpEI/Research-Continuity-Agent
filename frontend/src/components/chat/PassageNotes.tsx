@@ -44,10 +44,16 @@ export const toOpenPassage = (passage: ApiCitedPassage | null, claim: string): O
     ? { text: passage.text, quote: splitAtClosest(passage.text, claim)[1], page: passage.page_start ?? null }
     : undefined;
 
-function Quote({ stored, claim, whole }: { stored: string; claim: string; whole: boolean }) {
+type QuoteProps = { passage: ApiCitedPassage; claim: string; whole: boolean };
+
+function Quote({ passage: { node_id, text: stored }, claim, whole }: QuoteProps) {
   const [before, closest, after] = useMemo(() => splitAtClosest(stored, claim), [claim, stored]);
+  // The first passage of a source starts where the source does.
+  const start = /:0+$/.test(node_id) ? asLine : opening;
   const mark = closest ? (
-    <mark title="The sentence of this passage closest to the statement">{whole ? closest : cut(asLine(closest))}</mark>
+    <mark title="The sentence of this passage closest to the statement">
+      {whole ? closest : cut(before.trim() ? asLine(closest) : start(closest))}
+    </mark>
   ) : null;
   return (
     <blockquote className={whole ? 'note-quote is-whole' : 'note-quote'}>
@@ -58,7 +64,7 @@ function Quote({ stored, claim, whole }: { stored: string; claim: string; whole:
           {after}
         </>
       ) : (
-        (mark ?? cut(opening(before)))
+        (mark ?? cut(start(before)))
       )}
     </blockquote>
   );
@@ -149,7 +155,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
                 </button>
               )}
               <div className="note-body">
-                {passage ? <Quote claim={markers[marker]?.claim ?? ''} stored={passage.text} whole={isWhole} /> : null}
+                {passage ? <Quote claim={markers[marker]?.claim ?? ''} passage={passage} whole={isWhole} /> : null}
                 <p className="note-source">
                   {onOpenSource ? (
                     <button

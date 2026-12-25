@@ -61,15 +61,13 @@ describe('chatSuggestions', () => {
 });
 
 describe('agentExamples', () => {
-  it('pairs one knowledge-base task from the library with tasks that work on any setup', () => {
+  it('pairs one knowledge-base task from the library with one that works on any setup', () => {
     expect(agentExamples([source('src:pdf/a', 'Grammar-Aligned_Decoding')])).toEqual([
       'Search the knowledge base for “Grammar-Aligned Decoding” and say in one sentence what it is about.',
       'List the files in the workspace folder.',
-      'List the recorded experiment runs and their statuses.',
     ]);
     expect(agentExamples([])).toEqual([
       'List the files in the workspace folder.',
-      'List the recorded experiment runs and their statuses.',
     ]);
   });
 });

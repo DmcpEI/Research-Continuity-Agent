@@ -24,13 +24,13 @@ export function chatSuggestions(sources: ApiSourceSummary[]): string[] {
   return pickTitles(sources, 3).map((title) => `What problem does “${title}” address, and how?`);
 }
 
-// One knowledge-base task from the library plus two that work on any setup.
+// One knowledge-base task from the library plus one that works on any setup. Not the recorded runs:
+// Tasks does not see the experiments added in the Library (PLAN step 68).
 export function agentExamples(sources: ApiSourceSummary[]): string[] {
   return [
     ...pickTitles(sources, 1).map(
       (title) => `Search the knowledge base for “${title}” and say in one sentence what it is about.`,
     ),
     'List the files in the workspace folder.',
-    'List the recorded experiment runs and their statuses.',
   ];
 }

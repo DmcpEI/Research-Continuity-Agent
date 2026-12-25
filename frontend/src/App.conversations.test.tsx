@@ -288,6 +288,7 @@ describe('Conversations in the sidebar (step 58)', () => {
     await user.click(button);
     expect(saved().conversations).toHaveLength(2);
     expect(screen.getByRole('textbox', { name: 'Ask a question' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Ask a question' })).toHaveFocus();
   });
 
   it.each([

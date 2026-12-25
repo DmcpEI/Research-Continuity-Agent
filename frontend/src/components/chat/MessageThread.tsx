@@ -245,6 +245,7 @@ export function MessageThread({
 
       <QuestionBox
         blocked={inputDisabledReason}
+        id="question"
         isLoading={isLoading}
         label="Ask a question"
         onChange={setQuery}

@@ -516,6 +516,10 @@ input {
 }
 
 /* Small to read past, with room around the number to hit it. */
+.cite-place {
+  white-space: nowrap;
+}
+
 .cite {
   position: relative;
   top: -0.35em;
@@ -1294,6 +1298,12 @@ button.note-number {
   gap: var(--s-3);
   color: var(--text-2);
   font-size: var(--fs-md);
+}
+
+/* The name of a file can be one long word. */
+.library-status,
+.setting-progress {
+  overflow-wrap: anywhere;
 }
 
 /* Takes no room, but stays there: a hidden one can neither be focused nor announced. */

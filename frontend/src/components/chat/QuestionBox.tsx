@@ -1,6 +1,7 @@
 import { forwardRef, type KeyboardEvent, type ReactNode, useImperativeHandle, useRef } from 'react';
 
 type QuestionBoxProps = {
+  id?: string;
   label: string;
   placeholder: string;
   value: string;
@@ -16,7 +17,7 @@ type QuestionBoxProps = {
 
 /** The box a question or a task is typed in: Enter sends, Shift+Enter starts a new line. */
 export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(function QuestionBox(
-  { label, placeholder, value, onChange, onSubmit, submitLabel, blocked = null, isLoading, onStop, children },
+  { id, label, placeholder, value, onChange, onSubmit, submitLabel, blocked = null, isLoading, onStop, children },
   ref,
 ) {
   const box = useRef<HTMLTextAreaElement | null>(null);
@@ -54,6 +55,7 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
       >
         <textarea
           aria-label={label}
+        id={id}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
