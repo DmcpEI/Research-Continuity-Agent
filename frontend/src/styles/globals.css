@@ -975,6 +975,12 @@ button.note-number {
   padding: 0 var(--s-1);
 }
 
+math[display='block'] {
+  margin: var(--s-2) 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .thread-thinking {
   display: flex;
   align-items: center;

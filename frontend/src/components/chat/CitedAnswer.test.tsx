@@ -57,6 +57,13 @@ describe('Passages beside an answer (step 59)', () => {
     onOpen.mockReset();
   });
 
+  it('draws a formula and keeps the number after it, or inside it', () => {
+    const { container } = show('The set $H_c$ [[chk:pdf/grippers:0001]] and $a [[chk:pdf/grippers:0002]] b$.');
+    expect(container.querySelector('.answer-prose math')?.textContent).toBe('Hc');
+    expect(marker(1)).toBeInTheDocument();
+    expect(marker(2)).toBeInTheDocument();
+  });
+
   it('names a paper by its short name, unless two would read the same', () => {
     const paper = (id: string, title: string): ApiCitation => ({
       source_id: `src:pdf/${id}`,

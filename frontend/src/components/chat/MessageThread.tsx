@@ -1,11 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
 import { Link } from 'react-router-dom';
-import remarkGfm from 'remark-gfm';
 import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
+import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
 import { AnswerBubble } from './AnswerBubble';
-import { noImages } from './CitedAnswer';
 import { stripCitationMarkers } from './citations';
 import { QuestionBox } from './QuestionBox';
 import { ANSWER_LENGTH_LABELS, ANSWER_LENGTHS } from './answerLength';
@@ -67,7 +65,7 @@ function PendingBlock({ stage, startedAt, draft }: { stage: ChatStage | null; st
       </p>
       {shown ? (
         <div className="answer-prose thread-draft" data-testid="thread-draft">
-          <ReactMarkdown components={noImages} remarkPlugins={[remarkGfm]}>{shown}</ReactMarkdown>
+          <Markdown>{shown}</Markdown>
         </div>
       ) : null}
     </>

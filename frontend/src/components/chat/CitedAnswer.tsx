@@ -1,7 +1,6 @@
 import { type ComponentProps, type ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { type CitedText, MARKER_TOKEN } from './citations';
+import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
 import { PassageNotes } from './PassageNotes';
 
@@ -51,12 +50,6 @@ function remarkMarkers() {
   return visit;
 }
 
-/**
- * An image in an answer, as its description only. The model repeats what it reads, so a document
- * could make it write an image whose address carries what was asked to someone else's server.
- */
-export const noImages = { img: ({ alt }: ComponentProps<'img'>) => <>{alt}</> };
-
 /** An answer with its citations as numbers, and the passage behind each number. */
 export function CitedAnswer({ cited, onOpenSource, onShowPassage, id: givenId, children, footer }: CitedAnswerProps) {
   const { text, markers, notes } = cited;
@@ -88,15 +81,10 @@ export function CitedAnswer({ cited, onOpenSource, onShowPassage, id: givenId, c
         </span>
       ) : null;
     };
-    const Link = ({ href, children: label }: ComponentProps<'a'>) => (
-      <a href={href} rel="noreferrer" target="_blank">
-        {label}
-      </a>
-    );
     return (
-      <ReactMarkdown components={{ ...noImages, a: Link, cite: Marker }} remarkPlugins={[remarkGfm, remarkMarkers]}>
+      <Markdown components={{ cite: Marker }} remarkPlugins={[remarkMarkers]}>
         {text}
-      </ReactMarkdown>
+      </Markdown>
     );
   }, [markerId, markers, text]);
 
