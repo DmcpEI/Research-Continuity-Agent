@@ -73,7 +73,7 @@ input {
 
 .app {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
 }
@@ -346,8 +346,18 @@ input {
   flex-shrink: 0;
   overflow: hidden;
   position: relative;
-  min-width: 0;
-  max-width: 45vw;
+  width: min(var(--panel-width), var(--panel-widest));
+}
+
+/* Over the page, which keeps its width under it, so nothing in it moves. */
+.source-panel.is-full-width {
+  width: var(--beside-sidebar);
+  margin-left: calc(min(var(--panel-width), var(--panel-widest)) - var(--beside-sidebar));
+  z-index: 5;
+}
+
+:has(> .source-panel.is-full-width) > :not(.is-full-width) {
+  visibility: hidden;
 }
 
 .source-panel[hidden] {
@@ -390,12 +400,32 @@ input {
 
 .source-panel-resize-handle {
   position: absolute;
-  left: -2px;
+  left: 0;
   top: 0;
   bottom: 0;
-  width: 4px;
+  width: 10px;
   cursor: col-resize;
   z-index: 4;
+}
+
+.source-panel-resize-handle::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: calc(50% - 18px);
+  width: 4px;
+  height: 36px;
+  border-radius: var(--r-full);
+  background: var(--border-strong);
+}
+
+.source-panel-resize-handle:hover::before,
+.source-panel-resize-handle:active::before {
+  background: var(--accent);
+}
+
+.source-panel-resize-handle:focus-visible {
+  outline-offset: -2px;
 }
 
 .source-panel-content {
@@ -404,7 +434,7 @@ input {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: var(--s-2);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); /* the handle is at the left */
 }
 
 .chat-view {
@@ -998,20 +1028,6 @@ button.note-number {
   color: var(--text-3);
 }
 
-.pdf-viewer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.pdf-viewer-frame {
-  flex: 1;
-  width: 100%;
-  border: none;
-  min-height: 0;
-}
-
 /* A source beside the answer: the pages of a paper with the passage marked, or a note's text. */
 .source-note {
   margin: 0 var(--s-1) var(--s-2);
@@ -1019,15 +1035,77 @@ button.note-number {
   color: var(--text-2);
 }
 
+.source-note:empty {
+  margin: 0;
+}
+
+.paper-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-3);
+  margin: 0 var(--s-1) var(--s-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.paper-bar input {
+  width: 3.5rem;
+  height: 28px;
+  padding: 0 var(--s-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
+
+.paper-zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.paper-zoom output {
+  min-width: 3rem;
+  text-align: center;
+}
+
+.paper-zoom button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.paper-zoom button:hover {
+  background: var(--raised);
+}
+
+.paper-zoom button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .paper-pages {
+  position: relative; /* the pages' offsets are counted from here */
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none; /* PaperPages keeps the place itself */
 }
 
 .paper-page {
   position: relative;
-  margin: 0 0 var(--s-2);
+  width: calc(min(100%, 960px) * var(--zoom));
+  margin: 0 auto var(--s-2);
   border: 1px solid var(--border);
 }
 
@@ -1249,7 +1327,9 @@ button.note-number {
 
 .library-add {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s-2);
+  white-space: nowrap;
 }
 
 .plain-button {

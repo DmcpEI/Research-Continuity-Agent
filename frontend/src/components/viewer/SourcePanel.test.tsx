@@ -39,23 +39,70 @@ describe('SourcePanel (step 56)', () => {
     expect(screen.getByRole('button', { name: 'a citation' })).toHaveFocus();
   });
 
-  it('keeps its width after closing, within the limits of the window', async () => {
-    window.innerWidth = 1000; // at most 45% of it
+  const handle = () => screen.getByRole('separator', { name: 'Width of the panel' });
+  const open = async () => {
     const user = userEvent.setup();
     render(<Host />);
     await user.click(screen.getByRole('button', { name: 'a citation' }));
+    return user;
+  };
+  const isWide = (pixels: number) => {
+    expect(panel().style.getPropertyValue('--panel-width')).toBe(`${pixels}px`);
+    expect(handle()).toHaveAttribute('aria-valuenow', String(pixels));
+  };
+
+  it('opens wide enough to read a page, and leaves room for the text beside it', async () => {
+    for (const [windowWidth, wide] of [[1440, 648], [1024, 461], [2400, 760], [500, 284]]) {
+      window.innerWidth = windowWidth;
+      const { unmount } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
+      expect(Math.round(Number.parseFloat(panel().style.getPropertyValue('--panel-width')))).toBe(wide);
+      unmount();
+    }
+  });
+
+  it('keeps its width after closing, within the limits of the window', async () => {
+    window.innerWidth = 1000; // the sidebar (224) and 320 of the page stay
+    const user = await open();
     drag(500, 5000);
-    expect(panel()).toHaveStyle({ width: '240px' });
+    isWide(240);
     drag(500, 400);
-    expect(panel()).toHaveStyle({ width: '340px' });
+    isWide(340);
 
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     await user.click(screen.getByRole('button', { name: 'a citation' }));
-    expect(panel()).toHaveStyle({ width: '340px' });
+    isWide(340);
 
     drag(500, 0);
-    expect(panel()).toHaveStyle({ width: '450px' });
+    isWide(456);
     drag(500, 510); // no dead zone on the way back
-    expect(panel()).toHaveStyle({ width: '440px' });
+    isWide(446);
+  });
+
+  it('changes its width with the arrow keys', async () => {
+    window.innerWidth = 1440;
+    const user = await open();
+    drag(500, 5000);
+    await user.tab();
+    handle().focus();
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    isWide(304);
+    await user.keyboard('{ArrowRight}');
+    isWide(272);
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    isWide(240);
+    expect(handle()).toHaveAttribute('aria-valuemin', '240');
+    expect(handle()).toHaveAttribute('aria-valuemax', '896');
+  });
+
+  it('goes over the whole page and back, at the width it had', async () => {
+    window.innerWidth = 1440;
+    const user = await open();
+    drag(500, 5000);
+    await user.click(screen.getByRole('button', { name: 'Full width' }));
+    expect(panel()).toHaveClass('is-full-width');
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Side by side' }));
+    expect(panel()).not.toHaveClass('is-full-width');
+    isWide(240);
   });
 });

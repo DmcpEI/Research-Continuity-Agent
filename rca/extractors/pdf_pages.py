@@ -14,9 +14,7 @@ from typing import Any
 from rca.extractors.pdf_extractor import PDFIUM_LOCK, UnreadablePDFError
 from rca.extractors.pdf_visible import page_text, visible_text
 
-# Two picture points per PDF point: sharp on a high-density screen at the panel's width.
-_SCALE = 2.0
-_LONGEST_SIDE = 2600  # a poster would otherwise take hundreds of megabytes
+_LONGEST_SIDE = 3400  # a poster would otherwise take hundreds of megabytes
 _SEED = 24
 # PDFium gives places in whole device units, so the page is mapped to a fine grid.
 _GRID = 100_000
@@ -55,8 +53,16 @@ def _png(width: int, height: int, stride: int, rgb: bytes) -> bytes:
     )
 
 
-def page_png(path: Path, number: int) -> bytes | None:
-    """Page `number` (from 1) as a PNG; None when the PDF has no such page or cannot show it."""
+def page_sizes(path: Path) -> list[dict[str, float]]:
+    """The width and height of every page, in points."""
+    with _open(path) as document:
+        sizes = [document.get_page_size(index) for index in range(len(document))]
+    return [{"width": width, "height": height} for width, height in sizes]
+
+
+def page_png(path: Path, number: int, scale: float = 2) -> bytes | None:
+    """Page `number` (from 1) as a PNG with `scale` picture points per PDF point; None when the
+    PDF has no such page or cannot show it."""
     import pypdfium2 as pdfium
     from pypdfium2 import raw
 
@@ -65,7 +71,7 @@ def page_png(path: Path, number: int) -> bytes | None:
             return None
         try:
             page = document[number - 1]
-            scale = min(_SCALE, _LONGEST_SIDE / max(*page.get_size(), 1))
+            scale = min(scale, _LONGEST_SIDE / max(*page.get_size(), 1))
             bitmap = page.render(
                 scale=scale, rev_byteorder=True, force_bitmap_format=raw.FPDFBitmap_BGR
             )

@@ -457,14 +457,20 @@ export async function locatePassage(passage: {
   return parseJson<PassagePlace>(response);
 }
 
+/** The pages of a paper, with nothing looked for. */
+export async function getPages(sourceId: string): Promise<PassagePlace> {
+  return parseJson<PassagePlace>(await fetch(`/api/source-pages/${sourceId}`));
+}
+
 /** A source as RCA read it: a note, an experiment, or a paper whose file is gone. */
 export async function getSourceText(sourceId: string): Promise<string> {
   const response = await fetch(`/api/source-text/${sourceId}`);
   return (await parseJson<{ text: string }>(response)).text;
 }
 
-export function getPageUrl(sourceId: string, page: number): string {
-  return `/api/sources/${sourceId}/pages/${page}`;
+/** A page as a picture; the scale (2 to 4) is its picture points per point of the paper. */
+export function getPageUrl(sourceId: string, page: number, scale = 2): string {
+  return `/api/sources/${sourceId}/pages/${page}${scale === 2 ? '' : `?scale=${scale}`}`;
 }
 
 export function getPdfUrl(sourceId: string): string {

@@ -26,8 +26,12 @@ const reply = (answer: string) =>
 const PAPER = 'chk:pdf/jampacker_an_efficient_and_reliable_robotic_bin_packing_system_for_cuboid_objects';
 
 describe('Agent answer lines that cite the same paper', () => {
+  beforeEach(() => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{"pages":[],"found":[]}'));
+  });
   afterEach(() => {
     vi.mocked(sendAgent).mockReset();
+    vi.restoreAllMocks();
     localStorage.clear();
   });
 
@@ -55,9 +59,9 @@ describe('Agent answer lines that cite the same paper', () => {
     expect(screen.getAllByRole('button', { name: 'Show passage 1' })).toHaveLength(3);
     // Its source opens; before, the citation of a task did nothing.
     await user.click(screen.getByRole('button', { name: 'Open JamPacker An Efficient System' }));
-    expect(screen.getByTitle('PDF viewer').getAttribute('src')).toContain('/src:pdf/jampacker_');
+    expect(screen.getByRole('link', { name: 'Open PDF' }).getAttribute('href')).toContain('/src:pdf/jampacker_');
     await user.click(screen.getByRole('button', { name: 'Close source' }));
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
   });
 
   it('gives no number to a source the library does not have', async () => {

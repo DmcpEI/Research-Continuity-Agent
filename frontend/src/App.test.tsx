@@ -19,7 +19,7 @@ function renderApp(path: string) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      const body = url === '/api/sources' ? sources : {};
+      const body = url === '/api/sources' ? sources : url.startsWith('/api/source-pages/') ? { pages: [], found: [] } : {};
       return new Response(JSON.stringify(init?.method === 'DELETE' ? {} : body), { status: 200 });
     }),
   );
@@ -93,7 +93,8 @@ describe('App without the graph (step 56)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Paper A' }));
     const panel = screen.getByRole('complementary', { name: 'Source' });
-    expect(within(panel).getByTitle('PDF viewer')).toHaveAttribute('src', expect.stringContaining('/src:pdf/a/pdf'));
+    expect(within(panel).getByRole('region', { name: 'Pages' })).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', expect.stringContaining('/src:pdf/a/pdf'));
 
     await user.click(within(panel).getByRole('button', { name: 'Close source' }));
     expect(screen.queryByRole('complementary', { name: 'Source' })).not.toBeInTheDocument();
@@ -102,8 +103,8 @@ describe('App without the graph (step 56)', () => {
     await user.click(screen.getByRole('button', { name: 'Paper A' }));
     await removeRow('Paper B');
     await screen.findByText('Removed “Paper B”.');
-    expect(screen.getByTitle('PDF viewer')).toBeInTheDocument(); // another paper was removed
+    expect(screen.getByRole('region', { name: 'Pages' })).toBeInTheDocument(); // another paper was removed
     await removeRow('Paper A');
-    await vi.waitFor(() => expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument());
   });
 });

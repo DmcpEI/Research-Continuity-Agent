@@ -167,7 +167,14 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - A paper opens over the passages, in the same panel; "Back to passages" returns to what was pressed.
   With a paper open, another number goes to that passage's page.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
-  whole paper opens in the browser's own viewer, which can search and zoom; notes open as text.
+  whole paper opens in the same reader, without marks; notes open as text. "Open PDF" gives the file to
+  the browser, which can search it and copy from it.
+- Over the pages: the page in view, which can be typed, and the zoom (100 to 300%, kept for the next
+  paper). At 100% a page fits the panel and is at most 960 px wide. What is read stays in the middle when
+  the zoom or the width changes.
+- The panel of a source opens at 45% of the window (at most 760 px) and can take all but the sidebar and
+  320 px. "Full width" lays it over the page, which keeps its place. The edge shows a grip; it is dragged,
+  or moved with the arrow keys.
 - Pressing a number lights its passage and moves the focus there; the passage's number goes back.
 - A new question goes to the top of the page. The page then stays still while the answer grows.
 - What applies to the next question stands in the box in plain words ("Balanced answer"), a native
@@ -219,7 +226,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 | Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
 | Answer | n/a | n/a | The line above the answer is the state |
 | Passages panel | Not shown; after a question that cites nothing, "No passages are cited here." until the next question or conversation | "The passages this answer cites will stand here." | "Could not check whether these passages changed." |
-| Source panel | not shown | "Looking for the passage…" | The kept text, passage marked, and why the PDF is not shown |
+| Source panel | not shown | "Looking for the passage…", "Opening the paper…" | The kept text, passage marked, and why the PDF is not shown |
 | Library | Each tab says what goes in it and which files it takes | "Loading your library…"; "Adding 2 of 5: name" with Stop | One line per file that was refused, with the reason; "Try again" when the list cannot be loaded |
 | Settings | "Nothing needs your attention." | "Checking…", "Reading 2 of 24: title" with Stop, "Making it…" | The control goes back to what holds, with the reason under its label |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |

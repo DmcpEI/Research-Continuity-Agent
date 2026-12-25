@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { SourcePanel } from './SourcePanel';
 import { findWords } from './SourceText';
 
@@ -121,9 +122,184 @@ describe('A passage in its source (step 60)', () => {
     expect(screen.getByText('Marked on page 2 of 5.')).toBeInTheDocument();
   });
 
-  it('opens a whole paper in the browser viewer', () => {
-    render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
-    expect(screen.getByTitle('PDF viewer')).toBeInTheDocument();
+  it('opens a whole paper in the same pages, at its first one', async () => {
+    const fetched = serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }) });
+    const { container } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
+    expect(await screen.findAllByRole('img')).toHaveLength(5);
+    expect(fetched).toHaveBeenCalledOnce(); // nothing is looked for
+    expect(container.querySelector('.source-note')).toBeEmptyDOMElement();
+    expect(container.querySelector('iframe, .page-mark')).toBeNull();
+    expect(scrolled).toEqual([]);
+    expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf');
+  });
+
+  it('marks the passage in the kept text of a paper the library knows is gone', async () => {
+    const fetched = serve({ '/source-text/src:pdf/a': () => json({ text: `Before. ${PASSAGE.text} After.` }) });
+    const { container } = render(<SourcePanel fileMissing onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
+    await waitFor(() => expect(container.querySelector('mark')).toHaveTextContent(/^Foam seals them\.$/));
+    expect(fetched).toHaveBeenCalledOnce(); // its pages are not asked for
+  });
+});
+
+/** jsdom has no layout: pages of 400 x 500 at 100%, 10 apart, in a view of the size given. */
+function layOut(view: { width: number; height: number }) {
+  const zoom = (element: HTMLElement) =>
+    Number((element.closest('.paper-pages') as HTMLElement | null)?.style.getPropertyValue('--zoom'));
+  const index = (element: HTMLElement) => [...(element.parentElement?.children ?? [])].indexOf(element);
+  const sizes: Record<string, (this: HTMLElement) => number> = {
+    clientWidth: () => view.width,
+    clientHeight: () => view.height,
+    offsetLeft: () => 0,
+    offsetWidth() {
+      return 400 * zoom(this);
+    },
+    offsetHeight() {
+      return 500 * zoom(this);
+    },
+    offsetTop() {
+      return index(this) * (500 * zoom(this) + 10);
+    },
+    scrollHeight() {
+      return this.children.length * (500 * zoom(this) + 10);
+    },
+  };
+  const kept = Object.keys(sizes).map((name) => {
+    const owner = name.startsWith('offset') ? HTMLElement.prototype : Element.prototype;
+    const original = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
+    Object.defineProperty(owner, name, { configurable: true, get: sizes[name] });
+    return () => Object.defineProperty(owner, name, original);
+  });
+  const { scrollIntoView } = Element.prototype;
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    const list = this.parentElement as HTMLElement;
+    list.scrollTop = Math.min(this.offsetTop, list.scrollHeight - list.clientHeight);
+  };
+  return () => {
+    kept.forEach((restore) => restore());
+    Element.prototype.scrollIntoView = scrollIntoView;
+  };
+}
+
+describe('Reading a paper (step 63d)', () => {
+  let restore = () => undefined as void;
+  afterEach(() => {
+    restore();
+    vi.restoreAllMocks();
+  });
+  const read = async (view: { width: number; height: number }) => {
+    restore = layOut(view);
+    serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }) });
+    const { unmount } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
+    await screen.findAllByRole('img');
+    const pages = screen.getByRole('region', { name: 'Pages' });
+    const scrollTo = (top: number) => {
+      pages.scrollTop = top;
+      fireEvent.scroll(pages);
+    };
+    return { user: userEvent.setup(), pages, scrollTo, number: screen.getByRole('textbox', { name: 'Page' }), unmount };
+  };
+  const button = (name: string) => screen.getByRole('button', { name });
+  const percent = () => within(screen.getByRole('group', { name: 'Zoom' })).getByRole('status').textContent;
+
+  it('says which page is in view', async () => {
+    const { number, scrollTo } = await read({ width: 400, height: 600 });
+    expect(number.closest('form')).toHaveTextContent('Page of 5');
+    expect(number).toHaveValue('1');
+    scrollTo(200); // 300 of the first page, 290 of the second
+    expect(number).toHaveValue('1');
+    scrollTo(220);
+    expect(number).toHaveValue('2');
+    scrollTo(5 * 510 - 600);
+    expect(number).toHaveValue('5');
+  });
+
+  it('is right at both ends when several pages fit in the view', async () => {
+    const { number, scrollTo, user } = await read({ width: 400, height: 1100 });
+    expect(number).toHaveValue('1');
+    scrollTo(5 * 510 - 1100);
+    expect(number).toHaveValue('5');
+    await user.type(number, '4{Enter}'); // in view already, beside the last one
+    expect(number).toHaveValue('4');
+    scrollTo(0);
+    expect(number).toHaveValue('1');
+  });
+
+  it('goes to the page typed, and nowhere for what is no page', async () => {
+    const { number, pages, user } = await read({ width: 400, height: 600 });
+    await user.type(number, '3{Enter}');
+    expect(pages.scrollTop).toBe(2 * 510);
+    expect(number).toHaveValue('3');
+    for (const nothing of ['0', '-2', 'x', '']) {
+      await user.clear(number);
+      await user.type(number, `${nothing}{Enter}`);
+      expect(pages.scrollTop).toBe(2 * 510);
+      expect(number).toHaveValue('3');
+    }
+    await user.clear(number);
+    await user.type(number, '99');
+    await user.tab(); // leaving the box goes there too
+    expect(number).toHaveValue('5');
+  });
+
+  it('zooms around what is in the middle, asks for sharper pages, and stays so for the next paper', async () => {
+    const { pages, scrollTo, unmount, user } = await read({ width: 400, height: 600 });
+    expect(percent()).toBe('100%');
+    expect(button('Zoom out')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button('Zoom out'));
+    expect(percent()).toBe('100%');
+
+    scrollTo(510 + 250 - 300); // the middle of page 2
+    await user.click(button('Zoom in'));
+    expect(percent()).toBe('125%');
+    expect(pages.scrollTop).toBeCloseTo(635 + 312.5 - 300);
+    expect(pages.scrollLeft).toBeCloseTo(50);
+    unmount();
+    restore();
+
+    const again = await read({ width: 400, height: 600 });
+    expect(percent()).toBe('125%');
+    for (let press = 0; press < 5; press += 1) {
+      await again.user.click(button('Zoom in'));
+    }
+    expect(percent()).toBe('300%');
+    expect(button('Zoom in')).toHaveAttribute('aria-disabled', 'true');
+    for (let press = 0; press < 4; press += 1) {
+      await again.user.click(button('Zoom out'));
+    }
+    expect(percent()).toBe('100%');
+  });
+
+  it('keeps the place and sharpens the pages when the panel gets wider', async () => {
+    let resized = () => undefined as void;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {
+          resized(); // as the browser does
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      const view = { width: 400, height: 600 };
+      const { pages, scrollTo } = await read(view);
+      scrollTo(510 + 250 - 300);
+      view.width = 2400; // drawn at 960 at most: 960 / 612 is still scale 2
+      scrollTo(0); // the browser moves it when the pages change size, and says so first
+      act(() => resized());
+      expect(pages.scrollTop).toBe(510 + 250 - 300);
+      expect(screen.getByRole('img', { name: 'Page 1' })).toHaveAttribute('src', '/api/sources/src:pdf/a/pages/1');
+      await userEvent.click(button('Zoom in'));
+      await userEvent.click(button('Zoom in'));
+      expect(screen.getByRole('img', { name: 'Page 1' })).toHaveAttribute('src', '/api/sources/src:pdf/a/pages/1?scale=3');
+      await userEvent.click(button('Zoom out'));
+      await userEvent.click(button('Zoom out'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

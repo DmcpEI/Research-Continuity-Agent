@@ -132,6 +132,38 @@ def test_a_follow_up_says_how_it_was_read(page: Page, tmp_path: Path) -> None:
     page.sees("Read as: “How often does the bagger seal porous boxes when it rains?”")
 
 
+def test_a_paper_is_read_from_the_library_and_keeps_its_place(page: Page, tmp_path: Path) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf([*PAGES, *PAGES, *PAGES, *PAGES]))
+    page.sees("Added 1 of 1 file.")
+    page.click("button.library-open", "bagger")
+    count = 4 * len(PAGES)
+    page.until(f"document.querySelectorAll('.paper-page').length === {count}")
+
+    # What stands in the middle: the page and how far down it.
+    middle = """(() => {
+      const view = document.querySelector('.paper-pages');
+      const at = view.scrollTop + view.clientHeight / 2;
+      const pages = [...view.children];
+      const index = pages.findIndex((page) => page.offsetTop + page.offsetHeight >= at);
+      return index + 1 + (at - pages[index].offsetTop) / pages[index].offsetHeight;
+    })()"""
+    number = "document.querySelector('.paper-bar input').value"
+    settled = "new Promise((done) => setTimeout(done, 300))"
+    # Near the end: when the pages shrink, the browser itself moves the scroll there.
+    page.run(
+        f"document.querySelectorAll('.paper-page')[{count - 2}].scrollIntoView({{block: 'center'}});"
+        f"{settled}"
+    )
+    place = page.run(middle)
+    for press in ("Full width", "Side by side", "+", "+", "Full width", "Side by side", "−", "−"):
+        page.click(".source-panel button", press)
+        page.run(settled)
+        assert abs(page.run(middle) - place) < 0.02, press
+        assert int(page.run(number)) in (int(place), int(place) + 1), press
+    page.run(f"document.querySelector('.paper-pages').scrollTop = 1e6; {settled}")
+    assert page.run(number) == str(count)
+
+
 def test_notes_are_kept_apart_updated_and_removed(page: Page, tmp_path: Path) -> None:
     add(page, tmp_path, "C++ notes.md", "The gripper code is slow.")
     page.sees("Added 1 of 1 file.")

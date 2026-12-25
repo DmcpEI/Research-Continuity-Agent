@@ -13,7 +13,7 @@ from rca.api.main import create_app
 from rca.config.settings import Settings
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.extractors.pdf_extractor import UnreadablePDFError
-from rca.extractors.pdf_pages import locate, page_png
+from rca.extractors.pdf_pages import locate, page_png, page_sizes
 from rca.store.graph_store import GraphStore
 from tests.pdf_fixtures import _with_xref, make_pdf, make_pdf_with_cropped_text, make_table_pdf
 
@@ -152,6 +152,8 @@ def test_a_page_as_a_picture(tmp_path: Path) -> None:
     assert len(rows) == height * (width * 3 + 1)
     assert page_png(path, 0) is None
     assert page_png(path, 2) is None
+    assert _pixels(page_png(path, 1, 4))[:2] == (2444, 3164)
+    assert page_sizes(path) == [{"width": 611, "height": 791}]
 
 
 def test_a_huge_page_is_drawn_smaller(tmp_path: Path) -> None:
@@ -159,7 +161,7 @@ def test_a_huge_page_is_drawn_smaller(tmp_path: Path) -> None:
         tmp_path, _with_xref(make_pdf([FIRST]).replace(b"[0 0 612 792]", b"[0 0 9000 6000]"))
     )
     width, height, _rows = _pixels(page_png(path, 1))
-    assert max(width, height) == 2600
+    assert max(width, height) == 3400
 
 
 def test_a_file_that_is_not_a_pdf_is_refused(tmp_path: Path) -> None:
@@ -208,6 +210,12 @@ def test_page_and_place_over_the_api(library) -> None:
     picture = client.get("/sources/src:pdf/a/pages/2")
     assert (picture.status_code, picture.headers["content-type"]) == (200, "image/png")
     assert client.get("/sources/src:pdf/a/pages/3").status_code == 404
+    sharper = client.get("/sources/src:pdf/a/pages/2?scale=4")
+    assert _pixels(sharper.content)[0] == 2 * _pixels(picture.content)[0]
+    for scale in ("0", "5", "x"):
+        assert client.get(f"/sources/src:pdf/a/pages/2?scale={scale}").status_code == 422
+    size = {"width": 612, "height": 792}
+    assert client.get("/source-pages/src:pdf/a").json() == {"pages": [size, size], "found": []}
     body = {"source_id": "src:pdf/a", "text": FIRST}
     found = client.post("/passages/locate", json=body)
     assert [page["page"] for page in found.json()["found"]] == [2]
@@ -225,6 +233,13 @@ def test_pages_and_places_keep_the_rules_of_the_pdf(library) -> None:
         body = {"source_id": f"src:pdf/{source}", "text": FIRST}
         assert client.post("/passages/locate", json=body).status_code == status, source
         assert client.get(f"/sources/src:pdf/{source}/pages/1").status_code == status, source
+        assert client.get(f"/source-pages/src:pdf/{source}").status_code == status, source
+
+
+def test_a_note_called_pages_can_still_be_opened(library) -> None:
+    client, store, root = library
+    _add(store, "src:note/pages", NodeKind.note, root / "pages.md", ["Foam seals."])
+    assert client.get("/sources/src:note/pages").json()["id"] == "src:note/pages"
 
 
 def test_the_text_of_a_note_is_given_once_without_the_overlaps(library) -> None:

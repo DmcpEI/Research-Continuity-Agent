@@ -1,8 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { getPdfUrl } from '../../api/client';
 import { PaperPages, usePlace } from './PaperPages';
-import { PdfViewer } from './PdfViewer';
 import type { OpenPassage } from './openPassage';
 import { SidePanel } from './SidePanel';
 import { SourceText } from './SourceText';
@@ -21,7 +20,8 @@ type SourcePanelProps = {
 /** The open source beside the chat or the library. */
 export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose }: SourcePanelProps) {
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
-  const place = usePlace(sourceId, isPaper ? passage : undefined);
+  const place = usePlace(sourceId, isPaper && !fileMissing, passage);
+  const [isFullWidth, setIsFullWidth] = useState(false);
   const page = (place instanceof Error ? undefined : place?.found[0]?.page) ?? passage?.page;
   const openedFrom = useRef<Element | null>(null);
   const close = useRef<HTMLButtonElement | null>(null);
@@ -74,6 +74,9 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
               Open PDF
             </a>
           ) : null}
+          <button className="source-panel-close-btn" onClick={() => setIsFullWidth(!isFullWidth)} type="button">
+            {isFullWidth ? 'Side by side' : 'Full width'}
+          </button>
           {isOverPassages ? null : (
             <button
               aria-label="Close source"
@@ -87,20 +90,20 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
           )}
         </>
       }
+      isFullWidth={isFullWidth}
       kind="source"
       label="Source"
     >
       {!isPaper ? (
         <SourceText passage={passage} sourceId={sourceId} />
-      ) : passage ? (
-        <PaperPages passage={passage} place={place} sourceId={sourceId} />
       ) : fileMissing ? (
         <SourceText
           note="The PDF of this paper is not where RCA read it. This is the text RCA kept from it."
+          passage={passage}
           sourceId={sourceId}
         />
       ) : (
-        <PdfViewer sourceId={sourceId} />
+        <PaperPages passage={passage} place={place} sourceId={sourceId} />
       )}
     </SidePanel>
   );

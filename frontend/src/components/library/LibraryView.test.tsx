@@ -102,7 +102,7 @@ describe('The Library page (step 61d)', () => {
     await user.click(await screen.findByRole('button', { name: 'Crates for Fresh Produce' }));
     expect(await screen.findByText('Crates were washed.')).toBeInTheDocument();
     expect(screen.getByText(/This is the text RCA kept/)).toBeInTheDocument();
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open PDF' })).not.toBeInTheDocument();
   });
 

@@ -31,11 +31,15 @@ const oneQuestionIn = (ids: string[]) =>
   );
 
 /** The document the side panel shows. */
-const openSource = () => screen.getByTitle('PDF viewer').getAttribute('src');
+const openSource = () => screen.getByRole('link', { name: 'Open PDF' }).getAttribute('href');
 
 describe('Conversation-scoped citation state', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{"pages":[],"found":[]}'));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('CIT-010: keeps selected source linkage scoped by conversation', async () => {
@@ -57,7 +61,7 @@ describe('Conversation-scoped citation state', () => {
     expect(openSource()).toContain('/src:conv-a/pdf');
 
     await user.click(screen.getByRole('button', { name: 'conv-b' }));
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'cite-conv-b' }));
     expect(openSource()).toContain('/src:conv-b/pdf');
@@ -69,7 +73,7 @@ describe('Conversation-scoped citation state', () => {
   it('keeps a closed source closed, and the same citation opens it again', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<AskPage />);
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
 
     const citation = screen.getByRole('button', { name: /^cite-/ });
     await user.click(citation);
@@ -77,14 +81,14 @@ describe('Conversation-scoped citation state', () => {
     expect(openSource()).toContain('/src:conv-');
 
     await user.click(screen.getByRole('button', { name: 'Close source' }));
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
     await user.click(citation);
     expect(openSource()).toContain('/src:conv-');
 
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     unmount();
     render(<AskPage />); // a reload
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
   });
 
   it('closes a source removed in the Library in every conversation, and only that one', async () => {
@@ -104,9 +108,9 @@ describe('Conversation-scoped citation state', () => {
 
     await user.click(screen.getByRole('button', { name: 'gone from the library' }));
 
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'c' }));
-    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'b' }));
     expect(openSource()).toContain('/src:pdf/kept/pdf');
   });

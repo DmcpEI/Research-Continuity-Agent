@@ -5,7 +5,7 @@ import { AskPage } from '../../test/AskPage';
 vi.mock('../../hooks/useSources', () => ({ useSources: () => ({ data: [], isSuccess: true }) }));
 vi.mock('../viewer/PaperPages', () => ({
   usePlace: () => null,
-  PaperPages: ({ passage }: { passage: { text: string } }) => <p data-testid="page">{passage.text}</p>,
+  PaperPages: ({ passage }: { passage: { text: string } }) => <p data-testid="page">{passage?.text}</p>,
 }));
 
 const chat = vi.hoisted(() => ({ isLoading: false, draft: '', send: vi.fn() }));
@@ -106,7 +106,7 @@ describe('The passages in a panel beside the page (step 63g)', () => {
       addEventListener: (_: string, listener: () => void) => listeners.add(listener),
       removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
     })) as unknown as typeof window.matchMedia;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ results: [] })));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ results: [], pages: [], found: [] })));
   });
   afterEach(() => {
     window.matchMedia = matchMedia;

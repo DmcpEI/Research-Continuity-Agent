@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -37,7 +37,7 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
 from rca.extractors.pdf_extractor import UnreadablePDFError
-from rca.extractors.pdf_pages import locate, page_png
+from rca.extractors.pdf_pages import locate, page_png, page_sizes
 from rca.extractors.plain_files import UnreadableFileError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
@@ -323,16 +323,25 @@ def create_app(
         )
 
     @router.get("/sources/{source_id:path}/pages/{number}")
-    def get_source_page(source_id: str, number: int) -> Response:
-        """One page of a paper as a picture."""
+    def get_source_page(
+        source_id: str, number: int, scale: int = Query(default=2, ge=1, le=4)
+    ) -> Response:
+        """One page of a paper as a picture, sharper with a higher scale."""
         path = source_pdf(source_id)
         with readable(path):
-            picture = page_png(path, number)
+            picture = page_png(path, number, scale)
         if picture is None:
             raise HTTPException(status_code=404, detail="Page not found")
         return Response(picture, media_type="image/png")
 
-    # Not under /sources/{id}: a note can be called "text".
+    # Not under /sources/{id}, and neither is the text: a note can be called "pages" or "text".
+    @router.get("/source-pages/{source_id:path}")
+    def get_source_pages(source_id: str) -> dict[str, Any]:
+        """The size of every page, as /passages/locate gives it, with nothing found."""
+        path = source_pdf(source_id)
+        with readable(path):
+            return {"pages": page_sizes(path), "found": []}
+
     @router.get("/source-text/{source_id:path}")
     def get_source_text(source_id: str) -> dict[str, str]:
         """The text of a source as RCA read it, put together from its passages."""
