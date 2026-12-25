@@ -120,6 +120,8 @@ export const AnswerBubble = memo(function AnswerBubble({
   const known = outcome !== undefined && OUTCOMES.includes(outcome);
   const shown = known ? outcome : grounded ? 'answered' : 'unverified';
   const line = verdict(shown, cited.notes);
+  // A follow-up as RCA searched for it, so that a wrong reading can be seen.
+  const readAs = typeof trace?.read_as === 'string' ? trace.read_as.trim() : '';
   const isAnswer = shown === 'answered' || shown === 'partial' || shown === 'unverified';
   const body =
     shown === 'not_found' && PLAIN_REFUSALS.includes(cited.text)
@@ -158,6 +160,7 @@ export const AnswerBubble = memo(function AnswerBubble({
         onShowPassage={onShowPassages && ((marker) => onShowPassages(id, marker))}
       >
         {line ? <p className={line.tone ? `verdict is-${line.tone}` : 'verdict'}>{line.text}</p> : null}
+        {readAs ? <p className="answer-read-as">{`Read as: “${readAs}”`}</p> : null}
         {namedPaper?.title ? (
           <p className="answer-named-paper">
             {`“${namedPaper.description}” read as: ${displayTitle(namedPaper.title)}`}

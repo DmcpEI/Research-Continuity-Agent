@@ -4,6 +4,10 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+- Follow-up questions are understood (step 63c). "What are its limits?" searched for those words only, so many follow-ups were refused. The question is now written out from the conversation before the search ("What are the limits of SayPlan?"), and the answer shows it as "Read as: ...". A name you typed is never replaced, and one that nobody mentioned is not used. It takes about a second more, and only when there is a conversation. API: `trace.read_as` holds the written-out question, and `trace.stages` a stage `follow_up`. No migration.
+- `eval/followups.json` and `eval/run_followups.py` measure follow-ups; results in docs/EVAL.md.
+
 ## [1.6.0] - 2026-12-25
 
 In short:

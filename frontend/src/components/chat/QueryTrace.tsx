@@ -5,6 +5,7 @@ type QueryTraceProps = {
 type Stage = { name: string; duration_ms: number; hit_count?: unknown };
 
 const STAGE_NAMES: Record<string, string> = {
+  follow_up: 'Read the question with the ones before it',
   llm_rewrite: 'Added search words',
   vector_search: 'Searched by meaning',
   graph_search: 'Searched by words',

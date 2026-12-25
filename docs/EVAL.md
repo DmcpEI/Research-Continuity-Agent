@@ -2776,3 +2776,36 @@ On the 24 papers of the author's library all 24 are right by eye, including two 
 
 Titles take part in search, so the 132 questions were asked again on copies whose papers had their printed titles: hit@5 is 65/65 (dev) and 28/28
 (test) before and after, at 25 and at 225 papers, and the same questions are refused.
+
+## Follow-up questions (step 63c)
+
+A second question that leans on the first ("Which backbones does it improve on?") was searched as it stood. `eval/followups.json` holds
+77 of them (49 dev, 28 test), each after a golden question and, where possible, standing for another golden question, so the paper and
+the facts are known. "Right" is an answer that cites the expected paper and holds an expected fact; an open question ("Why does that
+matter?") has no facts to check, only the paper; a question the papers do not answer must be refused. Both versions get the same
+conversation. qwen3.5:4b, 25 golden papers.
+
+| Kind | dev before | dev after | test before | test after |
+|---|---|---|---|---|
+| "it", "they", "the authors" | 9/18 | 18/18 | 6/9 | 8/9 |
+| Subject left out ("What challenges remain?") | 6/8 | 7/8 | 3/3 | 3/3 |
+| Open ("Why does that matter?") | 0/4 | 2/4 | 0/3 | 1/3 |
+| Third question of a chat | 0/4 | 3/4 | 1/3 | 3/3 |
+| The same about another paper | 3/3 | 3/3 | 2/2 | 2/2 |
+| A full question about another paper | 7/7 | 7/7 | 4/4 | 4/4 |
+| Not in the papers: refused | 5/5 | 5/5 | 4/4 | 4/4 |
+| **All** | **30/49** | **45/49** | **20/28** | **25/28** |
+
+The test half was run once, after the design was settled. One test question got worse: "How does it turn different product descriptions
+into one label?" was answered and is now refused. Of the first 42 dev questions, the golden questions they stand for get 35 right when
+asked in full. The median answer takes about 1 to 2.5 s longer:
+the extra call takes 1.0 s (median), and more questions get an answer, while a refusal at the rerank gate takes under a second.
+
+Checks on what the model writes, seen at work here: the paper asked about was swapped for the last one (kept as asked), and a name or the
+subject of the prompt's own examples was copied into the question. The second was first caught for names only; words ("How does ViLaIn find
+thin ice?") were found in the running app after the test run and are refused since. That changes one test question, which was wrong before.
+
+Which question the answer prompt gets was chosen on dev: the user's own words 40/49, the written-out question 43/49, both 45/49. With the
+written-out question alone, "Shorter please" lost its "shorter".
+
+Reproduce, with the library's `RCA_*` paths set: `uv run python eval/run_followups.py --split dev --output eval/results/followups_dev.json`.

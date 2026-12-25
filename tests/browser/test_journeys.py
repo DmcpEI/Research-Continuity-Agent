@@ -122,6 +122,16 @@ def test_a_question_the_library_does_not_answer_is_refused(page: Page, tmp_path:
     assert page.run("document.querySelector('button.cite') === null")
 
 
+def test_a_follow_up_says_how_it_was_read(page: Page, tmp_path: Path) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage from 1 paper.")
+    page.misses("Read as:")
+    ask(page, "And when it rains?")
+    page.sees("Read as: “How often does the bagger seal porous boxes when it rains?”")
+
+
 def test_notes_are_kept_apart_updated_and_removed(page: Page, tmp_path: Path) -> None:
     add(page, tmp_path, "C++ notes.md", "The gripper code is slow.")
     page.sees("Added 1 of 1 file.")

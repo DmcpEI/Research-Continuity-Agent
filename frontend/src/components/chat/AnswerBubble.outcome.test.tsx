@@ -88,6 +88,19 @@ describe('Paper a description was read as', () => {
     ).toHaveLength(2);
   });
 
+  it('shows how a follow-up was read, above an answer and above a refusal, and nothing else', () => {
+    const trace = { read_as: 'What are the limits of SayPlan?' };
+    renderBubble({ outcome: 'answered', grounded: true, trace });
+    renderBubble({ outcome: 'not_found', grounded: false, trace });
+    for (const damaged of [null, {}, { read_as: null }, { read_as: ' ' }, { read_as: ['x'] }]) {
+      renderBubble({ outcome: 'answered', grounded: true, trace: damaged });
+    }
+    expect(screen.getAllByText(/^Read as:/).map((line) => line.textContent)).toEqual([
+      'Read as: “What are the limits of SayPlan?”',
+      'Read as: “What are the limits of SayPlan?”',
+    ]);
+  });
+
   it('says when no stored title matches a paper the question names', () => {
     renderBubble({ outcome: 'answered', grounded: true, missingPapers: ['the BERT paper', 'the CLIP paper'] });
     renderBubble({ outcome: 'answered', grounded: true, missingPapers: [] });

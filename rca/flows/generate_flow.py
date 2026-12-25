@@ -22,6 +22,16 @@ from rca.flows.facts_check import (
     opens_with_gap,
     parse_facts,
 )
+from rca.flows.follow_up import (
+    FOLLOW_UP_SCHEMA,
+    conversation_turns,
+    follow_up_messages,
+    invents,
+    keeps_names,
+    may_lean_on_conversation,
+    parse_follow_up,
+    with_last_questions,
+)
 from rca.flows.retrieve_flow import NamedPaper, RetrievalBundle, RetrieveFlow
 from rca.llm.client import (
     ChatMessage,
@@ -275,13 +285,20 @@ Rules:
 
         # Step 1: retrieve grounded context
         stage("retrieving")
+        # A follow-up is searched, answered and checked as it is written out.
+        clear, search = self._clear_question(query, conversation_messages, trace)
+        if search != query:
+            query_type = classify_query(search)
+            if query_type is QueryType.conversational:  # only the user's own words can be that
+                query_type = QueryType.conceptual
+            trace.query_type = query_type.value
         if query_type is QueryType.proper_noun:
-            rewritten = query
+            rewritten = search
             self._append_warning(trace, "rewrite skipped: proper_noun query")
         else:
-            rewritten = self._rewrite_query(query, trace=trace)
-            if rewritten != query:
-                trace.rewritten_query = rewritten
+            rewritten = self._rewrite_query(search, trace=trace)
+        if rewritten != query:
+            trace.rewritten_query = rewritten
 
         bundle = self.retrieve_flow.retrieve(
             rewritten,
@@ -309,12 +326,12 @@ Rules:
         trace.context_node_ids = [hit.node_id for hit in context_hits]
 
         # Step 2b: fallback — if rewritten query yielded no usable context, retry with raw query
-        if not context.strip() and rewritten != query:
+        if not context.strip() and rewritten != search:
             self._append_warning(
                 trace, "rewritten retrieval produced empty context; retrying raw query"
             )
             bundle = self.retrieve_flow.retrieve(
-                query, limit=limit, trace=trace, query_type=query_type
+                search, limit=limit, trace=trace, query_type=query_type
             )
             context_hits = self._select_context_hits(bundle)
             context = self._build_context(context_hits)
@@ -353,13 +370,16 @@ Rules:
             )
 
         # Step 3: call LLM with strict grounding instructions
+        # "Shorter please" is written out as the question before it: only the user's own words say
+        # how to answer.
+        asked = clear if clear == query else f"{clear}\nIn the user's own words: {query}"
         messages = [
             ChatMessage(role="system", content=self.SYSTEM_PROMPT),
             ChatMessage(
                 role="user",
                 content=(
                     f"{self._build_conversation_history_block(conversation_messages)}"
-                    f"Context:\n{context}\n\nQuestion: {query}\n\n{self.CITATION_REMINDER}"
+                    f"Context:\n{context}\n\nQuestion: {asked}\n\n{self.CITATION_REMINDER}"
                     f"{length_line}"
                 ),
             ),
@@ -392,7 +412,7 @@ Rules:
         check_facts = hedged and self.settings.facts_check_enabled
         if check_facts:
             stage("checking")
-        facts_status = self._check_facts(query, answer_text, trace) if check_facts else None
+        facts_status = self._check_facts(clear, answer_text, trace) if check_facts else None
         facts_failed = check_facts and facts_status is None
         abstention = self._decide_abstention(
             answer_text, bundle, grounding, hedged, facts_status, facts_failed
@@ -577,21 +597,12 @@ Rules:
     def _build_conversation_history_block(
         conversation_messages: Sequence[dict[str, str]] | None,
     ) -> str:
-        if not conversation_messages:
+        turns = conversation_turns(conversation_messages)
+        if not turns:
             return ""
 
         lines = ["Conversation history:"]
-        for item in conversation_messages:
-            role = str(item.get("role", "")).strip().lower()
-            content = str(item.get("content", "")).strip()
-            if role not in {"user", "assistant"} or not content:
-                continue
-
-            speaker = "User" if role == "user" else "Assistant"
-            lines.append(f"- {speaker}: {content}")
-
-        if len(lines) == 1:
-            return ""
+        lines += [f"- {'User' if role == 'user' else 'Assistant'}: {text}" for role, text in turns]
         return "\n".join(lines) + "\n\n"
 
     @staticmethod
@@ -878,6 +889,44 @@ Rules:
         # With the space before it: "fact [[id]]." is "fact.", not "fact .".
         cleaned = cls._SPACED_CITATION.sub("", answer_text)
         return cleaned.strip()
+
+    def _clear_question(
+        self, query: str, messages: Sequence[dict[str, str]] | None, trace: QueryTrace
+    ) -> tuple[str, str]:
+        """The question as it is clear without the conversation, and what to search with. Both are
+        the user's words when there is no conversation or the question does not lean on it."""
+        turns = conversation_turns(messages)
+        if not turns or not may_lean_on_conversation(query):
+            return query, query
+        started = perf_counter()
+        clear, notes = None, ""
+        try:
+            reply = self.rewrite_llm.chat_json(follow_up_messages(query, turns), FOLLOW_UP_SCHEMA)
+        except Exception as exc:  # the model call failed: search with both questions
+            logger.warning("Writing out follow-up %r failed", query, exc_info=True)
+            notes = f"failed: {type(exc).__name__}"
+        else:
+            self._accumulate_usage(trace, reply.raw)
+            clear = parse_follow_up(reply.text)
+            if clear is None:
+                notes = "no usable reply"
+            elif not keeps_names(query, clear):
+                clear, notes = query, "left out a name; kept as asked"
+            elif invents(query, clear, turns):
+                clear, notes = None, "used a name or word nobody mentioned"
+        trace.stages.append(
+            StageTrace(
+                name="follow_up",
+                duration_ms=(perf_counter() - started) * 1000.0,
+                hit_count=0,
+                notes=notes,
+            )
+        )
+        if clear is None:
+            return query, with_last_questions(query, turns)
+        if clear != query:
+            trace.read_as = clear
+        return clear, clear
 
     def _rewrite_query(self, query: str, trace: QueryTrace | None = None) -> str:
         """Use the LLM to suggest a few additional retrieval terms."""

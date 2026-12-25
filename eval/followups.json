@@ -1,0 +1,644 @@
+[
+  {
+    "id": "fu-dev-01",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "autobag-001",
+    "question": "How does it learn to see the bag during training, and what changes at execution time?",
+    "stands_for": "autobag-002"
+  },
+  {
+    "id": "fu-dev-02",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "autobag-002",
+    "question": "What failure modes do the authors report?",
+    "stands_for": "autobag-005"
+  },
+  {
+    "id": "fu-dev-03",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "autobag-001",
+    "question": "Why does it need both convex hull area and elongation?",
+    "stands_for": "synth-001"
+  },
+  {
+    "id": "fu-dev-04",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "densepack-002",
+    "question": "What objects do they test it on, in simulation and on the robot?",
+    "stands_for": "densepack-004"
+  },
+  {
+    "id": "fu-dev-05",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "sgvl-001",
+    "question": "What are the two main mechanisms they use to fix that?",
+    "stands_for": "sgvl-002"
+  },
+  {
+    "id": "fu-dev-06",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "sgvl-002",
+    "question": "Which backbones does it improve on?",
+    "stands_for": "sgvl-005"
+  },
+  {
+    "id": "fu-dev-07",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "sgvl-002",
+    "question": "What data is it trained on, and why are the two sources combined?",
+    "stands_for": "sgvl-004"
+  },
+  {
+    "id": "fu-dev-08",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "jampacker-002",
+    "question": "How does it compare with EP-FFD and LCGA?",
+    "stands_for": "jampacker-004"
+  },
+  {
+    "id": "fu-dev-09",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "jampacker-002",
+    "question": "What happens when a box is placed wrongly?",
+    "stands_for": "jampacker-003"
+  },
+  {
+    "id": "fu-dev-10",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "jampacker-004",
+    "question": "And the bin size and object sizes they used?",
+    "stands_for": "jampacker-005"
+  },
+  {
+    "id": "fu-dev-11",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "moma-001",
+    "question": "How does it compare with ESC-Inter. in the real apartment?",
+    "stands_for": "moma-003"
+  },
+  {
+    "id": "fu-dev-12",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "moma-001",
+    "question": "How is the scene graph initialized?",
+    "stands_for": "moma-004"
+  },
+  {
+    "id": "fu-dev-13",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "moma-004",
+    "question": "And how is it updated as the robot explores?",
+    "stands_for": "para-007"
+  },
+  {
+    "id": "fu-dev-14",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "pic2-001",
+    "question": "What F1 do they reach in packing mode?",
+    "stands_for": "pic2-003"
+  },
+  {
+    "id": "fu-dev-15",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "pic2-003",
+    "question": "What are the other matching modes?",
+    "stands_for": "pic2-005"
+  },
+  {
+    "id": "fu-dev-16",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "pic2-005",
+    "question": "Which boolean attribute is predicted best?",
+    "stands_for": "pic2-006"
+  },
+  {
+    "id": "fu-dev-17",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "sayplan-001",
+    "question": "How do GPT-4 and GPT-3.5 compare there?",
+    "stands_for": "sayplan-003"
+  },
+  {
+    "id": "fu-dev-18",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "sayplan-001",
+    "question": "What does it do when the LLM proposes a step with a node that is not in the graph?",
+    "stands_for": "para-006"
+  },
+  {
+    "id": "fu-dev-19",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "stablebinpacking-001",
+    "question": "What success rates does it reach when executed?",
+    "stands_for": "stablebinpacking-003"
+  },
+  {
+    "id": "fu-dev-20",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "stablebinpacking-002",
+    "question": "And the fallback procedure, what does that add?",
+    "stands_for": "stablebinpacking-004"
+  },
+  {
+    "id": "fu-dev-21",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "vilain-001",
+    "question": "How are they generated and refined?",
+    "stands_for": "vilain-002"
+  },
+  {
+    "id": "fu-dev-22",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "vilain-002",
+    "question": "What dataset and metrics do they introduce, and what are the results?",
+    "stands_for": "vilain-003"
+  },
+  {
+    "id": "fu-dev-23",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "review-001",
+    "question": "What gaps does it leave for future work?",
+    "stands_for": "review-003"
+  },
+  {
+    "id": "fu-dev-24",
+    "split": "dev",
+    "kind": "pronoun",
+    "first": "review-001",
+    "question": "How do the studies it covers handle vertical stability?",
+    "stands_for": "review-004"
+  },
+  {
+    "id": "fu-dev-25",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "vlmsurvey-001",
+    "question": "What challenges remain?",
+    "stands_for": "vlmsurvey-002"
+  },
+  {
+    "id": "fu-dev-26",
+    "split": "dev",
+    "kind": "ellipsis",
+    "first": "vlmsurvey-001",
+    "question": "Which tasks does the survey cover?",
+    "stands_for": "vlmsurvey-003"
+  },
+  {
+    "id": "fu-dev-27",
+    "split": "dev",
+    "kind": "open",
+    "first": "osgp-002",
+    "question": "What are its limits?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-dev-28",
+    "split": "dev",
+    "kind": "open",
+    "first": "autobag-005",
+    "question": "Why does that happen?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-dev-29",
+    "split": "dev",
+    "kind": "open",
+    "first": "sgvl-005",
+    "question": "Why does that matter?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-dev-30",
+    "split": "dev",
+    "kind": "open",
+    "first": "moma-003",
+    "question": "Can you explain that in more detail?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-dev-31",
+    "split": "dev",
+    "kind": "switch",
+    "first": "autobag-001",
+    "question": "How does ViLaIn generate and refine problem descriptions?",
+    "stands_for": "vilain-002"
+  },
+  {
+    "id": "fu-dev-32",
+    "split": "dev",
+    "kind": "switch",
+    "first": "sayplan-003",
+    "question": "What two data sources does SGVL train on jointly, and why are they combined?",
+    "stands_for": "sgvl-004"
+  },
+  {
+    "id": "fu-dev-33",
+    "split": "dev",
+    "kind": "switch",
+    "first": "jampacker-004",
+    "question": "What robotic vision tasks does the multimodal fusion survey cover?",
+    "stands_for": "vlmsurvey-003"
+  },
+  {
+    "id": "fu-dev-34",
+    "split": "dev",
+    "kind": "switch",
+    "first": "vilain-003",
+    "question": "What heuristic tries to keep the packed pile as flat and compact as possible from the robot's loading direction?",
+    "stands_for": "para-003"
+  },
+  {
+    "id": "fu-dev-35",
+    "split": "dev",
+    "kind": "switch",
+    "first": "pic2-003",
+    "question": "Which benchmark does the GPT-2 robot language model target for long-horizon tasks, and what planning direction do the authors say it supports?",
+    "stands_for": "robotlm-001"
+  },
+  {
+    "id": "fu-dev-36",
+    "split": "dev",
+    "kind": "switch",
+    "first": "moma-003",
+    "question": "What three retail tasks does the restock and straightening system integrate into one autonomous mobile manipulator?",
+    "stands_for": "restock-001"
+  },
+  {
+    "id": "fu-dev-37",
+    "split": "dev",
+    "kind": "switch",
+    "first": "densepack-002",
+    "question": "What is the main algorithmic idea behind Jampack and why does it improve packing efficiency?",
+    "stands_for": "jampacker-002"
+  },
+  {
+    "id": "fu-dev-38",
+    "split": "dev",
+    "kind": "negative",
+    "first": "autobag-002",
+    "question": "How many GPU-hours did that take?",
+    "stands_for": "neg-002"
+  },
+  {
+    "id": "fu-dev-39",
+    "split": "dev",
+    "kind": "negative",
+    "first": "jampacker-002",
+    "question": "What does the hardware cost in total?",
+    "stands_for": "neg-011"
+  },
+  {
+    "id": "fu-dev-40",
+    "split": "dev",
+    "kind": "negative",
+    "first": "sgvl-004",
+    "question": "How long does it train on a single A100?",
+    "stands_for": "neg-007"
+  },
+  {
+    "id": "fu-dev-41",
+    "split": "dev",
+    "kind": "negative",
+    "first": "sayplan-001",
+    "question": "How does it do outdoors, across several city blocks?",
+    "stands_for": "neg-026"
+  },
+  {
+    "id": "fu-dev-42",
+    "split": "dev",
+    "kind": "negative",
+    "first": "moma-001",
+    "question": "What success rate did they get after extending it to arbitrary tasks?",
+    "stands_for": "neg-004"
+  },
+  {
+    "id": "fu-dev-43",
+    "split": "dev",
+    "kind": "chain",
+    "first": "autobag-001",
+    "between": [
+      "How does it learn to see the bag?"
+    ],
+    "question": "And what goes wrong when it opens one?",
+    "stands_for": "autobag-005"
+  },
+  {
+    "id": "fu-dev-44",
+    "split": "dev",
+    "kind": "chain",
+    "first": "jampacker-002",
+    "between": [
+      "How does it compare with EP-FFD and LCGA?"
+    ],
+    "question": "What bins and boxes was that measured on?",
+    "stands_for": "jampacker-005"
+  },
+  {
+    "id": "fu-dev-45",
+    "split": "dev",
+    "kind": "chain",
+    "first": "moma-001",
+    "between": [
+      "Why does that matter?"
+    ],
+    "question": "How does it start building its map?",
+    "stands_for": "moma-004"
+  },
+  {
+    "id": "fu-dev-46",
+    "split": "dev",
+    "kind": "chain",
+    "first": "vilain-001",
+    "between": [
+      "How are they made?"
+    ],
+    "question": "And how accurate are they?",
+    "stands_for": "alias-003"
+  },
+  {
+    "id": "fu-dev-47",
+    "split": "dev",
+    "kind": "other",
+    "first": "moma-001",
+    "question": "And how does SayPlan do it?",
+    "stands_for": null,
+    "expected_source": "src:pdf/sayplan_grounding_large_language_models_using_3d_scene_graphs_for_scalable_robot_task_planning"
+  },
+  {
+    "id": "fu-dev-48",
+    "split": "dev",
+    "kind": "other",
+    "first": "jampacker-002",
+    "question": "What about dense robotic packing?",
+    "stands_for": null,
+    "expected_source": "src:pdf/dense_robotic_packing_of_irregular_and_novel_3d_objects"
+  },
+  {
+    "id": "fu-dev-49",
+    "split": "dev",
+    "kind": "other",
+    "first": "autobag-002",
+    "question": "Does SLIP do that too?",
+    "stands_for": null,
+    "expected_source": "src:pdf/bagging_by_learning_to_singulate_layers_using_interactive_perception"
+  },
+  {
+    "id": "fu-test-01",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "autobag-003",
+    "question": "What robot and sensing setup did they use?",
+    "stands_for": "autobag-004"
+  },
+  {
+    "id": "fu-test-02",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "autobag-004",
+    "question": "How does it tell whether the opening is wide and upright enough?",
+    "stands_for": "para-004"
+  },
+  {
+    "id": "fu-test-03",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "autobag-004",
+    "question": "What success rate does it reach?",
+    "stands_for": "autobag-003"
+  },
+  {
+    "id": "fu-test-04",
+    "split": "test",
+    "kind": "ellipsis",
+    "first": "densepack-001",
+    "question": "How much do the robustness strategies improve on the open-loop baseline?",
+    "stands_for": "densepack-003"
+  },
+  {
+    "id": "fu-test-05",
+    "split": "test",
+    "kind": "ellipsis",
+    "first": "pic2-004",
+    "question": "And what goes wrong in SelfCheckoutEasy2?",
+    "stands_for": "pic2-010"
+  },
+  {
+    "id": "fu-test-06",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "pic2-004",
+    "question": "Which safety-critical attributes are in its schema?",
+    "stands_for": "pic2-009"
+  },
+  {
+    "id": "fu-test-07",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "pic2-009",
+    "question": "How does it turn different product descriptions into one label?",
+    "stands_for": "para-001"
+  },
+  {
+    "id": "fu-test-08",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "sayplan-002",
+    "question": "How does it check that a plan is feasible?",
+    "stands_for": "sayplan-004"
+  },
+  {
+    "id": "fu-test-09",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "sayplan-004",
+    "question": "How large are the environments they test on?",
+    "stands_for": "sayplan-002"
+  },
+  {
+    "id": "fu-test-10",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "moma-002",
+    "question": "Why does it need both scene graphs and an object-centric action space?",
+    "stands_for": "synth-004"
+  },
+  {
+    "id": "fu-test-11",
+    "split": "test",
+    "kind": "pronoun",
+    "first": "para-005",
+    "question": "Which symbolic planner does it use, and what happens to its error messages?",
+    "stands_for": "vilain-004"
+  },
+  {
+    "id": "fu-test-12",
+    "split": "test",
+    "kind": "ellipsis",
+    "first": "review-002",
+    "question": "Which sensors are used most to estimate where an item is?",
+    "stands_for": "review-006"
+  },
+  {
+    "id": "fu-test-13",
+    "split": "test",
+    "kind": "open",
+    "first": "sgvl-003",
+    "question": "Why does that matter?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-test-14",
+    "split": "test",
+    "kind": "open",
+    "first": "bagall-001",
+    "question": "What are its limits?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-test-15",
+    "split": "test",
+    "kind": "open",
+    "first": "moo-001",
+    "question": "Can you explain that more simply?",
+    "stands_for": null
+  },
+  {
+    "id": "fu-test-16",
+    "split": "test",
+    "kind": "switch",
+    "first": "sayplan-002",
+    "question": "How much does SGVL improve BLIP on Winoground metrics?",
+    "stands_for": "sgvl-003"
+  },
+  {
+    "id": "fu-test-17",
+    "split": "test",
+    "kind": "switch",
+    "first": "autobag-003",
+    "question": "What trend does the robotized freight packing review identify regarding online versus offline packing?",
+    "stands_for": "review-002"
+  },
+  {
+    "id": "fu-test-18",
+    "split": "test",
+    "kind": "switch",
+    "first": "vilain-004",
+    "question": "What are the two main components of JamPacker and what problem does each solve?",
+    "stands_for": "jampacker-001"
+  },
+  {
+    "id": "fu-test-19",
+    "split": "test",
+    "kind": "switch",
+    "first": "sgvl-003",
+    "question": "What scale of environments does SayPlan evaluate on?",
+    "stands_for": "sayplan-002"
+  },
+  {
+    "id": "fu-test-20",
+    "split": "test",
+    "kind": "negative",
+    "first": "jampacker-001",
+    "question": "Which suction cup diameter does it use to open plastic bags?",
+    "stands_for": "neg-023"
+  },
+  {
+    "id": "fu-test-21",
+    "split": "test",
+    "kind": "negative",
+    "first": "sayplan-004",
+    "question": "What reward function does its reinforcement learning stage use?",
+    "stands_for": "neg-021"
+  },
+  {
+    "id": "fu-test-22",
+    "split": "test",
+    "kind": "negative",
+    "first": "pic2-004",
+    "question": "How many parameters does the VLM have?",
+    "stands_for": "neg-010"
+  },
+  {
+    "id": "fu-test-23",
+    "split": "test",
+    "kind": "negative",
+    "first": "bagall-001",
+    "question": "What success rate does it report on paper bags?",
+    "stands_for": "neg-016"
+  },
+  {
+    "id": "fu-test-24",
+    "split": "test",
+    "kind": "chain",
+    "first": "sayplan-002",
+    "between": [
+      "How does it check that a plan is feasible?"
+    ],
+    "question": "And how do the three parts work together?",
+    "stands_for": "synth-003"
+  },
+  {
+    "id": "fu-test-25",
+    "split": "test",
+    "kind": "chain",
+    "first": "autobag-004",
+    "between": [
+      "How does it judge the opening?"
+    ],
+    "question": "And how often does it work?",
+    "stands_for": "autobag-003"
+  },
+  {
+    "id": "fu-test-26",
+    "split": "test",
+    "kind": "chain",
+    "first": "para-005",
+    "between": [
+      "Which planner does it use?"
+    ],
+    "question": "What happens when that planner returns an error?",
+    "stands_for": "vilain-004"
+  },
+  {
+    "id": "fu-test-27",
+    "split": "test",
+    "kind": "other",
+    "first": "sayplan-004",
+    "question": "And how does MoMa-LLM represent the scene?",
+    "stands_for": null,
+    "expected_source": "src:pdf/language-grounded_dynamic_scene_graphs_for_interactive_object_search_with_mobile_manipulation"
+  },
+  {
+    "id": "fu-test-28",
+    "split": "test",
+    "kind": "other",
+    "first": "jampacker-001",
+    "question": "What about the stable bin packing paper?",
+    "stands_for": null,
+    "expected_source": "src:pdf/stable_bin_packing_of_non-convex_3d_objects_with_a_robot_manipulator"
+  }
+]

@@ -12,6 +12,7 @@ from typing import Any
 
 MODELS = ("qwen3.5:4b", "qwen3.5:2b")
 ANSWER = "The bagger seals porous boxes in nine of ten tries [[1]]."
+WRITTEN_OUT = "How often does the bagger seal porous boxes when it rains?"  # a follow-up
 REFUSAL = "The context does not contain information about that."
 
 
@@ -59,6 +60,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(*pieces, {"message": {"content": ""}, "done": True}, pause=0.02)
         else:
             text = "The passages speak of a bagger." if last["role"] == "tool" else ""
+            if "question" in (asked.get("format") or {}).get("properties", {}):
+                text = json.dumps({"question": WRITTEN_OUT})
             self._reply({"message": {"role": "assistant", "content": text}, "done": True})
 
 

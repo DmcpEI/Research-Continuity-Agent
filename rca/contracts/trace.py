@@ -27,6 +27,8 @@ class HitProvenance(BaseModel):
 
 class QueryTrace(BaseModel):
     query: str
+    # A follow-up written out so that it is clear without the conversation, when that changed it.
+    read_as: str | None = None
     rewritten_query: str | None = None
     query_type: str = ""
     timestamp: str = Field(default_factory=_iso_utc_now)
