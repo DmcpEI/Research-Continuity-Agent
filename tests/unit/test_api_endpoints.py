@@ -1942,6 +1942,8 @@ def _sources_the_slow_way(store: GraphStore) -> list[dict]:
                 "incomplete": store.source_is_incomplete(row["id"]),
                 "file_missing": row["kind"] == "paper"
                 and not Path(metadata.get("latest_path") or "none").is_file(),
+                # None of these papers has a file, so there is nothing to read again.
+                "outdated": False,
                 "page_count": metadata.get("page_count"),
                 "pages_without_text": metadata.get("pages_without_text"),
             }

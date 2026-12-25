@@ -10,6 +10,8 @@ import itertools
 import json
 import logging
 import os
+import sqlite3
+import tempfile
 import threading
 import time
 import urllib.error
@@ -17,12 +19,14 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
@@ -47,6 +51,7 @@ from rca.llm.models import (
     tool_capability,
     tool_refusal_reason,
 )
+from rca.store.backup import write_backup
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorStore, backend_status
 
@@ -77,6 +82,10 @@ class LocateRequest(BaseModel):
     text: str = Field(max_length=20_000)
     quote: str = Field(default="", max_length=20_000)
     page: int | None = Field(default=None, ge=1)
+
+
+class RereadRequest(BaseModel):
+    source_id: str = Field(max_length=300)
 
 
 class ChatRequest(BaseModel):
@@ -189,8 +198,22 @@ def create_app(
         path = metadata.get("latest_path") or metadata.get("path")
         return kind == "paper" and not (isinstance(path, str) and on_disk(path).is_file())
 
+    def outdated(summary: dict[str, Any], missing: bool) -> bool:
+        """A paper another version of the PDF reader read, which reading again would improve."""
+        reader = getattr(getattr(ingester, "pdf_extractor", None), "name", None)
+        return (
+            summary["kind"] == "paper"
+            and not missing
+            and reader is not None
+            and summary["text_extractor"] != reader
+        )
+
     @router.get("/sources")
     def list_sources() -> list[dict[str, Any]]:
+        rows = [
+            (summary, file_missing(summary["kind"], summary["metadata"]))
+            for summary in store.list_source_summaries()
+        ]
         return [
             {
                 "id": summary["id"],
@@ -202,11 +225,12 @@ def create_app(
                 "latest_revision_created_at": summary["latest_revision_created_at"],
                 "added_at": summary["created_at"],
                 "incomplete": summary["incomplete"],
-                "file_missing": file_missing(summary["kind"], summary["metadata"]),
+                "file_missing": missing,
+                "outdated": outdated(summary, missing),
                 "page_count": summary["metadata"].get("page_count"),
                 "pages_without_text": summary["metadata"].get("pages_without_text"),
             }
-            for summary in store.list_source_summaries()
+            for summary, missing in rows
         ]
 
     def source_pdf(source_id: str) -> Path:
@@ -798,6 +822,40 @@ def create_app(
         # After the ingest, so it is recorded even when the file was already in the library.
         store.set_metadata_field(result.source_id, "origin", paper.origin)
         return {**result.model_dump(mode="json"), "title": paper.title, "origin": paper.origin}
+
+    @router.post("/sources/reread")
+    def reread_source(payload: RereadRequest) -> dict[str, Any]:
+        """Read a paper's PDF again, for what this version reads better (step 62)."""
+        path = source_pdf(payload.source_id)
+        try:
+            with ingest_turn():
+                return ingester.ingest_path(path).model_dump(mode="json")
+        except (EmptyDocumentError, UnreadablePDFError) as exc:
+            raise HTTPException(status_code=422, detail=exc.for_file(path.name)) from exc
+
+    @router.get("/library/backup")
+    def back_up_library() -> FileResponse:
+        """The library and the settings as one zip, with how to put them back."""
+        name = f"rca-backup-{datetime.now():%Y-%m-%d}"
+        handle, raw = tempfile.mkstemp(prefix="rca-backup-", suffix=".zip")
+        os.close(handle)
+        made = Path(raw)
+        try:
+            # In an ingest's turn, so the three stores are copied as one library.
+            with ingest_turn():
+                write_backup(made, cfg, upload_dir, name)
+        except BaseException as exc:
+            made.unlink(missing_ok=True)
+            if isinstance(exc, (OSError, sqlite3.Error)):
+                detail = f"The backup could not be made: {exc}"
+                raise HTTPException(status_code=507, detail=detail) from exc
+            raise
+        return FileResponse(
+            made,
+            media_type="application/zip",
+            filename=f"{name}.zip",
+            background=BackgroundTask(made.unlink, missing_ok=True),
+        )
 
     @router.post("/passages/locate")
     def locate_passage(payload: LocateRequest) -> dict[str, Any]:

@@ -436,6 +436,14 @@ class GraphStore:
                         ORDER BY r.revision_number DESC
                         LIMIT 1
                     ) AS latest_revision_created_at,
+                    -- What the current text was read with; an "unchanged" revision wrote none.
+                    (
+                        SELECT json_extract(r.metadata, '$.text_extractor')
+                        FROM source_revisions AS r
+                        WHERE r.source_id = n.id
+                        ORDER BY r.ingest_status = 'unchanged', r.revision_number DESC
+                        LIMIT 1
+                    ) AS text_extractor,
                     EXISTS (
                         SELECT 1 FROM source_revisions AS r
                         WHERE r.revision_id = json_extract(n.metadata, '$.current_revision_id')
@@ -459,6 +467,7 @@ class GraphStore:
                     "metadata": metadata,
                     "created_at": row["created_at"],
                     "chunk_count": row["chunk_count"],
+                    "text_extractor": row["text_extractor"],
                     "latest_revision_created_at": (
                         datetime.fromisoformat(created).isoformat() if created else None
                     ),
