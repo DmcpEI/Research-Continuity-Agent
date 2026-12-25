@@ -4,6 +4,16 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
+In short:
+- **A new app.** One sidebar (Ask, Library, Tasks, Settings), light and dark. Answers cite numbered passages; each opens on its page of the paper with the words marked. Notes and experiments are added in the Library like papers, and settings are changed in the app.
+- **More answers about the paper you name.** A question about one paper reads only that paper, tables keep their column names, and RCA says which paper it understood, or that your library has none by that name.
+- **It says less that it cannot show.** Every citation is checked against its passage; an answer with a gap says so; a refused answer is not shown.
+- **Nothing leaves the computer unasked.** Answers load no images, fonts come with the app, and Chroma's usage reports are off.
+
+To upgrade: nothing has to be done, and ids stay the same. Papers added before have no page numbers until they are read again: Settings, Library, after a backup. API clients: see "Changed" and "Removed".
+
 ### Security
 - Chroma's anonymous usage reports are off in the code. They were off only through `.env.example` and the Docker image, so an installation without a `.env` file had them on.
 - Answers no longer load images. An answer that contained a Markdown image made the browser fetch its address, so text hidden in a PDF could have made the model send what you asked to another server. The image's description is shown instead. Found in review; no case seen.
