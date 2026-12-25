@@ -312,6 +312,15 @@ class GraphStore:
             ).fetchone()
         return self._row_to_revision(row)
 
+    def list_files(self) -> list[tuple[str, str, str | None]]:
+        """Every file read: its source, its path, and the hash of what was last read there."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT source_id, path, file_sha256, max(revision_number)"
+                " FROM source_revisions GROUP BY source_id, path"
+            ).fetchall()
+        return [(row["source_id"], row["path"], row["file_sha256"]) for row in rows]
+
     def move_file(self, source_id: str, old: str, new: str) -> None:
         """The file a source was read from is now at another path."""
         with self.connect() as connection:

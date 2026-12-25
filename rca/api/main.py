@@ -116,21 +116,18 @@ class ModelSelectionRequest(BaseModel):
 
 def _follow_uploads(store: GraphStore, upload_dir: Path) -> None:
     """A library put back in another folder (a new computer) names its uploads where they were:
-    point each at the file of its name here, unless the old one is there and is another file."""
-    for source in store.list_source_summaries():
-        stored = Path(str(source["metadata"].get("latest_path") or ""))
-        here = upload_dir / stored.name
+    point each at the file of its name here, if that is the file that was read."""
+    for source_id, path, file_sha256 in store.list_files():
+        stored, here = Path(path), upload_dir / Path(path).name
         if stored.parent.parts[-2:] != (".rca", "uploads") or stored.parent == upload_dir:
             continue
         try:
-            if not here.is_file() or store.find_revision_by_path(str(here)):
-                continue
-            read_from = source["metadata"].get("file_sha256")
-            if stored.exists() and IngestFlow._file_sha256(here) != read_from:
-                continue
-        except OSError:
-            continue
-        store.move_file(source["id"], str(stored), str(here))
+            # By its bytes: another paper's file can have the name, and would go when this one is
+            # removed. A paper read before these were kept is listed without its PDF instead.
+            if file_sha256 and here.is_file() and IngestFlow._file_sha256(here) == file_sha256:
+                store.move_file(source_id, path, str(here))
+        except (OSError, sqlite3.Error) as exc:  # the library still opens
+            logger.warning("Could not look for %s in %s: %s", stored.name, upload_dir, exc)
 
 
 def create_app(

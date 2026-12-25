@@ -361,14 +361,46 @@ def test_a_backup_put_back_on_another_computer_finds_its_files(
     assert (tmp_path / "old/.rca/uploads/bags.pdf").exists() == old_is_there
 
 
+@pytest.mark.parametrize("old_is_there", [False, True])
 def test_a_library_without_its_files_does_not_take_another_file_of_that_name(
-    tmp_path: Path,
+    tmp_path: Path, old_is_there: bool
 ) -> None:
     old = Library(tmp_path / "old")
     paper = old.add("bags.pdf", BAGS)
     uploads = tmp_path / "new/.rca/uploads"
     uploads.mkdir(parents=True)
-    (uploads / "bags.pdf").write_bytes(make_pdf(["Another paper."]))
+    other = make_pdf(["Another paper."])
+    (uploads / "bags.pdf").write_bytes(other)
     places = old.settings.model_dump(include={"graph_db_path", "vector_dir"})
+    if not old_is_there:
+        (old.data / "uploads/bags.pdf").unlink()
     again = Library(tmp_path / "new", **places)
-    assert again.client.get(f"/sources/{paper}/pdf").content == BAGS
+    assert again.source(paper)["file_missing"] != old_is_there
+    again.client.delete(f"/sources/{paper}")
+    assert (uploads / "bags.pdf").read_bytes() == other
+
+
+def test_a_paper_added_from_disk_too_still_finds_its_upload_after_a_move(tmp_path: Path) -> None:
+    old = Library(tmp_path / "old")
+    paper = old.add("bags.pdf", BAGS)
+    disk = tmp_path / "bags on disk.pdf"
+    disk.write_bytes(BAGS)
+    old.flow.ingest_path(disk)
+    shutil.move(tmp_path / "old", tmp_path / "new")
+    SharedSystemClient.clear_system_cache()
+    again = Library(tmp_path / "new")
+    again.client.delete(f"/sources/{paper}")
+    assert list((tmp_path / "new/.rca/uploads").iterdir()) == []
+    assert disk.exists()
+
+
+def test_the_app_starts_when_a_moved_library_cannot_be_written(tmp_path: Path, monkeypatch) -> None:
+    Library(tmp_path / "old").add("bags.pdf", BAGS)
+    shutil.move(tmp_path / "old", tmp_path / "new")
+    SharedSystemClient.clear_system_cache()
+
+    def locked(*_):
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr(GraphStore, "move_file", locked)
+    assert len(Library(tmp_path / "new").client.get("/sources").json()) == 1
