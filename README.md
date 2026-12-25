@@ -4,7 +4,7 @@
 
 RCA answers questions about your own research papers with a small local model, cites the passage it used, and says "not in your papers" when that is the truth. It ingests PDFs into a SQLite graph plus a Chroma vector index, retrieves with BM25, dense search, graph expansion and a cross-encoder, and runs fully local on Ollama (`qwen3.5:4b`, 4 GB). It was built as the research memory for work on structured perception for robotic grocery bagging.
 
-![An answer with four numbered passages under it. The fourth is open beside it on page 7 of the paper, its words marked in yellow.](docs/images/ask.png)
+![The question "Does constrained decoding improve accuracy on downstream tasks in JSONSchemaBench?", its answer with three numbered citations, and beside it page 3 of the paper with the sentence behind the first one marked in yellow.](docs/images/ask.png)
 
 Click a number to read the passage it stands for, on its page, with the words marked. Papers, notes and experiment files are added in the Library:
 
