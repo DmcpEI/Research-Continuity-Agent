@@ -12,11 +12,12 @@ let lastZoom = 1; // kept for the next paper
 /** The pages of a paper, and where a passage stands in it: null while looking, an error when the PDF
  * cannot be shown. */
 export function usePlace(sourceId: string, hasPages: boolean, passage?: OpenPassage): PassagePlace | Error | null {
-  const [place, setPlace] = useState<PassagePlace | Error | null>(null);
+  const [answer, setAnswer] = useState<{ sourceId: string; passage?: OpenPassage; place: PassagePlace | Error }>();
 
   useEffect(() => {
     let current = true;
-    setPlace(null);
+    const setPlace = (place: PassagePlace | Error) => current && setAnswer({ sourceId, passage, place });
+    setAnswer(undefined);
     if (!hasPages) {
       return;
     }
@@ -24,18 +25,20 @@ export function usePlace(sourceId: string, hasPages: boolean, passage?: OpenPass
       ? locatePassage({ source_id: sourceId, text: passage.text, quote: passage.quote, page: passage.page })
       : getPages(sourceId)
     )
-      .then((found) => current && setPlace(found))
-      .catch((reason: unknown) => current && setPlace(reason instanceof Error ? reason : new Error(String(reason))));
+      .then(setPlace)
+      .catch((reason: unknown) => setPlace(reason instanceof Error ? reason : new Error(String(reason))));
     return () => {
       current = false;
     };
   }, [sourceId, hasPages, passage]);
 
-  return place;
+  // Never the pages of the paper before, not even for the one render until the effect has run.
+  return hasPages && answer?.sourceId === sourceId && answer.passage === passage ? answer.place : null;
 }
 
-/** The point of the paper in the middle of the view: a page, and how far down and across it. */
-type Spot = { page: number; down: number; across: number };
+/** The point of the paper in the middle of the view: a page, and how far down and across it. At the
+ * very top it is the top that stays. */
+type Spot = { page: number; down: number; across: number; isTop: boolean };
 
 function spotInView(view: HTMLElement): Spot | null {
   const middle = view.scrollTop + view.clientHeight / 2;
@@ -47,27 +50,30 @@ function spotInView(view: HTMLElement): Spot | null {
         page: pages.indexOf(page),
         down: (middle - page.offsetTop) / page.offsetHeight,
         across: (view.scrollLeft + view.clientWidth / 2 - page.offsetLeft) / page.offsetWidth,
+        isTop: view.scrollTop <= 0,
       }
     : null;
 }
 
-function showSpot(view: HTMLElement, { page: index, down, across }: Spot) {
+function showSpot(view: HTMLElement, { page: index, down, across, isTop }: Spot) {
   const page = view.children[index] as HTMLElement | undefined;
   if (page) {
-    view.scrollTop = page.offsetTop + down * page.offsetHeight - view.clientHeight / 2;
+    view.scrollTop = isTop ? 0 : page.offsetTop + down * page.offsetHeight - view.clientHeight / 2;
     view.scrollLeft = page.offsetLeft + across * page.offsetWidth - view.clientWidth / 2;
   }
 }
 
-/** The page that takes most of the view. Of several whole ones: the one gone to, the last at the end
- * of the paper, else the first. */
+/** The page that takes most of the view; the one gone to while it is whole in view. Of several that
+ * take as much: the last at the end of the paper, else the first. */
 function pageInView(view: HTMLElement, goneTo: number): number {
   const bottom = view.scrollTop + view.clientHeight;
-  const shown = ([...view.children] as HTMLElement[]).map(
+  const pages = [...view.children] as HTMLElement[];
+  const shown = pages.map(
     ({ offsetTop, offsetHeight }) => Math.min(bottom, offsetTop + offsetHeight) - Math.max(view.scrollTop, offsetTop),
   );
   const most = Math.max(...shown) - 1; // a pixel of rounding
-  if (shown[goneTo - 1] >= most) {
+  const asked = pages[goneTo - 1];
+  if (asked && shown[goneTo - 1] >= Math.min(most, asked.offsetHeight - 1)) {
     return goneTo;
   }
   const isAtEnd = view.scrollTop > 0 && bottom >= view.scrollHeight - 1;
@@ -78,18 +84,21 @@ type PaperPagesProps = {
   sourceId: string;
   passage?: OpenPassage;
   place: PassagePlace | Error | null;
+  /** The page in view, from 1. */
+  page: number;
+  onPage: (page: number) => void;
 };
 
 /** The pages of a paper as pictures; with a passage, open where it stands, with its words marked. */
-export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
+export function PaperPages({ sourceId, passage, place, page, onPage }: PaperPagesProps) {
   const view = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLElement>(null);
   const spot = useRef<Spot | null>(null);
   const goneTo = useRef(0);
   const width = useRef(0); // of the view, when the spot was last taken or shown
   const [zoom, setZoom] = useState(lastZoom);
   const [viewWidth, setViewWidth] = useState(0);
-  const [inView, setInView] = useState(1);
   const [typed, setTyped] = useState<string | null>(null);
 
   const isShown = !(place instanceof Error);
@@ -121,16 +130,27 @@ export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
 
   useEffect(() => {
     spot.current = null;
-    goneTo.current = 0;
+    goneTo.current = first;
     if (view.current) {
       view.current.scrollTop = 0;
+      view.current.scrollLeft = 0;
+      width.current = view.current.clientWidth; // the pages can bring a scrollbar that takes room
+      if (passage && target.current) {
+        // Words wider than the view are read from their start.
+        const isWider = target.current.offsetWidth > view.current.clientWidth;
+        target.current.scrollIntoView({ block: 'center', inline: isWider ? 'start' : 'center' });
+      }
     }
-    if (passage) {
-      target.current?.scrollIntoView({ block: 'center', inline: 'center' });
-    }
-    setInView(1);
+    onPage(first);
     handleScroll();
   }, [place]);
+
+  // The next number typed replaces the one shown, also right after a jump.
+  useLayoutEffect(() => {
+    if (typed === null && document.activeElement === box.current) {
+      box.current?.select();
+    }
+  }, [page, typed]);
 
   if (place instanceof Error) {
     const gone = place instanceof ApiError && place.status === 404;
@@ -145,9 +165,10 @@ export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
 
   function handleScroll() {
     // In a view that has just changed width the browser moved the pages, not the reader.
-    if (view.current && view.current.clientHeight > 0 && (!width.current || width.current === view.current.clientWidth)) {
+    const isSettled = !width.current || width.current === view.current?.clientWidth;
+    if (view.current?.firstChild && view.current.clientHeight > 0 && isSettled) {
       spot.current = spotInView(view.current);
-      setInView(pageInView(view.current, goneTo.current));
+      onPage(pageInView(view.current, goneTo.current));
     }
   }
 
@@ -163,9 +184,8 @@ export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
     event.preventDefault();
     const number = Number.parseInt(typed ?? '', 10);
     if (number > 0) {
-      const page = Math.min(number, pages.length);
-      goneTo.current = page;
-      view.current?.children[page - 1]?.scrollIntoView({ block: 'start' });
+      goneTo.current = Math.min(number, pages.length);
+      view.current?.children[goneTo.current - 1]?.scrollIntoView({ block: 'start' });
       handleScroll(); // also when it was in view already, and nothing scrolled
     }
     setTyped(null);
@@ -186,8 +206,11 @@ export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
               inputMode="numeric"
               onBlur={handleGoTo}
               onChange={(event) => setTyped(event.target.value)}
+              onClick={() => typed === null && box.current?.select()}
               onFocus={(event) => event.target.select()}
-              value={typed ?? (pages.length > 0 ? inView : '')}
+              onKeyDown={(event) => event.key === 'Escape' && setTyped(null)}
+              ref={box}
+              value={typed ?? (pages.length > 0 ? page : '')}
             />
           </label>{' '}
           of {pages.length || '…'}
@@ -210,13 +233,16 @@ export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
           : !passage
             ? ''
             : found.length > 0
-              ? `Marked on page ${found.map(({ page }) => page).join(' and ')} of ${pages.length}.`
+              ? `Marked on page ${found.map((place) => place.page).join(' and ')} of ${pages.length}.`
               : 'This passage was not found in the PDF, so nothing is marked.'}
       </p>
       <div
         aria-label="Pages"
         className="paper-pages"
-        onScroll={handleScroll}
+        onScroll={() => {
+          setTyped(null); // reading on: a number left in the box must not pull back later
+          handleScroll();
+        }}
         ref={view}
         role="region"
         style={{ '--zoom': zoom } as CSSProperties}
@@ -224,7 +250,7 @@ export function PaperPages({ sourceId, passage, place }: PaperPagesProps) {
       >
         {pages.map(({ width, height }, index) => {
           const number = index + 1;
-          const boxes = found.find(({ page }) => page === number)?.boxes ?? [];
+          const boxes = found.find((place) => place.page === number)?.boxes ?? [];
           return (
             <figure
               className="paper-page"

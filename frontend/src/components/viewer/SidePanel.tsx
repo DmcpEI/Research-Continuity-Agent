@@ -1,10 +1,11 @@
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 
 type Kind = 'source' | 'passages';
 
 const NARROWEST = 240;
-// The sidebar (224 px) and 320 px of the page beside it stay; as --panel-widest in the stylesheet.
-const widest = () => Math.max(NARROWEST, window.innerWidth - 544);
+// The sidebar (224 px) and 320 px of the page beside it stay, or 55% of a small window; as
+// --panel-widest in the stylesheet.
+const widest = () => Math.round(Math.max(NARROWEST, window.innerWidth * 0.45, window.innerWidth - 544));
 
 // Kept while no panel is open, and shared by the pages.
 const lastWidth: Partial<Record<Kind, number>> = {};
@@ -29,10 +30,17 @@ type SidePanelProps = {
 /** The panel at the right edge of a page: a header, and a body that scrolls by itself. */
 export function SidePanel({ kind, label, header, hidden, isFullWidth = false, children }: SidePanelProps) {
   const [chosen, setChosen] = useState(() => lastWidth[kind] ?? startWidth[kind]());
-  const width = Math.min(chosen, widest()); // the window can be smaller than when it was chosen
+  const [limit, setLimit] = useState(widest);
+  const width = Math.min(chosen, limit); // the window can be smaller than when it was chosen
+
+  useEffect(() => {
+    const handleWindowResize = () => setLimit(widest());
+    window.addEventListener('resize', handleWindowResize);
+    return () => window.removeEventListener('resize', handleWindowResize);
+  }, []);
 
   const resize = (next: number) => {
-    lastWidth[kind] = Math.min(widest(), Math.max(NARROWEST, next));
+    lastWidth[kind] = Math.min(limit, Math.max(NARROWEST, next));
     setChosen(lastWidth[kind]);
   };
 
@@ -68,7 +76,7 @@ export function SidePanel({ kind, label, header, hidden, isFullWidth = false, ch
         <div
           aria-label="Width of the panel"
           aria-orientation="vertical"
-          aria-valuemax={widest()}
+          aria-valuemax={limit}
           aria-valuemin={NARROWEST}
           aria-valuenow={Math.round(width)}
           className="source-panel-resize-handle"

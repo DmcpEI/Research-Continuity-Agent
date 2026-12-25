@@ -70,8 +70,10 @@
 
   --sidebar: 224px;
   --beside-sidebar: calc(100vw - var(--sidebar));
-  /* The sidebar and 320 px of the page stay beside a panel; as widest() in SidePanel.tsx. */
-  --panel-widest: max(240px, 100vw - 544px);
+  /* The sidebar and 320 px of the page stay beside a panel, or 55% of a small window; as widest() in
+     SidePanel.tsx. */
+  --panel-widest: max(240px, 45vw, 100vw - 544px);
+  --text-side: max(var(--s-1), 50% - 360px); /* keeps a text at most 720 px wide, in the middle */
   --shadow-float: 0 8px 24px light-dark(rgb(22 25 26 / 0.16), rgb(0 0 0 / 0.5));
 
   /* Motion */

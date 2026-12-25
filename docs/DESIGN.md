@@ -171,9 +171,9 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   the browser, which can search it and copy from it.
 - Over the pages: the page in view, which can be typed, and the zoom (100 to 300%, kept for the next
   paper). At 100% a page fits the panel and is at most 960 px wide. What is read stays in the middle when
-  the zoom or the width changes.
+  the zoom or the width changes. "Open PDF" opens at the page in view.
 - The panel of a source opens at 45% of the window (at most 760 px) and can take all but the sidebar and
-  320 px. "Full width" lays it over the page, which keeps its place. The edge shows a grip; it is dragged,
+  320 px (in a small window, 45%). "Full width" lays it over the page, which keeps its place. The edge shows a grip; it is dragged,
   or moved with the arrow keys.
 - Pressing a number lights its passage and moves the focus there; the passage's number goes back.
 - A new question goes to the top of the page. The page then stays still while the answer grows.

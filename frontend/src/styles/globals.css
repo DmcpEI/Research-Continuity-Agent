@@ -1125,7 +1125,7 @@ button.note-number {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--s-1);
+  padding: var(--s-1) var(--text-side);
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -167,6 +167,7 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
       {openSourceId ? (
         <SourcePanel
           isOverPassages={hasPanel}
+          key={active.id} // each conversation opens beside its paper, not under it
           onClose={() => openSource(null)}
           passage={cited?.sourceId === openSourceId ? cited.passage : undefined}
           sourceId={openSourceId}

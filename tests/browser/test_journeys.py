@@ -164,6 +164,41 @@ def test_a_paper_is_read_from_the_library_and_keeps_its_place(page: Page, tmp_pa
     assert page.run(number) == str(count)
 
 
+def test_a_passage_stays_in_view_beside_a_scrollbar_that_takes_room(
+    page: Page, tmp_path: Path
+) -> None:
+    """As with a mouse on macOS, and on Windows and Linux; this browser hides its own."""
+    texts = [f"Part {n} is about belt {n * 7} and arm {n * 13}. " * 25 for n in range(1, 12)]
+    texts[7] = f"{FACT} " + texts[7]
+    add(page, tmp_path, "bagger.pdf", make_pdf(texts))
+    page.sees("Added 1 of 1 file.")
+    page.run("""(() => {
+      const style = document.createElement('style');
+      style.textContent = '.paper-pages { overflow-y: auto; } .paper-pages:has(figure)'
+        + ' { border-right: 15px solid transparent; }';
+      document.head.append(style);
+    })()""")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage from 1 paper.")
+    page.click("aside button", "Open bagger, p")
+    page.sees("Marked on page 8 of 11.")
+    in_view = """(() => {
+      const view = document.querySelector('.paper-pages').getBoundingClientRect();
+      const mark = document.querySelector('.page-mark').getBoundingClientRect();
+      return mark.top >= view.top && mark.bottom <= view.bottom;
+    })()"""
+    for press in (None, "Full width", "+", "+", "Side by side", "−", "−"):
+        if press:
+            page.click(".source-panel button", press)
+        page.run("new Promise((done) => setTimeout(done, 300))")
+        assert page.run(in_view), press
+        assert page.run("document.querySelector('.paper-bar input').value") == "8", press
+        # The question under a paper in full width can be neither seen nor reached.
+        under = page.run(f"getComputedStyle(document.querySelector({QUESTION!r})).visibility")
+        is_full = page.run("document.querySelector('.is-full-width') !== null")
+        assert under == ("hidden" if is_full else "visible"), press
+
+
 def test_notes_are_kept_apart_updated_and_removed(page: Page, tmp_path: Path) -> None:
     add(page, tmp_path, "C++ notes.md", "The gripper code is slow.")
     page.sees("Added 1 of 1 file.")

@@ -22,7 +22,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper && !fileMissing, passage);
   const [isFullWidth, setIsFullWidth] = useState(false);
-  const page = (place instanceof Error ? undefined : place?.found[0]?.page) ?? passage?.page;
+  const [page, setPage] = useState(1);
   const openedFrom = useRef<Element | null>(null);
   const close = useRef<HTMLButtonElement | null>(null);
   const wasOverPassages = useRef(isOverPassages);
@@ -67,7 +67,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
           {isPaper && !fileMissing && !(place instanceof Error) ? (
             <a
               className="source-panel-link"
-              href={`${getPdfUrl(sourceId)}${page ? `#page=${page}` : ''}`}
+              href={`${getPdfUrl(sourceId)}${page > 1 ? `#page=${page}` : ''}`}
               rel="noreferrer"
               target="_blank"
             >
@@ -103,7 +103,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
           sourceId={sourceId}
         />
       ) : (
-        <PaperPages passage={passage} place={place} sourceId={sourceId} />
+        <PaperPages onPage={setPage} page={page} passage={passage} place={place} sourceId={sourceId} />
       )}
     </SidePanel>
   );

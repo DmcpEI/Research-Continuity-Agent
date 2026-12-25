@@ -53,11 +53,25 @@ def _png(width: int, height: int, stride: int, rgb: bytes) -> bytes:
     )
 
 
+def _sizes(document: Any) -> list[dict[str, float]]:
+    """The size of every page. A damaged one keeps its place, as big as a letter page, so that the
+    others can be read."""
+    import pypdfium2 as pdfium
+
+    sizes = []
+    for index in range(len(document)):
+        try:
+            width, height = document.get_page_size(index)
+        except pdfium.PdfiumError:
+            width, height = 612.0, 792.0
+        sizes.append({"width": width, "height": height})
+    return sizes
+
+
 def page_sizes(path: Path) -> list[dict[str, float]]:
     """The width and height of every page, in points."""
     with _open(path) as document:
-        sizes = [document.get_page_size(index) for index in range(len(document))]
-    return [{"width": width, "height": height} for width, height in sizes]
+        return _sizes(document)
 
 
 def page_png(path: Path, number: int, scale: float = 2) -> bytes | None:
@@ -187,7 +201,7 @@ def locate(
     wanted = _key(passage)[0]
     wanted_quote = _key(quote)[0]
     with _open(path) as document:
-        sizes = [document.get_page_size(index) for index in range(len(document))]
+        sizes = _sizes(document)
         order = sorted(
             range(len(sizes)),
             key=lambda index: (
@@ -251,4 +265,4 @@ def locate(
                 page.close()
                 if boxes:
                     found.append({"page": index + 1, "boxes": boxes})
-    return {"pages": [{"width": w, "height": h} for w, h in sizes], "found": found}
+    return {"pages": sizes, "found": found}

@@ -141,8 +141,9 @@ describe('A passage in its source (step 60)', () => {
   });
 });
 
-/** jsdom has no layout: pages of 400 x 500 at 100%, 10 apart, in a view of the size given. */
-function layOut(view: { width: number; height: number }) {
+/** jsdom has no layout: pages of 400 x 500 at 100%, 10 apart, in a view of the size given. Page 3 can
+ * be a low one. */
+function layOut(view: { width: number; height: number; third?: number }) {
   const zoom = (element: HTMLElement) =>
     Number((element.closest('.paper-pages') as HTMLElement | null)?.style.getPropertyValue('--zoom'));
   const index = (element: HTMLElement) => [...(element.parentElement?.children ?? [])].indexOf(element);
@@ -151,16 +152,17 @@ function layOut(view: { width: number; height: number }) {
     clientHeight: () => view.height,
     offsetLeft: () => 0,
     offsetWidth() {
-      return 400 * zoom(this);
+      return this.className === 'page-mark' ? 300 * zoom(this) : 400 * zoom(this);
     },
     offsetHeight() {
-      return 500 * zoom(this);
+      return (index(this) === 2 ? (view.third ?? 500) : 500) * zoom(this);
     },
     offsetTop() {
-      return index(this) * (500 * zoom(this) + 10);
+      const before = [...(this.parentElement?.children ?? [])].slice(0, index(this)) as HTMLElement[];
+      return before.reduce((top, page) => top + page.offsetHeight + 10, 0);
     },
     scrollHeight() {
-      return this.children.length * (500 * zoom(this) + 10);
+      return ([...this.children] as HTMLElement[]).reduce((top, page) => top + page.offsetHeight + 10, 0);
     },
   };
   const kept = Object.keys(sizes).map((name) => {
@@ -171,8 +173,9 @@ function layOut(view: { width: number; height: number }) {
   });
   const { scrollIntoView } = Element.prototype;
   Element.prototype.scrollIntoView = function (this: HTMLElement) {
-    const list = this.parentElement as HTMLElement;
-    list.scrollTop = Math.min(this.offsetTop, list.scrollHeight - list.clientHeight);
+    const page = this.closest('.paper-page') as HTMLElement;
+    const list = page.parentElement as HTMLElement;
+    list.scrollTop = Math.min(page.offsetTop, list.scrollHeight - list.clientHeight);
   };
   return () => {
     kept.forEach((restore) => restore());
@@ -186,7 +189,7 @@ describe('Reading a paper (step 63d)', () => {
     restore();
     vi.restoreAllMocks();
   });
-  const read = async (view: { width: number; height: number }) => {
+  const read = async (view: { width: number; height: number; third?: number }) => {
     restore = layOut(view);
     serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }) });
     const { unmount } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
@@ -239,6 +242,86 @@ describe('Reading a paper (step 63d)', () => {
     await user.type(number, '99');
     await user.tab(); // leaving the box goes there too
     expect(number).toHaveValue('5');
+  });
+
+  it('takes a second number in place of the first, and forgets one that was left there', async () => {
+    const { number, pages, scrollTo, user } = await read({ width: 400, height: 600 });
+    await user.click(number);
+    await user.keyboard('2{Enter}');
+    await user.keyboard('4{Enter}');
+    expect(number).toHaveValue('4');
+
+    await user.keyboard('2');
+    scrollTo(0); // reading on instead
+    await user.click(pages);
+    expect(number).toHaveValue('1');
+
+    await user.click(number);
+    await user.keyboard('3{Escape}');
+    expect(number).toHaveValue('1');
+    await user.tab();
+    expect(pages.scrollTop).toBe(0);
+  });
+
+  it('says the page gone to also when the next one is larger', async () => {
+    const { number, scrollTo, user } = await read({ width: 400, height: 600, third: 200 });
+    await user.type(number, '3{Enter}'); // 200 of it, 390 of the next
+    expect(number).toHaveValue('3');
+    scrollTo(1020 + 150);
+    expect(number).toHaveValue('4');
+  });
+
+  it('gives the browser the page in view', async () => {
+    const { scrollTo } = await read({ width: 400, height: 600 });
+    scrollTo(3 * 510);
+    expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=4');
+  });
+
+  it('keeps the top when it is at the top', async () => {
+    const { pages, user } = await read({ width: 400, height: 600 });
+    await user.click(button('Zoom in'));
+    expect(pages.scrollTop).toBe(0);
+    await user.click(button('Zoom out'));
+  });
+
+  it('opens a passage at its page, from the start of words wider than the view', async () => {
+    restore = layOut({ width: 400, height: 1100 });
+    const into = vi.spyOn(Element.prototype, 'scrollIntoView');
+    serve({ '/passages/locate': () => json(PLACE), '/source-pages/src:pdf/b': () => json({ ...PLACE, found: [] }) });
+    const { rerender } = render(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
+    await screen.findByText('Marked on page 4 of 5.');
+    expect(into).toHaveBeenLastCalledWith({ block: 'center', inline: 'center' });
+    expect(screen.getByRole('textbox', { name: 'Page' })).toHaveValue('4');
+    await userEvent.click(button('Zoom in'));
+    await userEvent.click(button('Zoom in')); // the words are 450 wide now
+
+    // The next paper starts at its top, and is never asked for the pages of this one.
+    rerender(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/b" />);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    await screen.findAllByRole('img');
+    expect(screen.getByRole('textbox', { name: 'Page' })).toHaveValue('1');
+
+    rerender(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
+    await screen.findByText('Marked on page 4 of 5.');
+    expect(into).toHaveBeenLastCalledWith({ block: 'center', inline: 'start' });
+    await userEvent.click(button('Zoom out'));
+    await userEvent.click(button('Zoom out'));
+  });
+
+  it('never asks for the pages of the paper before', async () => {
+    const asked: string[] = [];
+    const set = vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, name, value) {
+      if (this instanceof HTMLImageElement && name === 'src') asked.push(String(value));
+      this.setAttributeNS(null, name, value);
+    });
+    const one = { pages: [PLACE.pages[0]], found: [] };
+    serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }), '/source-pages/src:pdf/b': () => json(one) });
+    const { rerender } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(5));
+    rerender(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/b" />);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(1));
+    set.mockRestore();
+    expect(asked.filter((url) => url.includes('src:pdf/b'))).toEqual(['/api/sources/src:pdf/b/pages/1']);
   });
 
   it('zooms around what is in the middle, asks for sharper pages, and stays so for the next paper', async () => {

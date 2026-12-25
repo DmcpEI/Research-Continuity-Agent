@@ -70,6 +70,24 @@ describe('Conversation-scoped citation state', () => {
     expect(openSource()).toContain('/src:conv-a/pdf');
   });
 
+  it('opens another conversation beside its paper, not under it', async () => {
+    const user = userEvent.setup();
+    const stamp = new Date().toISOString();
+    window.localStorage.setItem(
+      'rca-conversations',
+      JSON.stringify({
+        conversations: ['a', 'b'].map((id) => ({ id, title: id, timestamp: stamp, messageCount: 0 })),
+        messagesByConversation: oneQuestionIn(['a', 'b']),
+        selectedSourceByConversation: { a: 'src:pdf/same', b: 'src:pdf/same' },
+        activeConversationId: 'a',
+      }),
+    );
+    render(<AskPage />);
+    await user.click(screen.getByRole('button', { name: 'Full width' }));
+    await user.click(screen.getByRole('button', { name: 'b' }));
+    expect(screen.getByRole('button', { name: 'Full width' })).toBeInTheDocument();
+  });
+
   it('keeps a closed source closed, and the same citation opens it again', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<AskPage />);

@@ -156,6 +156,16 @@ def test_a_page_as_a_picture(tmp_path: Path) -> None:
     assert page_sizes(path) == [{"width": 611, "height": 791}]
 
 
+def test_a_damaged_page_does_not_hide_the_others(tmp_path: Path) -> None:
+    path = _pdf(tmp_path, make_pdf([FIRST, SECOND]).replace(b"/Count 2", b"/Count 4"))
+    assert page_sizes(path) == [{"width": 612, "height": 792}] * 4
+    assert page_png(path, 2) is not None
+    assert page_png(path, 4) is None
+    result = locate(path, SECOND)
+    assert [page["page"] for page in result["found"]] == [2]
+    assert len(result["pages"]) == 4
+
+
 def test_a_huge_page_is_drawn_smaller(tmp_path: Path) -> None:
     path = _pdf(
         tmp_path, _with_xref(make_pdf([FIRST]).replace(b"[0 0 612 792]", b"[0 0 9000 6000]"))

@@ -52,7 +52,7 @@ describe('SourcePanel (step 56)', () => {
   };
 
   it('opens wide enough to read a page, and leaves room for the text beside it', async () => {
-    for (const [windowWidth, wide] of [[1440, 648], [1024, 461], [2400, 760], [500, 284]]) {
+    for (const [windowWidth, wide] of [[1440, 648], [1024, 461], [2400, 760], [800, 360], [500, 284]]) {
       window.innerWidth = windowWidth;
       const { unmount } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
       expect(Math.round(Number.parseFloat(panel().style.getPropertyValue('--panel-width')))).toBe(wide);
@@ -76,6 +76,23 @@ describe('SourcePanel (step 56)', () => {
     isWide(456);
     drag(500, 510); // no dead zone on the way back
     isWide(446);
+  });
+
+  it('has no dead zone after the window got smaller, and keeps 45% of a small one', async () => {
+    window.innerWidth = 1440;
+    await open();
+    drag(1000, 0);
+    isWide(896);
+    window.innerWidth = 1024;
+    fireEvent(window, new Event('resize'));
+    expect(handle()).toHaveAttribute('aria-valuenow', '480');
+    expect(handle()).toHaveAttribute('aria-valuemax', '480');
+    drag(500, 600);
+    isWide(380);
+    window.innerWidth = 800;
+    fireEvent(window, new Event('resize'));
+    drag(500, 0);
+    isWide(360);
   });
 
   it('changes its width with the arrow keys', async () => {
