@@ -12,6 +12,7 @@ from rca.extractors.pdf_extractor import PDFExtractor
 from rca.flows.ingest_flow import IngestFlow
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.store.vector_store import VectorStore
+from tests.pdf_fixtures import make_pdf
 
 
 def _settings_for(tmp_path: Path) -> Settings:
@@ -975,6 +976,54 @@ def test_a_rename_is_recognised_beside_another_note_with_the_same_text(tmp_path)
     assert (result.source_id, result.ingest_status) == ("src:note/a", "unchanged")
 
 
+def test_a_note_renamed_back_is_not_overwritten_by_a_new_one(tmp_path) -> None:
+    flow = _library(tmp_path)
+    a, b = tmp_path / "a.md", tmp_path / "b.md"
+    for text in ("One\n", "One\n\n"):  # one text, other bytes
+        a.write_text(text)
+        flow.ingest_path(a)
+    a.rename(b)
+    flow.ingest_path(b)
+    b.rename(a)
+    a.write_text("One\n")
+    flow.ingest_path(a)
+    b.write_text("New text")
+    assert flow.ingest_path(b).ingest_status == "created"
+    assert _texts(flow) == ["New text", "One"]
+
+
+def test_a_new_paper_under_a_renamed_papers_old_name_is_another_paper(tmp_path) -> None:
+    flow = _library(tmp_path)
+    old, new = tmp_path / "download.pdf", tmp_path / "smith.pdf"
+    old.write_bytes(make_pdf(["Bags seal porous boxes."]))
+    first = flow.ingest_path(old).source_id
+    old.rename(new)
+    assert flow.ingest_path(new).source_id == first
+    old.write_bytes(make_pdf(["Belts move crates."]))
+    second = flow.ingest_path(old)
+    assert (second.ingest_status, second.source_id != first) == ("created", True)
+    # Each one's next version goes to it.
+    new.write_bytes(make_pdf(["Bags seal porous boxes, twice."]))
+    old.write_bytes(make_pdf(["Belts move crates, slowly."]))
+    assert flow.ingest_path(new).source_id == first
+    assert flow.ingest_path(old).source_id == second.source_id
+    assert len(_texts(flow)) == 2
+
+
+def test_a_repository_named_by_two_dots_is_the_same_one(tmp_path, monkeypatch) -> None:
+    inside = tmp_path / "project" / "src"
+    inside.mkdir(parents=True)
+    note = tmp_path / "project" / "a.md"
+    note.write_text("One.")
+    flow = _library(tmp_path)
+    first = flow.ingest_path(note)
+    monkeypatch.chdir(inside)
+    again = flow.ingest_path("../a.md")
+    assert (again.source_id, again.ingest_status) == (first.source_id, "unchanged")
+    paths = [row.path for row in flow.graph_store.list_source_revisions(first.source_id)]
+    assert paths == [str(note)]
+
+
 def _shuffle_notes(folder: Path, seed: int, steps: int = 9) -> list[str]:
     """Write, rename and remove notes at random, adding each file that changed."""
     pick = random.Random(seed)
@@ -985,8 +1034,8 @@ def _shuffle_notes(folder: Path, seed: int, steps: int = 9) -> list[str]:
         what = pick.choice(["write", "write", "rename", "remove"]) if here else "write"
         file = folder / pick.choice(["a.md", "b.md", "c.md", "d.md"])
         if what == "write":
-            file.write_text(pick.choice(["One.", "Two."]))
-            done.append(f"{file.name} = {file.read_text()}")
+            file.write_text(pick.choice(["One.", "One.\n\n", "Two."]))
+            done.append(f"{file.name} = {file.read_text()!r}")
         else:
             old = pick.choice(here)
             done.append(f"{what} {old.name} {file.name}")
@@ -1002,7 +1051,7 @@ def _shuffle_notes(folder: Path, seed: int, steps: int = 9) -> list[str]:
                 if row["metadata"]["latest_path"] == str(note)
                 or flow.graph_store.list_source_revisions(row["id"])[-1].path == str(note)
             ]
-            if note.read_text() not in texts:
+            if note.read_text().strip() not in texts:
                 done.append(f"LOST {note.name}: {texts}")
                 return done
         sources = len(flow.graph_store.list_source_summaries())

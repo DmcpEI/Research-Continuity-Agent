@@ -5,6 +5,7 @@ from __future__ import annotations
 import bisect
 import hashlib
 import itertools
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -128,7 +129,7 @@ class IngestFlow:
     def ingest_path(self, path: str | Path, source_id: str | None = None) -> IngestResult:
         """Add a file, or the newer version of one. `source_id` says which source it belongs to
         when the caller knows; otherwise its path, name and text tell."""
-        source_path = Path(path).absolute()  # to be found again from any folder
+        source_path = Path(os.path.abspath(path))  # to be found again from any folder
         payload = self._extract(source_path)
         payload = _valid_unicode(payload)
         if not any(char.isalnum() for char in payload["content"]):
@@ -336,6 +337,8 @@ class IngestFlow:
         if not resolution.record_revision:
             return None
 
+        seen_at = self._seen_at(source_id)
+        renamed = seen_at and seen_at != str(source_path) and _is_gone(seen_at)
         return SourceRevision(
             source_id=source_id,
             revision_number=self.graph_store.next_revision_number(source_id),
@@ -345,7 +348,11 @@ class IngestFlow:
             title=payload["title"],
             file_sha256=file_sha256,
             content_sha256=content_sha256,
-            metadata={"matched_by": resolution.matched_by, **payload["metadata"]},
+            metadata={
+                "matched_by": resolution.matched_by,
+                **payload["metadata"],
+                **({"renamed_from": seen_at} if renamed else {}),
+            },
         )
 
     def _resolve_source(
@@ -377,7 +384,8 @@ class IngestFlow:
         file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, is_this)
         if file_match is not None:
             should_record = (
-                file_match.path != source_path_str or file_match.ingest_name != ingest_name
+                self._seen_at(file_match.source_id) != source_path_str
+                or file_match.ingest_name != ingest_name
             )
             return self._resolve_known_text(
                 file_match,
@@ -454,7 +462,18 @@ class IngestFlow:
             own = self.graph_store.find_revision_by_file_name(
                 ingest_name, kind, lambda path: _file_name(path) == name
             )
-        if own is not None and kind != "pdf":
+        if own is not None and kind == "pdf":
+            # A paper's copies share its source, and the next version of any of them is the paper's.
+            # Not after a rename: then a new file has this name.
+            for later in self.graph_store.list_source_revisions(own.source_id):
+                renamed_from = later.metadata.get("renamed_from")
+                if (
+                    later.revision_number > own.revision_number
+                    and renamed_from
+                    and _file_name(renamed_from) == name
+                ):
+                    return None, matched_by
+        elif own is not None:
             seen_at = self._seen_at(own.source_id)
             if seen_at and _file_name(seen_at) != name and not _is_gone(seen_at):
                 return None, matched_by
