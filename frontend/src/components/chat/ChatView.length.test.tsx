@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiChatResponse, sendChat } from '../../api/client';
-import { ChatView } from './ChatView';
+import { AskPage } from '../../test/AskPage';
 
 vi.mock('../../api/client', () => ({ sendChat: vi.fn(), getSources: vi.fn().mockResolvedValue([]) }));
 
@@ -12,7 +12,7 @@ function renderChat(defaultAnswerLength?: 'concise' | 'balanced' | 'detailed') {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ChatView defaultAnswerLength={defaultAnswerLength} />
+      <AskPage defaultAnswerLength={defaultAnswerLength} />
     </QueryClientProvider>,
   );
 }

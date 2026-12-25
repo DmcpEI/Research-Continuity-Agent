@@ -1,8 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import type { NavigateFunction } from 'react-router-dom';
-import { StatusBar } from './StatusBar';
+import { useState } from 'react';
+import { useConversations } from '../../hooks/useConversations';
+import { Sidebar } from './Sidebar';
+
+let openPicker: () => void = () => undefined;
+function Host() {
+  const [open, setOpen] = useState(false);
+  openPicker = () => act(() => setOpen(true)); // what the Tasks page does when a model is refused
+  return <Sidebar chats={useConversations()} onPickerOpenChange={setOpen} pickerOpen={open} />;
+}
 
 const FALLBACK_MESSAGE = 'VectorStore using JSON fallback after Chroma failure: RuntimeError: down';
 
@@ -18,7 +27,7 @@ function renderWithStatus(status: Record<string, unknown>) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/library']}>
-        <StatusBar />
+        <Host />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -26,7 +35,7 @@ function renderWithStatus(status: Record<string, unknown>) {
 
 const baseStatus = { papers: 1, chunks: 2, backend: 'ollama', model: 'gemma3:12b', ollama_connected: true };
 
-describe('StatusBar vector-store warning', () => {
+describe('Sidebar vector-store warning', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -34,32 +43,30 @@ describe('StatusBar vector-store warning', () => {
   it('shows a degraded badge with the backend message when the API reports a fallback', async () => {
     renderWithStatus({ ...baseStatus, vector_backend: 'json', warnings: [FALLBACK_MESSAGE] });
 
-    const summary = await screen.findByText('⚠ Vector search degraded');
+    const summary = await screen.findByText('Vector search degraded');
     // Native disclosure: keyboard/touch reachable, full message available on expand.
     expect(summary.tagName).toBe('SUMMARY');
     expect(screen.getByText(FALLBACK_MESSAGE)).toBeInTheDocument();
     // Badge sits inside the polite live region, which has no aria-label override.
-    const region = screen.getByRole('status');
+    const region = summary.closest('[role=status]') as HTMLElement;
     expect(region).toContainElement(summary);
     expect(region).not.toHaveAttribute('aria-label');
   });
 
   it('shows no badge when the API reports no warnings', async () => {
     renderWithStatus({ ...baseStatus, vector_backend: 'chroma', warnings: [] });
-    await waitFor(() => expect(screen.getByText('● Ollama connected')).toBeInTheDocument());
-    // Live region always exists (so later warnings are announced) but stays empty.
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument(); // no <details>
   });
 
   it('shows no badge for an older API without the new fields', async () => {
     renderWithStatus(baseStatus);
-    await waitFor(() => expect(screen.getByText('● Ollama connected')).toBeInTheDocument());
-    // Live region always exists (so later warnings are announced) but stays empty.
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument(); // no <details>
   });
 });
 
-describe('StatusBar agent model picker', () => {
+describe('Sidebar agent model picker', () => {
   const NOT_CAPABLE = 'Selected model is not tool-calling capable for agent mode';
   let selectCalls: string[] = [];
 
@@ -93,7 +100,7 @@ describe('StatusBar agent model picker', () => {
     return render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/agent']}>
-          <StatusBar />
+          <Host />
           <NavigateGrabber />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -123,28 +130,27 @@ describe('StatusBar agent model picker', () => {
   it('opens on request and shows why a model was refused', async () => {
     renderAgentRoute();
     await screen.findByText('qwen3.5:4b');
-    window.dispatchEvent(new CustomEvent('rca-open-model-picker'));
+    openPicker();
     const option = await screen.findByRole('button', { name: 'gemma3:12b' });
     option.click();
     expect(await screen.findByText(`gemma3:12b: ${NOT_CAPABLE}`)).toBeInTheDocument();
   });
 
   it('forgets a refusal when the route changes', async () => {
-    const { act } = await import('@testing-library/react');
     renderAgentRoute();
     await screen.findByText('qwen3.5:4b');
-    window.dispatchEvent(new CustomEvent('rca-open-model-picker'));
+    openPicker();
     (await screen.findByRole('button', { name: 'gemma3:12b' })).click();
     await screen.findByText(`gemma3:12b: ${NOT_CAPABLE}`);
     act(() => navigate('/'));
     act(() => navigate('/agent'));
-    window.dispatchEvent(new CustomEvent('rca-open-model-picker'));
+    openPicker();
     await screen.findByRole('button', { name: 'gemma3:12b' });
     expect(screen.queryByText(`gemma3:12b: ${NOT_CAPABLE}`)).not.toBeInTheDocument();
   });
 });
 
-describe('StatusBar agent model restore', () => {
+describe('Sidebar agent model restore', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     window.localStorage.clear();
@@ -173,7 +179,7 @@ describe('StatusBar agent model restore', () => {
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/agent']}>
-          <StatusBar />
+          <Host />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -183,7 +189,7 @@ describe('StatusBar agent model restore', () => {
   });
 });
 
-describe('StatusBar agent model restore after a server restart', () => {
+describe('Sidebar agent model restore after a server restart', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     window.localStorage.clear();
@@ -215,7 +221,7 @@ describe('StatusBar agent model restore after a server restart', () => {
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/agent']}>
-          <StatusBar />
+          <Host />
         </MemoryRouter>
       </QueryClientProvider>,
     );

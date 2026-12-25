@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { sendChat } from '../../api/client';
-import { ChatView } from './ChatView';
+import { AskPage } from '../../test/AskPage';
 
 vi.mock('../../api/client', () => ({ sendChat: vi.fn(), getSources: vi.fn().mockResolvedValue([]) }));
 
@@ -30,7 +30,7 @@ describe('ChatView retry after a failed request', () => {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <ChatView />
+        <AskPage />
       </QueryClientProvider>,
     );
 

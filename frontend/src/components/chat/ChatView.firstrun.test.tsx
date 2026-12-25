@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiSourceSummary, getSources, sendChat } from '../../api/client';
-import { ChatView } from './ChatView';
+import { AskPage } from '../../test/AskPage';
 
 vi.mock('../../api/client', () => ({ sendChat: vi.fn(), getSources: vi.fn() }));
 
@@ -28,7 +28,7 @@ function renderChat() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ChatView />
+      <AskPage />
     </QueryClientProvider>,
   );
 }
@@ -100,8 +100,7 @@ describe('ChatView on first run', () => {
     storeState([realConversation], realMessages, 'conv-77');
     const user = userEvent.setup();
     renderChat();
-    await user.click(await screen.findByRole('button', { name: 'Conversation actions' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete “My real question”' }));
     // Before, the deleted conversation stayed active: no welcome state, and new messages went to
     // a conversation that no list showed.
     expect(await screen.findByText(/Add PDFs in Library/)).toBeInTheDocument();
@@ -115,7 +114,7 @@ describe('ChatView on first run', () => {
       trace: null,
     });
     await user.type(screen.getByPlaceholderText('Ask a question about your research…'), 'What does AutoBag do?{Enter}');
-    const list = screen.getByRole('complementary', { name: 'Conversation list' });
+    const list = screen.getByRole('region', { name: 'Recent questions' });
     await waitFor(() => expect(within(list).getByText('What does AutoBag do')).toBeInTheDocument());
   });
 
@@ -146,7 +145,7 @@ describe('ChatView on first run', () => {
     await user.type(screen.getByPlaceholderText('Ask a question about your research…'), 'What is JamPacker?{Enter}');
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /New conversation/ }));
+    await user.click(screen.getByRole('button', { name: 'New question' }));
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 });

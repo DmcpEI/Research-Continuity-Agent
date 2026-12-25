@@ -136,7 +136,12 @@ function TracePanel({ trace }: { trace: ApiAgentTrace }) {
   );
 }
 
-export function AgentView() {
+type AgentViewProps = {
+  // The selected model cannot call tools: the user has to pick another.
+  onModelRefused: () => void;
+};
+
+export function AgentView({ onModelRefused }: AgentViewProps) {
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -186,7 +191,7 @@ export function AgentView() {
       const needsModel = error instanceof ApiError && error.status === 409;
       const message = needsModel ? error.detail : `Agent request failed: ${String(error)}`;
       if (needsModel) {
-        window.dispatchEvent(new CustomEvent('rca-open-model-picker'));
+        onModelRefused();
       }
       setMessages((prev) => [
         ...prev,
@@ -208,7 +213,7 @@ export function AgentView() {
     <section className="agent-view">
       <div className="agent-main-column">
         <div className="agent-task-header">
-          <div className="agent-task-title">Task Runner</div>
+          <h1 className="agent-task-title">Tasks</h1>
           <div className="agent-task-subtitle">
             Plans, runs tools, then answers from what they return. Each task runs on its own: the
             agent does not see earlier tasks.

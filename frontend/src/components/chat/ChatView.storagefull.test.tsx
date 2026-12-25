@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getSources } from '../../api/client';
-import { ChatView } from './ChatView';
+import { AskPage } from '../../test/AskPage';
 
 vi.mock('../../api/client', () => ({ sendChat: vi.fn(), getSources: vi.fn() }));
 
@@ -10,7 +10,7 @@ function renderChat() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ChatView />
+      <AskPage />
     </QueryClientProvider>,
   );
 }
@@ -47,7 +47,7 @@ describe('Chat history when browser storage is full', () => {
       expect(screen.getByRole('textbox', { name: 'Ask a question' })).toBeInTheDocument();
 
       const user = userEvent.setup();
-      await user.click(screen.getByText('New conversation'));
+      await user.click(screen.getByRole('button', { name: 'New question' }));
       expect(screen.getByRole('textbox', { name: 'Ask a question' })).toBeInTheDocument();
     } finally {
       window.localStorage.setItem = realSetItem;

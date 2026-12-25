@@ -1,0 +1,71 @@
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import type { Conversations } from '../../hooks/useConversations';
+import { useStatus } from '../../hooks/useStatus';
+import { ModelPicker } from './ModelPicker';
+import { RecentQuestions } from './RecentQuestions';
+import { health, statusWarning } from './statusWarning';
+
+type SidebarProps = {
+  chats: Conversations;
+  pickerOpen: boolean;
+  onPickerOpenChange: (open: boolean) => void;
+};
+
+const PAGES = [
+  { to: '/', name: 'Ask' },
+  { to: '/library', name: 'Library' },
+  { to: '/agent', name: 'Tasks' },
+];
+
+export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { data: status, isError } = useStatus();
+  const warning = statusWarning(status);
+  const { ok, text } = health(status, isError);
+  const goToAsk = () => navigate('/');
+
+  return (
+    <aside aria-label="Sidebar" className="sidebar">
+      <p className="sidebar-name">RCA</p>
+      <nav aria-label="Pages">
+        {PAGES.map(({ to, name }) => (
+          <NavLink end key={to} to={to}>
+            {name}
+          </NavLink>
+        ))}
+      </nav>
+      <button
+        className="sidebar-new"
+        onClick={() => {
+          chats.startNew();
+          goToAsk();
+        }}
+        type="button"
+      >
+        New question
+      </button>
+      <RecentQuestions chats={chats} onAskPage={pathname === '/'} onOpen={goToAsk} />
+      <footer className="sidebar-foot">
+        <ModelPicker
+          chatModel={chats.active.model}
+          disabled={pathname !== '/agent' && chats.pendingConversationId !== null}
+          forTasks={pathname === '/agent'}
+          onChatModel={chats.pickModel}
+          onOpenChange={onPickerOpenChange}
+          open={pickerOpen}
+        />
+        {/* Always mounted, so a problem that appears later is announced. */}
+        <div className="sidebar-health" role="status">
+          <span className={ok ? undefined : 'is-problem'}>{text}</span>
+          {warning ? (
+            <details>
+              <summary>{warning.label}</summary>
+              <p>{warning.detail}</p>
+            </details>
+          ) : null}
+        </div>
+      </footer>
+    </aside>
+  );
+}

@@ -129,7 +129,14 @@ Weights: 400 and 600 only. Numbers that change or line up use `tabular-nums`, no
 - Radius: `--r-sm` 4 (chips, badges inside text), `--r-md` 8 (inputs, buttons, cards, menus),
   `--r-full` (pills, dots).
 - Depth: borders, not shadows. One shadow token, for things that float (model picker, row menu).
-- Control heights: 28 (dense: status bar, chips), 36 (default), 44 (the question box).
+- Control heights: 28 (dense: sidebar rows, chips), 36 (default), 44 (the question box).
+
+### Frame
+
+One sidebar with words, 224 px, on every page: the pages (Ask, Library, Tasks), New question, the
+recent questions, and at the bottom the model in use with one line on whether RCA can answer now.
+The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
+while another one is open. Deleting a question is one click, with Undo in the same place.
 
 ### Alignment (the "by eye" rules)
 
@@ -215,8 +222,8 @@ shape, so the pending block shows stages instead.
 10. **Question box**: auto-growing `<textarea>`, Enter sends, Shift+Enter breaks the line.
 11. **Agent screen uses the same parts**: same column, same question box, same pending block, its
     trace in the same side-panel slot as Evidence. One layout learned once.
-12. **Replace window events with one small React context** for the active model and the pending
-    flag. Removes four syncing effects in `StatusBar`.
+12. ~~Replace window events with one small React context.~~ Done in step 58 without a context: the
+    conversations live in one hook in `App`, and each question carries its conversation's model.
 13. ~~Fonts served locally.~~ Done in step 57 with fonts already on the machine.
 
 ## 5. Anti-recommendations

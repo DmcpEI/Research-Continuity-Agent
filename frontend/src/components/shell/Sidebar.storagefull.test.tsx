@@ -2,8 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { ChatView } from '../chat/ChatView';
-import { StatusBar } from './StatusBar';
+import App from '../../App';
 
 const OLD = 'model-a:1b';
 const NEW = 'qwen3.5:4b';
@@ -75,13 +74,12 @@ describe('Choosing a model while chat history cannot be saved', () => {
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/']}>
-          <StatusBar />
-          <ChatView />
+          <App />
         </MemoryRouter>
       </QueryClientProvider>,
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByLabelText('Choose model'));
+    await user.click(await screen.findByLabelText(/Choose model/));
     await user.click(await screen.findByRole('button', { name: new RegExp(NEW) }));
     await new Promise((resolve) => setTimeout(resolve, 300));
 

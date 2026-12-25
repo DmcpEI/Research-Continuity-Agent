@@ -1,5 +1,5 @@
 import type { ApiStatus } from '../../api/client';
-import { statusWarning } from './statusWarning';
+import { health, statusWarning } from './statusWarning';
 
 const base: ApiStatus = {
   papers: 1,
@@ -24,14 +24,14 @@ describe('statusWarning', () => {
       warnings: ['VectorStore using JSON fallback after Chroma failure: RuntimeError: down'],
     });
     expect(warning).toEqual({
-      label: '⚠ Vector search degraded',
+      label: 'Vector search degraded',
       detail: 'VectorStore using JSON fallback after Chroma failure: RuntimeError: down',
     });
   });
 
   it('uses a generic label for warnings unrelated to the vector backend', () => {
     expect(statusWarning({ ...base, vector_backend: 'chroma', warnings: ['a', 'b'] })).toEqual({
-      label: '⚠ Backend warning',
+      label: 'Something needs attention',
       detail: 'a\nb',
     });
   });
@@ -47,6 +47,23 @@ describe('statusWarning', () => {
     }
     expect(
       statusWarning({ ...base, vector_backend: 'json', warnings: [7, 'real message'] } as unknown as ApiStatus),
-    ).toEqual({ label: '⚠ Vector search degraded', detail: 'real message' });
+    ).toEqual({ label: 'Vector search degraded', detail: 'real message' });
+  });
+});
+
+describe('health', () => {
+  it('says whether a question can be answered now', () => {
+    expect(health(undefined, false)).toEqual({ ok: true, text: 'Connecting…' });
+    expect(health(base, false)).toEqual({ ok: true, text: 'Ready' });
+    expect(health({ ...base, ollama_connected: false }, false)).toMatchObject({ ok: false });
+    // The last good status stays in the cache after the server stops.
+    expect(health(base, true)).toEqual({ ok: false, text: 'RCA is not answering. Is its server running?' });
+  });
+
+  it('does not ask for Ollama when another backend answers', () => {
+    expect(health({ ...base, backend: 'openai_compatible', ollama_connected: false }, false)).toEqual({
+      ok: true,
+      text: 'Ready',
+    });
   });
 });

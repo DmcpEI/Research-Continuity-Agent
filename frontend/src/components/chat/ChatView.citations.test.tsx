@@ -1,18 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ChatView } from './ChatView';
-
-vi.mock('./ConversationList', () => ({
-  ConversationList: ({ conversations, onConversationSelect }: any) => (
-    <div>
-      {conversations.map((conversation: any) => (
-        <button key={conversation.id} type="button" onClick={() => onConversationSelect(conversation.id)}>
-          {conversation.id}
-        </button>
-      ))}
-    </div>
-  ),
-}));
+import { AskPage } from '../../test/AskPage';
 
 vi.mock('./MessageThread', () => ({
   MessageThread: ({ conversationId, onCitationClick }: any) => (
@@ -36,6 +24,12 @@ vi.mock('../../hooks/useChat', async () => {
   };
 });
 
+// The list shows only conversations with a question in them.
+const oneQuestionIn = (ids: string[]) =>
+  Object.fromEntries(
+    ids.map((id) => [id, [{ id: `q-${id}`, role: 'user', content: 'Q', timestamp: new Date().toISOString() }]]),
+  );
+
 /** The document the side panel shows. */
 const openSource = () => screen.getByTitle('PDF viewer').getAttribute('src');
 
@@ -52,12 +46,12 @@ describe('Conversation-scoped citation state', () => {
       'rca-conversations',
       JSON.stringify({
         conversations: ['conv-a', 'conv-b'].map((id) => ({ id, title: id, timestamp: stamp, messageCount: 0 })),
-        messagesByConversation: {},
+        messagesByConversation: oneQuestionIn(['conv-a', 'conv-b']),
         activeConversationId: 'conv-a',
       }),
     );
 
-    render(<ChatView />);
+    render(<AskPage />);
 
     await user.click(screen.getByRole('button', { name: 'cite-conv-a' }));
     expect(openSource()).toContain('/src:conv-a/pdf');
@@ -74,7 +68,7 @@ describe('Conversation-scoped citation state', () => {
 
   it('keeps a closed source closed, and the same citation opens it again', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<ChatView />);
+    const { unmount } = render(<AskPage />);
     expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
 
     const citation = screen.getByRole('button', { name: /^cite-/ });
@@ -89,7 +83,7 @@ describe('Conversation-scoped citation state', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     unmount();
-    render(<ChatView />); // a reload
+    render(<AskPage />); // a reload
     expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
   });
 
@@ -100,17 +94,15 @@ describe('Conversation-scoped citation state', () => {
       'rca-conversations',
       JSON.stringify({
         conversations: ['a', 'b', 'c'].map((id) => ({ id, title: id, timestamp: stamp, messageCount: 0 })),
-        messagesByConversation: {},
+        messagesByConversation: oneQuestionIn(['a', 'b', 'c']),
         selectedSourceByConversation: { a: 'src:pdf/gone', b: 'src:pdf/kept', c: 'src:pdf/gone' },
         activeConversationId: 'a',
       }),
     );
-    render(<ChatView />);
+    render(<AskPage />);
     expect(openSource()).toContain('/src:pdf/gone/pdf');
 
-    act(() => {
-      window.dispatchEvent(new CustomEvent('rca-source-removed', { detail: 'src:pdf/gone' }));
-    });
+    await user.click(screen.getByRole('button', { name: 'gone from the library' }));
 
     expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'c' }));

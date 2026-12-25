@@ -14,7 +14,11 @@ import { SourcePanel } from '../viewer/SourcePanel';
 import { SourceRow } from './SourceRow';
 import { uploadOneByOne, uploadSummary } from './uploadQueue';
 
-export function LibraryView() {
+type LibraryViewProps = {
+  onSourceRemoved: (sourceId: string) => void;
+};
+
+export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
   const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
@@ -86,7 +90,7 @@ export function LibraryView() {
     mutationFn: async (sourceId: string) => deleteSource(sourceId),
     onSuccess: (_result, sourceId) => {
       setOpenSourceId((open) => (open === sourceId ? null : open));
-      window.dispatchEvent(new CustomEvent<string>('rca-source-removed', { detail: sourceId }));
+      onSourceRemoved(sourceId);
       void queryClient.invalidateQueries({ queryKey: ['sources'] });
       void queryClient.invalidateQueries({ queryKey: ['status'] });
     },

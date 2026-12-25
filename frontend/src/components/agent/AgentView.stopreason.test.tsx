@@ -37,7 +37,7 @@ describe('Agent stop reasons', () => {
       model: 'qwen3.5:4b',
     } as never);
     const user = userEvent.setup();
-    render(<AgentView />);
+    render(<AgentView onModelRefused={() => undefined} />);
     await user.type(screen.getByRole('textbox', { name: 'Describe a task' }), 'Do a long thing.{Enter}');
     expect(await screen.findAllByText(stopReasonText('max_iterations'))).not.toHaveLength(0);
   });

@@ -1,0 +1,291 @@
+import { type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
+import type { Message, MessagesByConversation } from './useChat';
+import { saveToStorage } from '../storage';
+
+export type Conversation = {
+  id: string;
+  title: string;
+  timestamp: string;
+  messageCount: number;
+  // Sent with every question of this conversation; the server's default without one.
+  model?: string;
+};
+
+type State = {
+  conversations: Conversation[];
+  messagesByConversation: MessagesByConversation;
+  selectedSourceByConversation: Record<string, string>;
+  activeConversationId: string;
+};
+
+const STORAGE_KEY = 'rca-conversations';
+// The model picked last, for new conversations.
+const CHAT_MODEL_STORAGE_KEY = 'rca-current-chat-model';
+
+const NEW_TITLE = 'New conversation';
+
+function makeConversation(): Conversation {
+  const now = new Date();
+  return {
+    id: `conv-${now.getTime()}`,
+    title: NEW_TITLE,
+    timestamp: now.toISOString(),
+    messageCount: 0,
+    model: window.localStorage.getItem(CHAT_MODEL_STORAGE_KEY) ?? undefined,
+  };
+}
+
+function titleFromQuestion(question: string): string {
+  const trimmed = question.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+  if (!trimmed) {
+    return NEW_TITLE;
+  }
+  return trimmed.length > 56 ? `${trimmed.slice(0, 56)}...` : trimmed;
+}
+
+// Earlier builds seeded three made-up conversations and saved them like real ones. Drop exactly
+// those (same id and title) while they are still empty; anything with messages stays.
+const LEGACY_SEEDS: Record<string, string> = {
+  'conv-1': 'Bin packing retrieval quality checks',
+  'conv-2': 'Abstention calibration notes',
+  'conv-3': 'Agent loop follow-up actions',
+};
+
+function dropLegacySeeds(
+  conversations: Conversation[],
+  messagesByConversation: Record<string, unknown[]>,
+): Conversation[] {
+  return conversations.filter(
+    (conversation) =>
+      LEGACY_SEEDS[conversation.id] !== conversation.title ||
+      (messagesByConversation[conversation.id]?.length ?? 0) > 0,
+  );
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What this browser saved, or one empty conversation. Never throws: stored data is outside data. */
+function loadState(): State {
+  const first = makeConversation();
+  const empty: State = {
+    conversations: [first],
+    messagesByConversation: {},
+    selectedSourceByConversation: {},
+    activeConversationId: first.id,
+  };
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (!isRecord(saved) || !Array.isArray(saved.conversations) || !isRecord(saved.messagesByConversation)) {
+      return empty;
+    }
+    // Loading never deletes messages: they are kept even when no listed conversation is left.
+    const messagesByConversation = Object.fromEntries(
+      Object.entries(saved.messagesByConversation).map(([id, messages]) => [
+        id,
+        (Array.isArray(messages) ? (messages as Message[]) : []).map((message) => ({
+          ...message,
+          timestamp: new Date(message.timestamp),
+        })),
+      ]),
+    );
+    const listed = saved.conversations.filter(
+      (conversation): conversation is Conversation => isRecord(conversation) && typeof conversation.id === 'string',
+    );
+    const kept = dropLegacySeeds(listed, messagesByConversation);
+    const conversations = kept.length > 0 ? kept : [first];
+    const active = conversations.find(({ id }) => id === saved.activeConversationId) ?? conversations[0];
+    return {
+      conversations,
+      messagesByConversation,
+      selectedSourceByConversation: isRecord(saved.selectedSourceByConversation)
+        ? (saved.selectedSourceByConversation as Record<string, string>)
+        : {},
+      activeConversationId: active.id,
+    };
+  } catch {
+    return empty; // malformed JSON
+  }
+}
+
+const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
+
+/** Every conversation, which one is open, and the only place that saves them. */
+export function useConversations() {
+  const [state, setState] = useState<State>(loadState);
+  // Set when the last save failed (browser storage full or blocked).
+  const [storageFull, setStorageFull] = useState(false);
+  // The conversation waiting for an answer; one question runs at a time.
+  const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
+  // What the last delete took, until something else is opened or asked.
+  const [lastDeleted, setLastDeleted] = useState<{
+    conversation: Conversation;
+    messages: Message[];
+    sourceId?: string;
+  } | null>(null);
+
+  const conversations = useMemo(
+    () =>
+      state.conversations.map((conversation) => ({
+        ...conversation,
+        messageCount: state.messagesByConversation[conversation.id]?.length ?? 0,
+      })),
+    [state.conversations, state.messagesByConversation],
+  );
+
+  useEffect(() => {
+    setStorageFull(!saveToStorage(STORAGE_KEY, JSON.stringify({ ...state, conversations })));
+  }, [state, conversations]);
+
+  const { activeConversationId } = state;
+  const active = conversations.find(({ id }) => id === activeConversationId) ?? conversations[0];
+
+  const updateConversation = (id: string, change: Partial<Conversation>) =>
+    setState((previous) => ({
+      ...previous,
+      conversations: previous.conversations.map((conversation) =>
+        conversation.id === id ? { ...conversation, ...change } : conversation,
+      ),
+    }));
+
+  const setMessagesByConversation = useCallback(
+    (action: SetStateAction<MessagesByConversation>) =>
+      setState((previous) => ({
+        ...previous,
+        messagesByConversation: typeof action === 'function' ? action(previous.messagesByConversation) : action,
+      })),
+    [],
+  );
+
+  const select = (id: string) => {
+    setLastDeleted(null);
+    setState((previous) => ({ ...previous, activeConversationId: id }));
+  };
+
+  /** Opens an empty conversation, reusing one that has no messages yet. */
+  const startNew = () => {
+    setLastDeleted(null);
+    const fresh = makeConversation();
+    const empty = conversations.find(({ messageCount }) => messageCount === 0);
+    setState((previous) => ({
+      ...previous,
+      conversations: [
+        empty ? { ...fresh, id: empty.id } : fresh,
+        ...previous.conversations.filter(({ id }) => id !== empty?.id),
+      ],
+      activeConversationId: empty?.id ?? fresh.id,
+    }));
+  };
+
+  const remove = (id: string) => {
+    const conversation = conversations.find((item) => item.id === id);
+    if (!conversation) {
+      return;
+    }
+    setLastDeleted({
+      conversation,
+      messages: state.messagesByConversation[id] ?? [],
+      sourceId: state.selectedSourceByConversation[id],
+    });
+    setState((previous) => {
+      const left = previous.conversations.filter((item) => item.id !== id);
+      // Never zero conversations: new messages would land in one that no list shows.
+      const next = left.length > 0 ? left : [makeConversation()];
+      return {
+        conversations: next,
+        messagesByConversation: without(previous.messagesByConversation, id),
+        selectedSourceByConversation: without(previous.selectedSourceByConversation, id),
+        activeConversationId: previous.activeConversationId === id ? next[0].id : previous.activeConversationId,
+      };
+    });
+  };
+
+  const undoRemove = () => {
+    if (!lastDeleted) {
+      return;
+    }
+    const { conversation, messages, sourceId } = lastDeleted;
+    setLastDeleted(null);
+    setState((previous) => ({
+      conversations: [conversation, ...previous.conversations],
+      messagesByConversation: { ...previous.messagesByConversation, [conversation.id]: messages },
+      selectedSourceByConversation: sourceId
+        ? { ...previous.selectedSourceByConversation, [conversation.id]: sourceId }
+        : previous.selectedSourceByConversation,
+      activeConversationId: conversation.id,
+    }));
+  };
+
+  /** The model for this conversation from now on, and for new ones. */
+  const pickModel = (model: string) => {
+    saveToStorage(CHAT_MODEL_STORAGE_KEY, model);
+    updateConversation(activeConversationId, { model });
+    setMessagesByConversation((previous) => {
+      const current = previous[activeConversationId] ?? [];
+      const content = `Switched to ${model}`;
+      const last = current[current.length - 1];
+      if (current.length === 0 || (last.role === 'system' && last.content === content)) {
+        return previous;
+      }
+      const note: Message = { id: `msg-system-${Date.now()}`, role: 'system', content, timestamp: new Date() };
+      return { ...previous, [activeConversationId]: [...current, note] };
+    });
+  };
+
+  /** Names a conversation after its first question and moves it to the top of the list. */
+  const noteQuestion = (question: string) => {
+    setLastDeleted(null);
+    updateConversation(activeConversationId, {
+      timestamp: new Date().toISOString(),
+      ...(active.messageCount === 0 ? { title: titleFromQuestion(question) } : {}),
+    });
+  };
+
+  const openSource = useCallback(
+    (sourceId: string | null) =>
+      setState((previous) => ({
+        ...previous,
+        selectedSourceByConversation: sourceId
+          ? { ...previous.selectedSourceByConversation, [activeConversationId]: sourceId }
+          : without(previous.selectedSourceByConversation, activeConversationId),
+      })),
+    [activeConversationId],
+  );
+
+  /** Closes a source that left the library in every conversation that had it open. */
+  const forgetSource = useCallback(
+    (removed: string) =>
+      setState((previous) => ({
+        ...previous,
+        selectedSourceByConversation: Object.fromEntries(
+          Object.entries(previous.selectedSourceByConversation).filter(([, sourceId]) => sourceId !== removed),
+        ),
+      })),
+    [],
+  );
+
+  return {
+    conversations,
+    active,
+    messagesByConversation: state.messagesByConversation,
+    setMessagesByConversation,
+    openSourceId: state.selectedSourceByConversation[activeConversationId] ?? null,
+    openSource,
+    forgetSource,
+    pendingConversationId,
+    setPendingConversationId,
+    storageFull,
+    lastDeleted: lastDeleted?.conversation ?? null,
+    select,
+    startNew,
+    remove,
+    undoRemove,
+    pickModel,
+    noteQuestion,
+    // The model that answered, so a conversation keeps it even when it started on the default.
+    noteModel: (id: string, model: string) => updateConversation(id, { model }),
+  };
+}
+
+export type Conversations = ReturnType<typeof useConversations>;

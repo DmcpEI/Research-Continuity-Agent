@@ -42,7 +42,7 @@ describe('Agent answer lines that cite the same paper', () => {
       ),
     );
     const user = userEvent.setup();
-    render(<AgentView />);
+    render(<AgentView onModelRefused={() => undefined} />);
 
     await user.type(screen.getByRole('textbox', { name: 'Describe a task' }), 'How does JamPacker pack?{Enter}');
 
@@ -68,7 +68,7 @@ describe('Agent answer lines that cite the same paper', () => {
       ),
     );
     const user = userEvent.setup();
-    render(<AgentView />);
+    render(<AgentView onModelRefused={() => undefined} />);
 
     await user.type(screen.getByRole('textbox', { name: 'Describe a task' }), 'JamPacker?{Enter}');
 

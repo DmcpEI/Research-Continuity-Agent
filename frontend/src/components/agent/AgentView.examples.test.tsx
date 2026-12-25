@@ -23,7 +23,7 @@ vi.mock('../../hooks/useSources', () => ({
 describe('Agent example tasks', () => {
   it('are buttons that put a task that works into the box', async () => {
     const user = userEvent.setup();
-    render(<AgentView />);
+    render(<AgentView onModelRefused={() => undefined} />);
     const example = screen.getByRole('button', {
       name: 'Search the knowledge base for “Grammar-Aligned Decoding” and say in one sentence what it is about.',
     });
@@ -37,7 +37,7 @@ describe('Agent example tasks', () => {
   });
 
   it('does not claim the agent checks grounding', () => {
-    render(<AgentView />);
+    render(<AgentView onModelRefused={() => undefined} />);
     expect(screen.queryByText(/grounded/i)).not.toBeInTheDocument();
   });
 });

@@ -28,7 +28,7 @@ describe('Removing a source from the Library (step 26)', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <LibraryView />
+        <LibraryView onSourceRemoved={() => undefined} />
       </QueryClientProvider>,
     );
 

@@ -54,13 +54,13 @@ describe('App without the graph (step 56)', () => {
     expect(screen.queryByText(/active sources|concepts/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: /source|panel/i })).not.toBeInTheDocument();
     const links = within(screen.getByRole('navigation')).getAllByRole('link');
-    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Chat', 'Library', 'Agent']);
+    expect(links.map((link) => link.textContent)).toEqual(['Ask', 'Library', 'Tasks']);
   });
 
   it('sends an old Settings bookmark to the chat', async () => {
     renderApp('/settings');
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Chat' })).toHaveClass('active');
+    expect(await screen.findByRole('link', { name: 'Ask' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('opens a source beside the library, and closes it by hand or when it is removed', async () => {
@@ -83,10 +83,7 @@ describe('App without the graph (step 56)', () => {
     await removeRow('Paper B');
     await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     expect(screen.getByTitle('PDF viewer')).toBeInTheDocument(); // another paper was removed
-    const removed = vi.fn();
-    window.addEventListener('rca-source-removed', removed, { once: true }); // the chat listens
     await removeRow('Paper A');
-    expect(removed).toHaveBeenCalledWith(expect.objectContaining({ detail: 'src:pdf/a' }));
     await vi.waitFor(() => expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument());
   });
 });

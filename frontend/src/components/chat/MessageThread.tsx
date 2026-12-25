@@ -140,7 +140,6 @@ export function MessageThread({
 
   return (
     <div className="message-thread">
-      <div className="thread-topbar" aria-hidden="true" />
       <div className="thread-body">
         {shouldShowEmptyState ? (
           <div className="thread-empty-state">
