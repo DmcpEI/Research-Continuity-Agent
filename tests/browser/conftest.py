@@ -121,6 +121,7 @@ def page(chrome: Chrome, app: App) -> Iterator[Page]:
     tab.call("Storage.clearDataForOrigin", origin=app.url, storageTypes="local_storage")
     tab.open(app.url)
     yield tab
+    tab.text()  # takes in what the browser still had to tell
     own = [url for url in tab.requested if not url.startswith((app.url, "data:", "blob:"))]
     errors = tab.errors
     tab.call("Page.navigate", url="about:blank")

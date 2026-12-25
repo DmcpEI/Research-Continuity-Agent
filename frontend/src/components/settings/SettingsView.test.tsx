@@ -166,6 +166,20 @@ describe('Settings (step 62)', () => {
     expect(tasks).toHaveValue('fast');
   });
 
+  it('goes on showing the last choice when an earlier one fails', async () => {
+    const answers: ((reply: Response) => void)[] = [];
+    const answer = (call: string) =>
+      call.startsWith('PATCH') ? new Promise<Response>((done) => answers.push(done)) : undefined;
+    const { sent, user } = show({ answer });
+    const length = await screen.findByRole('combobox', { name: 'Usual length' });
+    await user.selectOptions(length, 'concise');
+    await user.selectOptions(length, 'detailed');
+    answers[0](json({ detail: 'disk full' }, 507));
+    await waitFor(() => expect(sent('PATCH /api/settings')).toHaveLength(2));
+    expect(length).toHaveValue('detailed');
+    answers[1](json({}));
+  });
+
   it('puts back every control when none of several quick changes was saved', async () => {
     const answer = (call: string) => {
       if (call.startsWith('PATCH') || down) {

@@ -6,6 +6,7 @@ anything (the `page` fixture).
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 from tests.browser.chrome import Page
@@ -128,6 +129,9 @@ def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:
     page.sees("Saved as rca-backup-")
     files = list((tmp_path / "down").glob("rca-backup-*.zip"))
     assert len(files) == 1
+    with zipfile.ZipFile(files[0]) as archive:
+        parts = {name.split("/", 1)[1] for name in archive.namelist()}
+    assert {"graph.sqlite3", "vectors/chroma.sqlite3", "uploads/log.md"} <= parts
 
 
 def test_a_task_shows_what_it_did(page: Page, tmp_path: Path) -> None:

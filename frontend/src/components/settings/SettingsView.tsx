@@ -42,6 +42,8 @@ function useChange<Shown extends object>(shownAs: string, send: (values: Partial
   const queryClient = useQueryClient();
   const key = [shownAs];
   const held = useRef<Partial<Shown>>({});
+  const newest = useRef(new Map<keyof Shown, Partial<Shown>>());
+  const names = (values: Partial<Shown>) => Object.keys(values) as (keyof Shown)[];
   const show = (values: Partial<Shown>) => queryClient.setQueryData<Shown>(key, (now) => now && { ...now, ...values });
   const isLast = () => queryClient.isMutating({ mutationKey: key }) === 1;
   return useMutation({
@@ -49,6 +51,7 @@ function useChange<Shown extends object>(shownAs: string, send: (values: Partial
     scope: { id: shownAs },
     mutationFn: send,
     onMutate: async (values) => {
+      names(values).forEach((name) => newest.current.set(name, values));
       const isFirst = isLast(); // nothing else on its way: what is shown is what holds
       await queryClient.cancelQueries({ queryKey: key });
       if (isFirst) {
@@ -60,8 +63,8 @@ function useChange<Shown extends object>(shownAs: string, send: (values: Partial
       held.current = { ...held.current, ...values };
     },
     onError: (_error, values) => {
-      const names = Object.keys(values) as (keyof Shown)[];
-      show(Object.fromEntries(names.map((name) => [name, held.current[name]])) as Partial<Shown>);
+      const back = names(values).filter((name) => newest.current.get(name) === values); // no later choice waits
+      show(Object.fromEntries(back.map((name) => [name, held.current[name]])) as Partial<Shown>);
     },
     onSettled: () => {
       if (isLast()) {
