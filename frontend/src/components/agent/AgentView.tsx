@@ -90,7 +90,7 @@ function ToolCallRow({ toolCall }: { toolCall: ApiAgentToolCall }) {
     setExpanded(false);
   }, [toolCall]);
 
-  const summary = `${toolCall.tool_name} · ${toolCall.status.toUpperCase()} · ${Math.round(toolCall.duration_ms)}ms`;
+  const summary = `${toolCall.tool_name} · ${toolCall.status} · ${Math.round(toolCall.duration_ms)}ms`;
 
   return (
     <div className="agent-tool-call-row">

@@ -182,11 +182,12 @@ describe.each([
   });
 
   it('keeps text readable on tinted rows, badges and buttons', () => {
+    // Outcome tints also sit on hovered rows and in menus (raised); the accent tint does not.
     const tinted = [
-      ...['text', 'text-2', 'text-3', 'accent'].map((ink) => [ink, 'accent-soft']),
-      ...['ok', 'warn', 'danger'].map((ink) => [ink, `${ink}-soft`]),
-    ].flatMap(([ink, tint]) =>
-      ['bg', 'surface'].map((s): [string, string, Rgba] => [
+      ...['text', 'text-2', 'text-3', 'accent'].map((ink) => ({ ink, tint: 'accent-soft', on: ['bg', 'surface'] })),
+      ...['ok', 'warn', 'danger'].map((ink) => ({ ink, tint: `${ink}-soft`, on: surfaces })),
+    ].flatMap(({ ink, tint, on }) =>
+      on.map((s): [string, string, Rgba] => [
         ink,
         `${tint} over ${s}`,
         over(colours[tint], colours[s]),
@@ -214,7 +215,24 @@ describe('theme and type rules', () => {
   });
 
   it('loads nothing from another host', () => {
-    expect(`${globalsCss}${tokensCss}${indexHtml}`).not.toMatch(/@import|https?:\/\/(?!www\.w3\.org)/);
+    // `//host/…` counts too. In components only what the browser fetches by itself.
+    expect(`${globalsCss}${tokensCss}${indexHtml}`).not.toMatch(/@import|https?:\/\/(?!www\.w3\.org)|["'(=]\s*\/\//);
+    const fetched = Object.entries(sources).filter(([, text]) => /\b(?:src|srcSet|href)=[{"'`]+(?:https?:)?\/\//.test(text));
+    expect(fetched.map(([path]) => path)).toEqual([]);
+  });
+
+  it('writes text only in the inks whose contrast is checked above', () => {
+    const inks = /^(?:inherit|var\(--(?:text|text-2|text-3|accent|ok|warn|danger|btn-text)\))$/;
+    const other = declarations(globalsCss).filter(({ property, value }) => property === 'color' && !inks.test(value));
+    expect(describeAll(other)).toEqual([]);
+    // The browser's own placeholder grey is under 4.5:1 on the inputs.
+    expect(globalsCss).toMatch(/::placeholder\s*\{[^}]*color: var\(--text-3\);[^}]*opacity: 1;/);
+  });
+
+  it('takes every font from a token, and sets quoted passages in the serif', () => {
+    const fonts = declarations(globalsCss).filter(({ property }) => /^font(?:-family)?$/.test(property));
+    expect(describeAll(fonts.filter(({ value }) => !/^(?:inherit|var\(--font-(?:sans|quote|mono)\))$/.test(value)))).toEqual([]);
+    expect(globalsCss).toMatch(/\.cited-passage-text \{[^}]*var\(--font-quote\)/);
   });
 
   it('uses monospace only for code, IDs and raw tool data', () => {

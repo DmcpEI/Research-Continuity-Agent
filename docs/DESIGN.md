@@ -70,8 +70,8 @@ page is white, the ink is near black, and the evidence sits next to the sentence
 
 - **Two voices, two typefaces.** RCA's words are sans serif; words quoted from a source are serif,
   always. The reader can tell who is speaking without a label.
-- **One link colour, one marker.** The only strong colour on a page is the yellow marker, and it
-  only ever covers the passage that supports an answer.
+- **One link colour, one marker.** The only strong colour on a page is a yellow marker, which
+  will only ever cover the passage that supports an answer (it arrives with step 59).
 - **Text before boxes.** Questions are headings and answers are text. Space and a thin line separate
   things; cards inside cards, pills and letter tiles are being removed (steps 58 to 61).
 - **Labels are words.** No spaced capitals, no monospace labels, no icon without a name.
@@ -84,7 +84,7 @@ no CSS framework.
 
 Light and dark follow the system. Each colour is written once with both values,
 `--bg: light-dark(#ffffff, #191c1c)`, so a theme can never miss one. This needs Chrome 123,
-Safari 17.5 or Firefox 120 (all from the first half of 2024).
+Safari 17.5 or Firefox 120.
 
 | Token | For |
 |---|---|
@@ -96,7 +96,8 @@ Safari 17.5 or Firefox 120 (all from the first half of 2024).
 | `--ok`, `--warn`, `--danger`, each with `-soft`, `-line` | outcomes and health only, always with words |
 
 Every text colour is at least 4.5:1 on every surface and tint it sits on, in both themes.
-`tokens.test.ts` computes it from the file, so a new value that is too pale fails the build.
+`tokens.test.ts` computes it from the file and refuses text in any other colour, so a value that is
+too pale fails the build. Opacity is not checked: do not fade text with it.
 
 ### Type
 
