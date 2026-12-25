@@ -89,6 +89,9 @@ export type ApiSourceSummary = {
   latest_path: string | null;
   content_sha256: string | null;
   latest_revision_created_at: string | null;
+  // Absent from older servers: when the source was first added, and a paper whose PDF is gone.
+  added_at?: string;
+  file_missing?: boolean;
   // An ingest wrote the graph but did not finish; absent from older servers.
   incomplete?: boolean;
   // PDFs only: pages with no text layer (scanned), which RCA cannot search.

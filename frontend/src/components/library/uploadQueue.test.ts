@@ -1,5 +1,5 @@
 import { ApiError, type ApiIngestResult } from '../../api/client';
-import { uploadOneByOne, uploadSummary } from './uploadQueue';
+import { kindOfFile, uploadOneByOne, uploadSummary } from './uploadQueue';
 
 const file = (name: string) => new File(['%PDF'], name, { type: 'application/pdf' });
 const result = (status: string) => ({ ingest_status: status }) as ApiIngestResult;
@@ -26,7 +26,7 @@ describe('uploadOneByOne (step 33)', () => {
     expect(most).toBe(1);
     expect(sent).toEqual(['a.pdf', 'b.pdf', 'c.pdf']);
     expect(progress).toEqual(['1 of 3: a.pdf', '2 of 3: b.pdf', '3 of 3: c.pdf']);
-    expect(outcome).toEqual({ total: 3, added: 3, unchanged: 0, failed: [], cancelled: false, notSent: 0 });
+    expect(outcome).toEqual({ total: 3, added: 3, updated: 0, unchanged: 0, failed: [], cancelled: false, notSent: 0 });
   });
 
   it('keeps going after a failed file and names it with the reason', async () => {
@@ -40,6 +40,7 @@ describe('uploadOneByOne (step 33)', () => {
     expect(outcome).toEqual({
       total: 3,
       added: 1,
+      updated: 0,
       unchanged: 1,
       failed: [{ name: 'scan.pdf', reason: 'scan.pdf has no text layer' }],
       cancelled: false,
@@ -62,7 +63,7 @@ describe('uploadOneByOne (step 33)', () => {
     });
 
     expect(sent).toEqual(['a.pdf', 'b.pdf']);
-    expect(outcome).toEqual({ total: 3, added: 2, unchanged: 0, failed: [], cancelled: true, notSent: 1 });
+    expect(outcome).toEqual({ total: 3, added: 2, updated: 0, unchanged: 0, failed: [], cancelled: true, notSent: 1 });
   });
 
   it('stops at the first error that is not from RCA (server unreachable)', async () => {
@@ -79,6 +80,7 @@ describe('uploadOneByOne (step 33)', () => {
     expect(outcome).toEqual({
       total: 4,
       added: 1,
+      updated: 0,
       unchanged: 0,
       failed: [{ name: 'b.pdf', reason: 'Failed to fetch' }],
       cancelled: false,
@@ -88,27 +90,48 @@ describe('uploadOneByOne (step 33)', () => {
 });
 
 describe('uploadSummary', () => {
-  const base = { unchanged: 0, failed: [], cancelled: false, notSent: 0 };
+  const base = { updated: 0, unchanged: 0, failed: [], cancelled: false, notSent: 0 };
   it('says what was added, already there, failed, stopped or not sent', () => {
-    expect(uploadSummary({ ...base, total: 2, added: 2 })).toEqual({ message: 'Added 2 of 2 PDFs.', error: null });
+    expect(uploadSummary({ ...base, total: 2, added: 2 })).toEqual({ message: 'Added 2 of 2 files.', problems: [] });
     expect(
-      uploadSummary({ ...base, total: 3, added: 1, unchanged: 1, failed: [{ name: 'scan.pdf', reason: 'no text layer' }] }),
+      uploadSummary({ ...base, total: 3, added: 1, updated: 0, unchanged: 1, failed: [{ name: 'scan.pdf', reason: 'no text layer' }] }),
     ).toEqual({
-      message: 'Added 1 of 3 PDFs. 1 was already in your library.',
-      error: 'Could not add scan.pdf: no text layer',
+      message: 'Added 1 of 3 files. 1 was already in your library.',
+      problems: ['scan.pdf: no text layer'],
     });
     expect(uploadSummary({ ...base, total: 20, added: 3, cancelled: true, notSent: 17 })).toEqual({
-      message: 'Stopped after adding 3 of 20 PDFs.',
-      error: null,
+      message: 'Stopped after adding 3 of 20 files.',
+      problems: [],
     });
-    expect(uploadSummary({ ...base, total: 5, added: 0, unchanged: 1, cancelled: true, notSent: 4 }).message).toBe(
-      'Stopped after adding 0 of 5 PDFs. 1 was already in your library.',
+    expect(uploadSummary({ ...base, total: 5, added: 0, updated: 0, unchanged: 1, cancelled: true, notSent: 4 }).message).toBe(
+      'Stopped after adding 0 of 5 files. 1 was already in your library.',
     );
     expect(
       uploadSummary({ ...base, total: 4, added: 1, failed: [{ name: 'b.pdf', reason: 'Failed to fetch' }], notSent: 2 }),
     ).toEqual({
-      message: 'Added 1 of 4 PDFs. 2 not sent: RCA could not be reached.',
-      error: 'Could not add b.pdf: Failed to fetch',
+      message: 'Added 1 of 4 files. 2 not sent: RCA could not be reached.',
+      problems: ['b.pdf: Failed to fetch'],
     });
+    expect(uploadSummary({ ...base, total: 2, added: 2, updated: 1 }).message).toBe(
+      'Added 2 of 2 files. 1 replaced an earlier version.',
+    );
+    // The server names the file itself in most messages.
+    expect(
+      uploadSummary({ ...base, total: 1, added: 0, failed: [{ name: 'a.md', reason: 'a.md is not plain text.' }] }).problems,
+    ).toEqual(['a.md is not plain text.']);
+  });
+});
+
+describe('kindOfFile', () => {
+  it('knows papers, notes and experiments by their ending', () => {
+    expect(['A.PDF', 'b.md', 'c.txt', 'd.json', 'e.yaml', 'f.yml'].map(kindOfFile)).toEqual([
+      'paper',
+      'note',
+      'note',
+      'experiment',
+      'experiment',
+      'experiment',
+    ]);
+    expect(['slides.pptx', 'pdf.', '', 'x.constructor'].map(kindOfFile)).toEqual(Array(4).fill(undefined));
   });
 });

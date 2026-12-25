@@ -246,9 +246,14 @@ describe('theme and type rules', () => {
     expect(users.sort()).toEqual([
       '.agent-tool-block pre',
       '.answer-prose code',
-      '.library-source-id',
       '.source-text.is-data', // an experiment's JSON
     ]);
+  });
+
+  it('never hides an empty status line: a hidden one takes no focus and is not announced', () => {
+    // jsdom does not apply the stylesheet, so no component test can see this.
+    const hidden = [...globalsCss.matchAll(/([^{}]*status:empty[^{}]*)\{[^{}]*display: none/g)].map((rule) => rule[1].trim());
+    expect(hidden).toEqual([]);
   });
 
   it('writes labels as words, not in spaced capitals', () => {

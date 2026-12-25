@@ -197,7 +197,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 | Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
 | Answer | n/a | n/a | The line above the answer is the state |
 | Source panel | not shown | "Looking for the passage…" | The kept text, passage marked, and why the PDF is not shown |
-| Library | "Add your first PDFs", with the drop target | Skeleton rows on load; per-file progress on upload | Row-level message; the list stays usable |
+| Library | Each tab says what goes in it and which files it takes | "Loading your library…"; "Adding 2 of 5: name" with Stop | One line per file that was refused, with the reason; "Try again" when the list cannot be loaded |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |
 | Sidebar foot | "Ready" | "Loading the list of models…" | "RCA is not answering", or what is wrong in words |
 
@@ -226,7 +226,7 @@ shape, so the pending block shows stages instead.
 7. **Trace as a timing bar.** One row per stage: name, a bar proportional to its share, ms. Query
    variants and hit lists behind a disclosure. It shows the project's "measured" character in the
    product itself.
-8. **Library that reads like a library.** Human titles (at least underscores to spaces; better,
+8. **Done in step 61**, with tabs for papers, notes and experiments, and IDs nowhere. **Library that reads like a library.** Human titles (at least underscores to spaces; better,
    the PDF's own title at ingest), ID in a detail line only on hover or selection, no dot and a
    dash when the date is unknown, "Add sources" as the header button plus drop-anywhere, and a
    visible flag on a source whose file is gone.
@@ -275,7 +275,7 @@ browser at 1280×800, in both colour schemes once the light theme exists.
 | F4 | Evidence tab in the side panel; missing-PDF message | vitest for empty, loaded and missing-file states; live check with the affected source |
 | F5 | Pending block with elapsed time and Stop (client side; aborts the fetch) | vitest with fake timers; live |
 | F6 | Trace as timing bars | vitest: bar widths sum to 100% |
-| F7 | Library: titles, header "Add sources", drop target, skeleton rows, no meaningless dot | vitest; live upload of one PDF into a temp data directory |
+| F7 | **Done** in step 61 (no skeleton rows: the list loads in a few ms). Library: titles, header "Add files", drop target, no meaningless dot | vitest; live upload of one PDF into a temp data directory |
 | F8 | Remove Settings link, new suggestions, textarea, title and favicon, "API unreachable" | vitest; live with the server stopped |
 | F9 | Agent screen on the shared parts; model/pending context replaces window events | Existing tests unchanged; live |
 | F10 | **Done** in step 57. Light theme | Contrast test over both token sets |

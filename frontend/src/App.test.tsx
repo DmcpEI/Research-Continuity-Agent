@@ -68,20 +68,17 @@ describe('App without the graph (step 56)', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderApp('/library');
 
-    await user.click(await screen.findByRole('button', { name: 'Open Paper A' }));
+    await user.click(await screen.findByRole('button', { name: 'Paper A' }));
     const panel = screen.getByRole('complementary', { name: 'Source' });
     expect(within(panel).getByTitle('PDF viewer')).toHaveAttribute('src', expect.stringContaining('/src:pdf/a/pdf'));
 
     await user.click(within(panel).getByRole('button', { name: 'Close source' }));
     expect(screen.queryByRole('complementary', { name: 'Source' })).not.toBeInTheDocument();
 
-    const removeRow = async (title: string) => {
-      await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: `Open ${title}` }) });
-      await user.click(screen.getByRole('menuitem', { name: 'Remove from library' }));
-    };
-    await user.click(screen.getByRole('button', { name: 'Open Paper A' }));
+    const removeRow = (title: string) => user.click(screen.getByRole('button', { name: `Remove “${title}”` }));
+    await user.click(screen.getByRole('button', { name: 'Paper A' }));
     await removeRow('Paper B');
-    await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await screen.findByText('Removed “Paper B”.');
     expect(screen.getByTitle('PDF viewer')).toBeInTheDocument(); // another paper was removed
     await removeRow('Paper A');
     await vi.waitFor(() => expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument());

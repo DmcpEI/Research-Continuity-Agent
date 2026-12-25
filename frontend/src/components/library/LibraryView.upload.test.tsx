@@ -40,7 +40,7 @@ function renderLibrary(reply: (name: string) => Response) {
 
 const ok = () => new Response(JSON.stringify({ source_id: 's', ingest_status: 'created' }), { status: 200 });
 
-describe('LibraryView adds PDFs one at a time (step 33)', () => {
+describe('LibraryView adds files one at a time (step 33)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -60,25 +60,25 @@ describe('LibraryView adds PDFs one at a time (step 33)', () => {
     await release();
     await release();
 
-    expect(await screen.findByText('Added 2 of 3 PDFs.')).toBeInTheDocument();
-    expect(screen.getByText('Could not add scan.pdf: scan.pdf has no text layer')).toBeInTheDocument();
+    expect(await screen.findByText('Added 2 of 3 files.')).toBeInTheDocument();
+    expect(screen.getByText('scan.pdf has no text layer')).toBeInTheDocument();
     expect(sent).toEqual(['a.pdf', 'scan.pdf', 'c.pdf']);
   });
 
-  it('Cancel lets the file in flight finish, sends no more, then lists it', async () => {
+  it('Stop lets the file in flight finish, sends no more, then lists it', async () => {
     const { sent, choose, release, sourceLoads } = renderLibrary(ok);
     choose('a.pdf', 'b.pdf', 'c.pdf');
     await release();
     await screen.findByText('Adding 2 of 3: b.pdf');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(await screen.findByText('Finishing b.pdf, then stopping.')).toBeInTheDocument();
     const loadsBefore = sourceLoads();
     await release();
 
-    expect(await screen.findByText('Stopped after adding 2 of 3 PDFs.')).toBeInTheDocument();
+    expect(await screen.findByText('Stopped after adding 2 of 3 files.')).toBeInTheDocument();
     expect(sent).toEqual(['a.pdf', 'b.pdf']);
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
     await vi.waitFor(() => expect(sourceLoads()).toBeGreaterThan(loadsBefore)); // b.pdf shows up
   });
 

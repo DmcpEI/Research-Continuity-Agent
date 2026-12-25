@@ -15,11 +15,13 @@ type SourcePanelProps = {
   sourceId: string;
   title?: string;
   passage?: OpenPassage;
+  /** The library knows its PDF is gone: show the text RCA read from it instead. */
+  fileMissing?: boolean;
   onClose: () => void;
 };
 
 /** The open source beside the chat or the library; there is no panel without one. */
-export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelProps) {
+export function SourcePanel({ sourceId, title, passage, fileMissing = false, onClose }: SourcePanelProps) {
   const [width, setWidth] = useState(() => lastWidth ?? startWidth());
   const isPaper = !/^src:(?:note|experiment)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper ? passage : undefined);
@@ -67,7 +69,7 @@ export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelPr
         <span className="source-panel-title" title={title}>
           {title ?? 'Source'}
         </span>
-        {isPaper && !(place instanceof Error) ? (
+        {isPaper && !fileMissing && !(place instanceof Error) ? (
           <a
             className="source-panel-link"
             href={`${getPdfUrl(sourceId)}${page ? `#page=${page}` : ''}`}
@@ -91,6 +93,11 @@ export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelPr
           <SourceText passage={passage} sourceId={sourceId} />
         ) : passage ? (
           <PaperPages passage={passage} place={place} sourceId={sourceId} />
+        ) : fileMissing ? (
+          <SourceText
+            note="The PDF of this paper is not where RCA read it. This is the text RCA kept from it."
+            sourceId={sourceId}
+          />
         ) : (
           <PdfViewer sourceId={sourceId} />
         )}

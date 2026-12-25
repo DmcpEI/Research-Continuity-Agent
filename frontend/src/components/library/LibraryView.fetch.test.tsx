@@ -26,8 +26,9 @@ function renderLibrary(fetchReply: Reply) {
 }
 
 function submit(value: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Add by arXiv ID or DOI' }));
   fireEvent.change(screen.getByLabelText('arXiv ID or DOI'), { target: { value } });
-  fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add paper' }));
 }
 
 describe('LibraryView fetch by identifier', () => {

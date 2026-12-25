@@ -18,7 +18,7 @@ function renderRow(summary: ApiSourceSummary) {
   return render(
     <table>
       <tbody>
-        <SourceRow source={summary} />
+        <SourceRow onAddFiles={vi.fn()} onOpen={vi.fn()} onRemove={vi.fn()} source={summary} />
       </tbody>
     </table>,
   );
@@ -28,7 +28,7 @@ describe('SourceRow incomplete flag', () => {
   it('says a half-indexed source needs another upload', () => {
     renderRow(source({ incomplete: true }));
 
-    expect(screen.getByText('Not fully indexed: upload it again to repair')).toBeTruthy();
+    expect(screen.getByText('Not fully indexed: add it again to repair')).toBeTruthy();
   });
 
   it('says nothing for a complete source or a server without the flag', () => {

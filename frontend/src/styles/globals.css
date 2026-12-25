@@ -410,14 +410,6 @@ input {
   min-width: 0;
 }
 
-.library-view,
-.source-row {
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  padding: var(--s-4);
-}
-
 .message-thread {
   background: var(--bg);
   border: none;
@@ -512,6 +504,7 @@ input {
   overflow-x: auto;
   border-collapse: collapse;
   font-size: var(--fs-md);
+  line-height: 1.5;
 }
 
 .answer-prose th,
@@ -927,7 +920,8 @@ button.note-number {
 
 .thread-pending-elapsed,
 .trace td,
-.library-table td {
+.library-number,
+.library-tabs span {
   font-variant-numeric: tabular-nums; /* digits line up and do not jump */
 }
 
@@ -1159,275 +1153,252 @@ button.note-number {
   min-height: 0;
 }
 
-.library-view {
-  flex: 1;
-  min-width: 0;
+.library {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--s-4);
-  height: 100%;
+  min-width: 0;
   min-height: 0;
+  padding: var(--s-6) var(--s-8) 0;
+}
+
+.library.is-drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -8px;
+  background: var(--accent-soft);
 }
 
 .library-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-4);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
 }
 
-.library-title {
+.library-header h1 {
+  flex: 1;
   margin: 0;
   font-size: var(--fs-lg);
-  letter-spacing: normal;
 }
 
-.library-subtitle {
-  margin: var(--s-1) 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-}
-
-.library-filter-label {
+.library-add {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--s-1);
-  font-size: var(--fs-xs);
-  color: var(--text-2);
+  gap: var(--s-2);
 }
 
-.library-filter-input {
-  width: 260px;
+.library-add .main-button {
+  margin-left: 0;
+}
+
+.plain-button {
+  min-height: 36px;
+  padding: 0 var(--s-3);
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   background: var(--bg);
   color: var(--text);
-  font-size: var(--fs-sm);
-  padding: var(--s-2);
-}
-
-.library-filter-input:focus {
-  border-color: var(--accent-line);
-}
-
-.library-table-wrap {
-  flex: 1;
-  min-height: 0;
-  max-height: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-.library-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.library-table thead th {
-  text-align: left;
-  padding: var(--s-3) var(--s-4);
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.library-data-row {
-  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-md);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.library-data-row:hover {
+.plain-button:hover:not(:disabled) {
   background: var(--raised);
 }
 
-.library-data-row.is-selected {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
+.library-fetch,
+.library-find {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 
-.library-data-row:focus-visible {
-  outline-offset: -2px;
+.library-fetch > div {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
 }
 
-.library-data-row td,
-.library-empty-row td,
-.library-add-row td {
-  padding: var(--s-3) var(--s-4);
-  vertical-align: middle;
+.library-fetch p {
+  margin: var(--s-1) 0 0;
 }
 
-.library-source-title {
-  margin: 0;
+.library-fetch input,
+.library-find input {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
   color: var(--text);
   font-size: var(--fs-md);
-  line-height: 1.35;
 }
 
-.library-source-warning {
-  margin: var(--s-1) 0 0;
-  color: var(--warn);
-  font-size: var(--fs-xs);
+.library-fetch input {
+  width: 320px;
 }
 
-.library-source-id {
-  margin: var(--s-1) 0 0;
+.library-status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
   color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-md);
+}
+
+/* Takes no room, but stays there: a hidden one can neither be focused nor announced. */
+.library-status:empty {
+  margin-top: calc(-1 * var(--s-4));
+}
+
+.library-problem {
+  margin: 0;
+  padding: 0;
+  color: var(--danger);
+  font-size: var(--fs-md);
+  list-style: none;
   overflow-wrap: anywhere;
 }
 
-.library-chunk-badge {
-  display: inline-flex;
-  min-width: 2rem;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  padding: var(--s-half) var(--s-2);
-  font-size: var(--fs-xs);
-  color: var(--text);
-  background: var(--bg);
+.library-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border);
 }
 
-.library-updated-cell {
-  display: inline-flex;
+.library-tabs {
+  display: flex;
+  gap: var(--s-6);
+}
+
+.library-tabs button {
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.library-tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+
+.library-tabs span {
+  color: var(--text-3);
+}
+
+.library-find {
+  display: flex;
   align-items: center;
   gap: var(--s-2);
-  font-size: var(--fs-xs);
-  color: var(--text-3);
 }
 
-.library-status-dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: var(--r-full);
-  display: inline-block;
+.library-list {
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
-.library-status-dot.is-green {
-  background: var(--ok);
+.library-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+  line-height: 24px;
 }
 
-.library-status-dot.is-amber {
-  background: var(--warn);
-}
-
-.library-empty-row td {
+.library-list th {
+  padding: 0 var(--s-3) var(--s-2);
   color: var(--text-3);
   font-size: var(--fs-sm);
-}
-
-.library-add-row td {
-  border-top: 1px dashed var(--border-strong);
-}
-
-.library-add-button {
-  width: 100%;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  padding: var(--s-2) var(--s-3);
+  font-weight: 400;
   text-align: left;
-  cursor: pointer;
 }
 
-.library-add-button:hover {
-  border-color: var(--accent-line);
-  color: var(--text);
-  background: var(--raised);
-}
-
-.library-fetch-form {
-  display: flex;
-  gap: var(--s-2);
-  margin-top: var(--s-2);
-}
-
-.library-fetch-input {
-  flex: 1;
-  width: auto;
-}
-
-.library-fetch-button {
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
+.library-list td {
   padding: var(--s-2) var(--s-3);
-  cursor: pointer;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
 }
 
-.library-fetch-button:hover:not(:disabled) {
-  border-color: var(--accent-line);
-  color: var(--text);
-}
-
-.library-upload-status {
-  margin-top: var(--s-2);
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
-.library-upload-status.is-error {
-  color: var(--warn);
-}
-
-/* Stops adding PDFs (step 33). */
-.library-upload-cancel {
-  margin-left: var(--s-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  padding: 0 var(--s-2);
-  cursor: pointer;
-}
-
-.library-upload-cancel:hover {
-  border-color: var(--accent-line);
-  color: var(--text);
-}
-
-.library-context-menu {
-  position: fixed;
-  z-index: 20;
-  min-width: 160px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: var(--shadow-float);
-  padding: var(--s-1);
-}
-
-.library-context-item {
+.library-list :is(th, td):first-child {
   width: 100%;
+  padding-left: 0;
+}
+
+.library-list tr.is-selected td {
+  background: var(--accent-soft);
+}
+
+.library-list .library-number {
+  text-align: right;
+}
+
+.library-date {
+  white-space: nowrap;
+}
+
+.library-open {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
   border: none;
-  border-radius: var(--r-md);
-  background: transparent;
+  background: none;
   color: var(--text);
+  font-size: inherit;
+  line-height: inherit;
   text-align: left;
-  font-size: var(--fs-xs);
-  padding: var(--s-2);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
-.library-context-item:hover {
-  background: var(--raised);
+.library-open:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
-.library-context-item.is-danger {
+.library-remove,
+.library-warning button {
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.library-remove:hover {
   color: var(--danger);
 }
 
-.library-context-item.is-danger:hover {
-  background: var(--danger-soft);
+.library-warning {
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+
+.library-empty {
+  max-width: 65ch;
+  margin: var(--s-6) 0;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+/* With a source open beside it, the title keeps the room. */
+@container (max-width: 480px) {
+  .library-list :is(.library-date, .library-pages) {
+    display: none;
+  }
 }

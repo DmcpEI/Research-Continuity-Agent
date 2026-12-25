@@ -1,0 +1,173 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ApiSourceSummary } from '../../api/client';
+import { LibraryView } from './LibraryView';
+
+const source = (id: string, title: string, kind: string, extra: Partial<ApiSourceSummary> = {}): ApiSourceSummary => ({
+  id,
+  title,
+  kind,
+  chunk_count: 3,
+  latest_path: null,
+  content_sha256: null,
+  latest_revision_created_at: '2026-05-04T10:00:00+00:00',
+  added_at: '2026-03-14T10:00:00+00:00',
+  ...extra,
+});
+const LIBRARY = [
+  source('src:pdf/bags', 'Bag_All_You_Need', 'paper', { page_count: 8 }),
+  source('src:pdf/crates', 'Crates for Fresh Produce', 'paper', { page_count: 17, file_missing: true }),
+  source('src:note/meeting', 'Lab meeting on bags', 'note'),
+  source('src:experiment/a', 'Run A', 'experiment'),
+];
+
+/** The library page on a server that holds `sources`; `answer` replies to anything but the list. */
+function show(sources: ApiSourceSummary[], answer: (url: string, init?: RequestInit) => Response = () => json({})) {
+  let held = sources;
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url === '/api/sources') {
+        return json(held);
+      }
+      const reply = answer(url, init);
+      if (init?.method === 'DELETE' && reply.ok) {
+        held = held.filter(({ id }) => !url.endsWith(id));
+      }
+      return reply;
+    }),
+  );
+  const onSourceRemoved = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <LibraryView onSourceRemoved={onSourceRemoved} />
+    </QueryClientProvider>,
+  );
+  return { calls, onSourceRemoved, user: userEvent.setup() };
+}
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const titles = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('button')[0].textContent);
+
+describe('The Library page (step 61d)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('lists papers, notes and experiments apart, by title', async () => {
+    const { user } = show(LIBRARY);
+    expect(await screen.findByRole('button', { name: 'Papers 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(titles()).toEqual(['Bag All You Need', 'Crates for Fresh Produce']);
+    expect(within(screen.getAllByRole('row')[1]).getByRole('cell', { name: '8' })).toBeInTheDocument();
+    expect(screen.queryByText(/chunk|src:/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Notes 1' }));
+    expect(titles()).toEqual(['Lab meeting on bags']);
+    expect(screen.queryByRole('columnheader', { name: 'Pages' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Experiments 1' }));
+    expect(titles()).toEqual(['Run A']);
+  });
+
+  it('finds a title in every kind, and the counts say where', async () => {
+    const { user } = show(LIBRARY);
+    await user.type(await screen.findByRole('searchbox', { name: 'Find' }), 'BAG');
+    expect(titles()).toEqual(['Bag All You Need']);
+    expect(screen.getByRole('button', { name: 'Notes 1' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Experiments 0' }));
+    expect(screen.getByText('No experiment matches “BAG”.')).toBeInTheDocument();
+  });
+
+  it('says what goes in an empty library', async () => {
+    const { user } = show([]);
+    expect(await screen.findByText(/No papers yet\. Add PDFs from this computer/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Notes 0' }));
+    expect(screen.getByText(/No notes yet\. Add Markdown or text files/)).toBeInTheDocument();
+  });
+
+  it('explains a missing PDF and offers to add it again', async () => {
+    const { user } = show(LIBRARY);
+    expect(await screen.findByText(/The PDF is not where RCA read it/)).toBeInTheDocument();
+    const choose = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    await user.click(screen.getByRole('button', { name: 'Add the PDF of “Crates for Fresh Produce” again' }));
+    expect(choose).toHaveBeenCalledOnce();
+  });
+
+  it('shows the text RCA kept when the PDF is gone, and no link to it', async () => {
+    const { user } = show(LIBRARY, (url) =>
+      url.startsWith('/api/source-text/') ? json({ text: 'Crates were washed.' }) : json({}, 404),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Crates for Fresh Produce' }));
+    expect(await screen.findByText('Crates were washed.')).toBeInTheDocument();
+    expect(screen.getByText(/This is the text RCA kept/)).toBeInTheDocument();
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open PDF' })).not.toBeInTheDocument();
+  });
+
+  it('removes a source after asking, says so, and keeps the keyboard on the page', async () => {
+    const { calls, onSourceRemoved, user } = show(LIBRARY);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const remove = await screen.findByRole('button', { name: 'Remove “Bag All You Need”' });
+    await user.click(remove);
+    expect(String(confirm.mock.calls[0][0])).toMatch(/Remove “Bag All You Need” from your library\?.*your own file stays/s);
+    expect(calls.some((call) => call.startsWith('DELETE'))).toBe(false);
+
+    await user.click(remove);
+    const said = await screen.findByText('Removed “Bag All You Need”.');
+    expect(said).toHaveAttribute('role', 'status');
+    expect(said).toHaveFocus();
+    expect(onSourceRemoved).toHaveBeenCalledWith('src:pdf/bags');
+    await waitFor(() => expect(titles()).toEqual(['Crates for Fresh Produce']));
+  });
+
+  it('says why a source could not be removed, and keeps it', async () => {
+    const { onSourceRemoved, user } = show(LIBRARY, () => json({ detail: 'The index is busy.' }, 500));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await user.click(await screen.findByRole('button', { name: 'Remove “Bag All You Need”' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not remove “Bag All You Need”: The index is busy.',
+    );
+    expect(onSourceRemoved).not.toHaveBeenCalled();
+    expect(titles()).toHaveLength(2);
+  });
+
+  it('adds files dropped on the page, and names the ones it cannot', async () => {
+    const { calls } = show(LIBRARY, () => json({ source_id: 'src:note/x', ingest_status: 'updated' }));
+    await screen.findByText('Bag All You Need');
+    const files = [new File(['x'], 'log.md'), new File(['x'], 'slides.pptx')];
+    const dropped = fireEvent.drop(screen.getByRole('region', { name: 'Library' }), {
+      dataTransfer: { types: ['Files'], files },
+    });
+    expect(dropped).toBe(false); // the browser must not open the file itself
+    expect(await screen.findByText('Added 1 of 2 files. 1 replaced an earlier version.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('slides.pptx: not a PDF, a note');
+    expect(calls.filter((call) => call === 'POST /api/sources/ingest')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Notes/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('offers another try when the library cannot be loaded', async () => {
+    let up = false;
+    vi.stubGlobal('fetch', vi.fn(async () => (up ? json(LIBRARY) : json({}, 500))));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <LibraryView onSourceRemoved={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your library could not be loaded.');
+    up = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Bag All You Need')).toBeInTheDocument();
+  });
+
+  it('opens and closes the form for an identifier by keyboard', async () => {
+    const { user } = show(LIBRARY);
+    const toggle = await screen.findByRole('button', { name: 'Add by arXiv ID or DOI' });
+    await user.click(toggle);
+    expect(screen.getByLabelText('arXiv ID or DOI')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('arXiv ID or DOI')).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
+  });
+});
