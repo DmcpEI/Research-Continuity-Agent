@@ -165,10 +165,11 @@ Rules:
     # A reply cut off by the length limit inside a marker ("... It [[1").
     _UNFINISHED_NUMBERED = re.compile(r"(?<!\s)\s*\[\[[\d\s,]*\]?\s*$")
     # A number with no block stands in as an id that matches nothing, so the grounding check
-    # refuses a reply citing only such numbers, as it refuses a made-up id; it is removed from
-    # whatever answer is shown.
+    # refuses a reply citing only such numbers, as it refuses a made-up id.
     _NO_BLOCK = "chk:no-such-block/"
-    _NO_BLOCK_MARKER = re.compile(r"(?<!\s)\s*\[\[chk:no-such-block/\d+\]\]")
+    _SPACED_CITATION = re.compile(r"(?<![ \t])[ \t]*\[\[(?:src|chk):[^[\]]+\]\]")
+    # Markers that follow one another support the same statement.
+    _CITATION_RUN = re.compile(r"(?<!\s)(?:\s*\[\[(?:src|chk):[^[\]]+\]\])+")
     _ABSTENTION_SCORE_THRESHOLD = 0.50
     # A floor for "retrieval found nothing related" on cross-encoder/ms-marco-MiniLM-L-6-v2
     # logits, not an unanswerable detector: the facts check refuses those end to end, and the
@@ -379,6 +380,7 @@ Rules:
                 self._expand_numbered_citations(response.text, context_hits), bundle
             )
         )
+        answer_text, lost_source = self._drop_unshown_citations(answer_text, context_hits)
         citations = self._attach_passages(
             self._extract_citations(answer_text, bundle), answer_text, context_hits
         )
@@ -410,8 +412,8 @@ Rules:
                 missing_papers=bundle.missing_papers,
             )
 
-        grounded = grounding.valid
-        if not grounded:
+        # One statement with a made-up source is enough: the reader cannot tell which it was.
+        if not grounding.valid or lost_source:
             outcome = AnswerOutcome.unverified
         elif hedged and (facts_status != "answered" or opens_with_gap(answer_text)):
             # The hedge rule also matches plain descriptions ("documents that do not contain a
@@ -450,10 +452,11 @@ Rules:
 
         return GeneratedAnswer(
             query=query,
-            answer=self._NO_BLOCK_MARKER.sub("", answer_text),
+            answer=answer_text,
             outcome=outcome,
             citations=citations,
             failure_labels=grounding.failure_labels
+            + (["unresolved_citation"] if lost_source else [])
             + (["facts_check_failed"] if facts_failed else [])
             + self._rerank_labels(bundle),
             trace=trace,
@@ -535,6 +538,32 @@ Rules:
 
         expanded = cls._NUMBERED_CITATION.sub(replace, answer_text)
         return cls._UNFINISHED_NUMBERED.sub("", expanded)
+
+    @classmethod
+    def _drop_unshown_citations(cls, answer_text: str, context_hits: list) -> tuple[str, bool]:
+        """The reply without markers for passages the model was not shown, and whether a statement
+        lost its only source that way. A reply with no other source keeps one marker that matches
+        nothing, so the grounding check refuses it."""
+        shown = {hit.node_id for hit in context_hits}
+        shown |= {cls._resolve_source_id(hit.node_id) for hit in context_hits}
+        lost_source = False
+
+        def replace(match: re.Match[str]) -> str:
+            nonlocal lost_source
+            ids = cls._CITATION_PATTERN.findall(match.group(0))
+            kept = [cited_id for cited_id in ids if cited_id in shown]
+            if len(kept) == len(ids):
+                return match.group(0)
+            if not kept:
+                lost_source = True
+                return ""
+            space = match.group(0)[: match.group(0).index("[")]
+            return space + "".join(f"[[{cited_id}]]" for cited_id in kept)
+
+        checked = cls._CITATION_RUN.sub(replace, answer_text)
+        if lost_source and not cls._CITATION_PATTERN.search(checked):
+            return f"{checked} [[{cls._NO_BLOCK}0]]", False
+        return checked, lost_source
 
     @staticmethod
     def _hit_text(hit) -> str:
@@ -843,7 +872,8 @@ Rules:
 
     @classmethod
     def _strip_citation_markers(cls, answer_text: str) -> str:
-        cleaned = cls._CITATION_PATTERN.sub("", answer_text)
+        # With the space before it: "fact [[id]]." is "fact.", not "fact .".
+        cleaned = cls._SPACED_CITATION.sub("", answer_text)
         return cleaned.strip()
 
     def _rewrite_query(self, query: str, trace: QueryTrace | None = None) -> str:

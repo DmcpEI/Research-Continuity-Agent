@@ -1741,3 +1741,77 @@ def test_the_rerank_gate_follows_what_the_reranker_reads() -> None:
 
         assert ("low_rerank_score" in result.failure_labels) is gated
         assert llm.calls == (0 if gated else 1)
+
+
+# Step 59: only a passage the model was shown can support a statement.
+@pytest.mark.parametrize(
+    "made_up",
+    ["[[7]]", "[[chk:pdf/jampacker:0099]]", "[[chk:pdf/other:0001]]", "[[src:pdf/other]]"],
+)
+def test_a_statement_whose_only_source_was_not_shown_makes_the_answer_unverified(made_up) -> None:
+    reply = f"JamPacker uses planning and recovery modules [[2]]. It runs at 120 sites {made_up}."
+    flow = GenerateFlow(
+        retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=StubLLMClient(responses=[reply])
+    )
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.outcome == "unverified" and not result.grounded
+    assert "unresolved_citation" in result.failure_labels
+    # The real source stays, the made-up one is gone from the text and the passages.
+    assert result.answer.endswith("[[chk:pdf/jampacker:0001]]. It runs at 120 sites.")
+    assert [p.node_id for c in result.citations for p in c.passages] == ["chk:pdf/jampacker:0001"]
+
+
+@pytest.mark.parametrize("markers", ["[[2]][[7]]", "[[7]] [[2]]", "[[7, 2]]"])
+def test_a_made_up_source_beside_a_real_one_does_not_change_the_answer(markers) -> None:
+    reply = f"JamPacker uses planning and recovery modules for bin packing {markers}."
+    flow = GenerateFlow(
+        retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=StubLLMClient(responses=[reply])
+    )
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.outcome == "answered" and "unresolved_citation" not in result.failure_labels
+    assert result.answer.endswith("bin packing [[chk:pdf/jampacker:0001]].")
+
+
+def test_a_made_up_passage_of_a_paper_in_the_library_is_refused() -> None:
+    # The paper exists, so its citation resolved and the answer was shown as cited.
+    reply = "JamPacker uses planning and recovery modules. [[chk:pdf/jampacker:0099]]"
+    flow = GenerateFlow(
+        retrieve_flow=_ThreeBlockRetrieveFlow(), llm_client=StubLLMClient(responses=[reply])
+    )
+
+    result = flow.generate_answer("How does JamPacker handle recovery?")
+
+    assert result.outcome == "not_found" and "invalid_citation" in result.failure_labels
+    assert result.citations == [] and result.answer == GenerateFlow.UNSUPPORTED_ANSWER
+
+
+def test_a_passage_too_weak_for_the_context_cannot_be_cited() -> None:
+    class WeakThird(_ThreeBlockRetrieveFlow):
+        def retrieve(self, *args, **kwargs) -> RetrievalBundle:
+            bundle = super().retrieve(*args, **kwargs)
+            bundle.hits[2].score = 0.1
+            return bundle
+
+    reply = "JamPacker uses planning and recovery modules [[2]]. It recovers [[chk:pdf/jampacker:0002]]."
+    flow = GenerateFlow(retrieve_flow=WeakThird(), llm_client=StubLLMClient(responses=[reply]))
+
+    assert flow.generate_answer("How does JamPacker handle recovery?").outcome == "unverified"
+
+
+def test_checking_many_markers_takes_linear_time() -> None:
+    text = "[[chk:pdf/a:0001]] " * 20_000 + "x"
+    started = time.perf_counter()
+    GenerateFlow._drop_unshown_citations(text, [])
+    assert time.perf_counter() - started < 0.5
+
+
+def test_a_shown_refusal_has_no_gap_where_its_markers_were() -> None:
+    reply = "The context does not say how JamPacker plans modules for packing [[2]] [[3]]. It ends."
+
+    assert GenerateFlow._strip_citation_markers(
+        reply.replace("[[2]]", "[[chk:pdf/a:0002]]").replace("[[3]]", "[[chk:pdf/a:0003]]")
+    ).endswith("modules for packing. It ends.")
