@@ -29,7 +29,6 @@ from typing import Any, Literal
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
-from starlette.background import BackgroundTask
 
 from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
@@ -882,27 +881,35 @@ def create_app(
             return result.model_dump(mode="json")
 
     @router.get("/library/backup")
-    def back_up_library() -> FileResponse:
+    def back_up_library() -> StreamingResponse:
         """The library and the settings as one zip, with how to put them back."""
         name = f"rca-backup-{datetime.now():%Y-%m-%d}"
-        handle, raw = tempfile.mkstemp(prefix="rca-backup-", suffix=".zip")
-        os.close(handle)
-        made = Path(raw)
+        made = tempfile.TemporaryFile(prefix="rca-backup-")  # noqa: SIM115 (gone once closed)
         try:
             # In an ingest's turn, so the three stores are copied as one library.
-            with ingest_turn():
+            with ingest_turn(), vectors.held_still():
                 write_backup(made, cfg, upload_dir, name)
+            size = made.tell()
+            made.seek(0)
         except BaseException as exc:
-            made.unlink(missing_ok=True)
+            made.close()
             if isinstance(exc, (OSError, sqlite3.Error)):
                 detail = f"The backup could not be made: {exc}"
                 raise HTTPException(status_code=507, detail=detail) from exc
             raise
-        return FileResponse(
-            made,
+
+        def pieces() -> Iterator[bytes]:
+            with made:
+                while piece := made.read(1 << 20):
+                    yield piece
+
+        return StreamingResponse(
+            pieces(),
             media_type="application/zip",
-            filename=f"{name}.zip",
-            background=BackgroundTask(made.unlink, missing_ok=True),
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}.zip"',
+                "Content-Length": str(size),
+            },
         )
 
     @router.post("/passages/locate")

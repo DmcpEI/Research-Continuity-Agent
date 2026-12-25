@@ -7,6 +7,7 @@ import tempfile
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from typing import IO
 
 from rca.config.settings import Settings
 
@@ -15,18 +16,18 @@ and the settings changed in the app.
 
 To put it back:
 1. Stop RCA.
-2. Move the folder RCA keeps its data in out of the way. It is
-   {data_dir}
-3. Put this folder in its place, under that name.
-4. Start RCA.
+2. Move what is at these places out of the way, if anything is, and put the parts of this folder
+   there, under these names:
+{places}
+3. Start RCA.
 
-Not in here: the questions and answers, which the browser keeps, and papers added from the command
-line, which RCA reads where they are. Uploaded files come back at
-{upload_dir}
+These were the places when the backup was made. If RCA now runs with other folders, put the parts
+there. Not in here: the questions and answers, which the browser keeps, and papers added from the
+command line, which RCA reads where they are.
 """
 
 
-def write_backup(target: Path, settings: Settings, uploads: Path, name: str) -> None:
+def write_backup(target: IO[bytes], settings: Settings, uploads: Path, name: str) -> None:
     """Write the zip. The databases are copied by SQLite itself, so one in use is copied whole."""
     with (
         zipfile.ZipFile(
@@ -50,19 +51,21 @@ def write_backup(target: Path, settings: Settings, uploads: Path, name: str) -> 
                 path = copy
             zipped.write(path, f"{name}/{place}")
 
-        add(settings.graph_db_path, "graph.sqlite3")
-        add(settings.experiment_db_path, "experiments.sqlite3")
-        add(settings.data_dir / "settings.json", "settings.json")
-        for folder, place in ((settings.vector_dir, "vectors"), (uploads, "uploads")):
-            for path in sorted(folder.rglob("*")):
-                # SQLite's own side files are already in the copy; a dotfile is an upload under way.
-                if not path.name.startswith(".") and not path.name.endswith(
+        # Each part and where RCA reads it. These may be links: the user put them there.
+        parts = {
+            "graph.sqlite3": settings.graph_db_path.resolve(),
+            "experiments.sqlite3": settings.experiment_db_path.resolve(),
+            "settings.json": (settings.data_dir / "settings.json").resolve(),
+            "vectors": settings.vector_dir.resolve(),
+            "uploads": uploads.resolve(),
+        }
+        for place, part in parts.items():
+            add(part, place)
+            for path in sorted(part.rglob("*")) if part.is_dir() else []:
+                # SQLite's own side files are already in the copy.
+                if not path.name.startswith((".incoming-", ".earlier-")) and not path.name.endswith(
                     ("-wal", "-shm", "-journal")
                 ):
-                    add(path, f"{place}/{path.relative_to(folder).as_posix()}")
-        zipped.writestr(
-            f"{name}/HOW-TO-RESTORE.txt",
-            HOW_TO_RESTORE.format(
-                data_dir=settings.data_dir.resolve(), upload_dir=uploads.resolve()
-            ),
-        )
+                    add(path, f"{place}/{path.relative_to(part).as_posix()}")
+        places = "\n".join(f"   {place}: {part}" for place, part in parts.items())
+        zipped.writestr(f"{name}/HOW-TO-RESTORE.txt", HOW_TO_RESTORE.format(places=places))

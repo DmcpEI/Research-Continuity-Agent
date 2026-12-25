@@ -8,7 +8,8 @@ import math
 import re
 import threading
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -202,6 +203,13 @@ class VectorStore:
                 # needs no embeddings, so this also runs while queries are degraded.
                 self._collection.delete(ids=ids)
 
+    @contextmanager
+    def held_still(self) -> Iterator[None]:
+        """No waiting chunk moves into Chroma meanwhile, so a copy of the folder has each one in
+        one place or the other. Questions go on: the move is left to a later call."""
+        with self._lock:
+            yield
+
     def _load_fallback_documents(self) -> dict[str, dict[str, Any]]:
         if not self._fallback_path.exists():
             return {}
@@ -268,7 +276,9 @@ class VectorStore:
         """Chroma just worked: copy the next batch of pending chunks into it, then report healthy."""
         if self._chroma_error is None and not self._documents:
             return
-        with self._lock:
+        if not self._lock.acquire(blocking=False):
+            return  # another call is at it, or a backup is being made
+        try:
             batch = dict(list(self._documents.items())[:RESYNC_BATCH])
             if batch:
                 try:
@@ -288,6 +298,8 @@ class VectorStore:
                 LOGGER.warning("Chroma is back after failing since %s", self._degraded_since)
             self._chroma_error = None
             self._degraded_since = None
+        finally:
+            self._lock.release()
 
     def _resync(self, batch: dict[str, dict[str, Any]]) -> tuple[list[str], dict[str, Any]]:
         """Upsert a batch; on a validation error, find and return the chunks Chroma rejects.

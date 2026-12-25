@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import sqlite3
 import time
@@ -27,7 +28,7 @@ BAGS = make_pdf(["Bags seal porous boxes in nine of ten tries.", "Foam cups did 
 
 
 class Library:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, **places: Path) -> None:
         self.data = root / ".rca"
         self.settings = Settings(
             _env_file=None,
@@ -38,7 +39,7 @@ class Library:
             telemetry_log_path=self.data / "telemetry.jsonl",
             filesystem_root=root,
             workspace_root=root,
-        )
+        ).model_copy(update=places)
         self.store = GraphStore(self.settings.graph_db_path)
         self.vectors = VectorStore(self.settings.vector_dir, "research-continuity")
         self.flow = IngestFlow(self.settings, self.store, self.vectors)
@@ -162,17 +163,23 @@ def test_what_cannot_be_read_again_says_why(library: Library) -> None:
     assert library.client.get(f"/source-text/{paper}").json()["text"] == text
 
 
-def restore(library: Library, zipped: bytes, root: Path) -> Library:
-    """As HOW-TO-RESTORE.txt says: the folder in the zip takes the place of the data folder."""
+def restore(library: Library, zipped: bytes, root: Path, **places: Path) -> Library:
+    """Does what HOW-TO-RESTORE.txt says: each part goes to the place it names."""
     with zipfile.ZipFile(io.BytesIO(zipped)) as archive:
         archive.extractall(root)
     (folder,) = root.glob("rca-backup-*")
-    if (root / ".rca").exists():
-        shutil.move(root / ".rca", root / "aside")
-    folder.rename(root / ".rca")
+    how = (folder / "HOW-TO-RESTORE.txt").read_text(encoding="utf-8")
+    lines = re.findall(r"^   (\S+): (/.+)$", how, re.MULTILINE)
+    assert len(lines) == 5
+    for number, (part, place) in enumerate(lines):
+        if Path(place).exists():
+            shutil.move(place, root / f"aside-{number}")
+        if (folder / part).exists():
+            Path(place).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(folder / part, place)
     # A restart: Chroma keeps one open store per path for the life of the process.
     SharedSystemClient.clear_system_cache()
-    return Library(root)
+    return Library(root, **places)
 
 
 def test_a_backup_put_back_is_the_same_library(library: Library, tmp_path: Path) -> None:
@@ -207,6 +214,7 @@ def test_a_backup_holds_no_link_no_half_upload_and_leaves_no_file_behind(
     uploads = library.data / "uploads"
     (uploads / "link.txt").symlink_to(secret)
     (uploads / ".incoming-1.pdf").write_bytes(b"half")
+    library.add(".plan.md", b"Foam cups next.")
     temp = tmp_path / "temp"
     temp.mkdir()
     monkeypatch.setattr("tempfile.tempdir", str(temp))
@@ -214,8 +222,12 @@ def test_a_backup_holds_no_link_no_half_upload_and_leaves_no_file_behind(
     names = zipfile.ZipFile(io.BytesIO(library.client.get("/library/backup").content)).namelist()
     inside = {name.split("/", 1)[1] for name in names}
     assert {"graph.sqlite3", "vectors/chroma.sqlite3", "uploads/bags.pdf"} <= inside
+    assert "uploads/.plan.md" in inside
     assert "HOW-TO-RESTORE.txt" in inside
     assert not [name for name in inside if "link.txt" in name or "incoming" in name]
+    assert os.listdir(temp) == []
+    # Asking for a part that does not exist left the whole file behind.
+    library.client.get("/library/backup", headers={"Range": "bytes=999999999-"})
     assert os.listdir(temp) == []
 
     def full(*_):
@@ -226,6 +238,48 @@ def test_a_backup_holds_no_link_no_half_upload_and_leaves_no_file_behind(
     failed = client.get("/library/backup")
     assert (failed.status_code, "disk full" in failed.json()["detail"]) == (507, True)
     assert os.listdir(temp) == []
+
+
+def test_a_library_kept_in_several_places_can_be_put_back(tmp_path: Path) -> None:
+    places = {
+        "data_dir": tmp_path / "data",
+        "vector_dir": tmp_path / "index" / "vectors",
+        "graph_db_path": tmp_path / "graph" / "papers.sqlite3",
+    }
+    # The database itself can be a link to where it is kept.
+    kept = tmp_path / "disk" / "real.sqlite3"
+    for folder in (places["graph_db_path"].parent, kept.parent, places["data_dir"]):
+        folder.mkdir()
+    places["graph_db_path"].symlink_to(kept)
+    library = Library(tmp_path, **places)
+    paper = library.add("bags.pdf", BAGS)
+    library.client.patch("/settings", json={"answer_length": "concise"})
+    zipped = library.client.get("/library/backup").content
+    library.client.delete(f"/sources/{paper}")
+
+    again = restore(library, zipped, tmp_path, **places)
+    assert [row["id"] for row in again.client.get("/sources").json()] == [paper]
+    assert again.client.get(f"/sources/{paper}/pdf").content == BAGS
+    assert again.settings.answer_length == "concise"
+    assert len({*again.vectors._collection.get(include=[])["ids"], *again.vectors._documents}) == 1
+
+
+def test_no_passage_moves_between_the_parts_while_a_backup_is_made(
+    library: Library, monkeypatch
+) -> None:
+    library.vectors._documents = {"chk:note/a:0000": {"document": "Foam cups.", "metadata": {}}}
+    monkeypatch.setattr(library.vectors, "_resync", lambda batch: (list(batch), {}))
+    waiting = []
+
+    def a_question_comes(*_):
+        with ThreadPoolExecutor(1) as pool:  # what a question does after its search
+            pool.submit(library.vectors._chroma_succeeded).result(timeout=5)
+        waiting.append(len(library.vectors._documents))
+
+    monkeypatch.setattr("rca.api.main.write_backup", a_question_comes)
+    assert library.client.get("/library/backup").status_code == 200
+    library.vectors._chroma_succeeded()
+    assert (waiting, library.vectors._documents) == ([1], {})
 
 
 def test_a_database_in_use_is_copied_whole(library: Library, tmp_path: Path) -> None:
