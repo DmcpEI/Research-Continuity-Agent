@@ -1,13 +1,17 @@
 /// <reference types="vite/client" />
+// @ts-expect-error: Node's types are not installed; only this test reads files.
+import { readdirSync, readFileSync } from 'node:fs';
 import indexHtml from '../../index.html?raw';
 import globalsCss from './globals.css?raw';
 import tokensCss from './tokens.css?raw';
 
-const sources = import.meta.glob(['../**/*.ts', '../**/*.tsx', '!../**/*.test.*'], {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
+// Read from disk, not imported with ?raw: that import takes the place of the real module in the
+// coverage report, which then counted 19 of 27 files as one line (step 61).
+const sources: Record<string, string> = Object.fromEntries(
+  (readdirSync('src', { recursive: true }) as string[])
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\./.test(path))
+    .map((path) => [`../${path}`, readFileSync(`src/${path}`, 'utf8') as string]),
+);
 
 // A tripwire for the usual forms, not a full CSS colour parser: hex (also `%23` in data URIs),
 // colour functions and the common names. `url(#id)` is a reference, not a colour.
