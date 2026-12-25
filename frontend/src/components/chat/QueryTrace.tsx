@@ -37,7 +37,7 @@ export function QueryTrace({ trace }: QueryTraceProps) {
           {stages.map(({ name, duration_ms: ms, hit_count: hits }, index) => (
             <tr key={index}>
               <th scope="row">{STAGE_NAMES[name] ?? name.replace(/_/g, ' ')}</th>
-              <td>{typeof hits === 'number' && hits > 0 ? `${hits} passages` : ''}</td>
+              <td>{typeof hits === 'number' && hits > 0 ? `${hits} passage${hits === 1 ? '' : 's'}` : ''}</td>
               <td>{seconds(ms)}</td>
             </tr>
           ))}

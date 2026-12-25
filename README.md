@@ -206,7 +206,8 @@ The published numbers are the scorecard above: `eval/harness.py --split test` ru
 ├── eval/                       # Golden question set, evaluation harness, and run results
 ├── tests/
 │   ├── unit/                   # Contract and store unit tests
-│   └── integration/            # End-to-end ingest and generate flow tests
+│   ├── integration/            # End-to-end ingest and generate flow tests
+│   └── browser/                # The built app in Chrome, with a stand-in for the model
 └── docs/                       # Architecture, data model, and evaluation documentation
 ```
 
