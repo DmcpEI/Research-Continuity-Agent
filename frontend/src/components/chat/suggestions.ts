@@ -5,6 +5,21 @@ export function displayTitle(title: string): string {
   return title.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+const LONGEST_LABEL = 40;
+
+/** A title short enough for one line: the name before its colon ("AffordGrasp"), else its first words. */
+export function shortTitle(title: string): string {
+  if (title.length <= LONGEST_LABEL) {
+    return title;
+  }
+  const name = title.split(/:\s/, 1)[0].trim();
+  if (name && name.length <= LONGEST_LABEL) {
+    return name;
+  }
+  const start = title.slice(0, LONGEST_LABEL);
+  return `${start.slice(0, Math.max(start.lastIndexOf(' '), 0) || LONGEST_LABEL).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
 // ponytail: filenames are often cut at 50 or 90 characters and some have no spaces at all, so
 // prefer short titles made of real words; better titles at ingest (DESIGN F7) make this moot.
 function isReadable(title: string): boolean {

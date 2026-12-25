@@ -57,6 +57,25 @@ describe('Passages beside an answer (step 59)', () => {
     onOpen.mockReset();
   });
 
+  it('names a paper by its short name, unless two would read the same', () => {
+    const paper = (id: string, title: string): ApiCitation => ({
+      source_id: `src:pdf/${id}`,
+      title,
+      excerpt: 'x',
+      passages: [passage(`chk:pdf/${id}:0001`, 'Suction grippers hold smooth boxes.', [6, 6])],
+    });
+    const long = 'In-Context Affordance Reasoning for Task-Oriented Grasping in Clutter';
+    const text = 'One [[chk:pdf/a:0001]]. Two [[chk:pdf/b:0001]].';
+    const { unmount } = show(text, { citations: [paper('a', `AffordGrasp: ${long}`), paper('b', 'SayPlan: Grounding Large Language Models')] });
+    expect(within(note(1)).getByRole('button', { name: 'Open AffordGrasp, p. 6' })).toHaveTextContent(/^AffordGrasp, p\.\s6$/);
+    expect(within(note(1)).getByTitle(`AffordGrasp: ${long}`)).toBeInTheDocument();
+    unmount();
+
+    show(text, { citations: [paper('a', `AffordGrasp: ${long}`), paper('b', 'AffordGrasp: A second look at grasping in clutter')] });
+    expect(within(note(1)).getByRole('button', { name: `Open AffordGrasp: ${long}, p. 6` })).toBeInTheDocument();
+    expect(within(note(2)).getByRole('button', { name: /A second look/ })).toBeInTheDocument();
+  });
+
   it('shows a number at each marker, and none of them as Markdown or in code', () => {
     const { container } = show();
     const prose = container.querySelector('.answer-prose') as HTMLElement;

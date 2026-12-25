@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
 import { closestPart, type Marker, type Note, pagesLabel } from './citations';
+import { shortTitle } from './suggestions';
 
 type PassageNotesProps = {
   notes: Note[];
@@ -70,6 +71,19 @@ function Quote({ passage: { node_id, text: stored }, claim, whole }: QuoteProps)
   );
 }
 
+/** What stands under each passage as its source: a short name, or the title when another source of the
+ * same answer would read the same. */
+function labelsOf(notes: Note[]): Map<string, string> {
+  const titles = new Map(notes.map(({ sourceId, title }) => [sourceId, title]));
+  const short = [...titles.values()].map(shortTitle);
+  return new Map(
+    [...titles].map(([sourceId, title]) => {
+      const label = shortTitle(title);
+      return [sourceId, short.filter((other) => other === label).length > 1 ? title : label];
+    }),
+  );
+}
+
 /** The passages behind an answer's numbers, as the library stored them when it was written. */
 export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: PassageNotesProps) {
   const [whole, setWhole] = useState<number[]>([]);
@@ -77,6 +91,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
   const [checkFailed, setCheckFailed] = useState(false);
   const check = useRef<'due' | 'running' | 'done'>('due');
   const items = useRef<Record<number, HTMLLIElement | null>>({});
+  const labels = useMemo(() => labelsOf(notes), [notes]);
   // An older answer can have passages and no numbers: then the first one.
   const lit = shown ? (markers[shown.marker]?.note ?? notes[0])?.number : undefined;
 
@@ -126,7 +141,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
           const marker = isLit && shown && markers[shown.marker] ? shown.marker : markers.findIndex(({ note }) => note.number === number);
           const isWhole = whole.includes(number);
           const status = passage ? STATUS_TEXT[statuses[passage.node_id]] : undefined;
-          const place = [title, pagesLabel(passage)].filter(Boolean).join(', ');
+          const place = [labels.get(sourceId), pagesLabel(passage)].filter(Boolean).join(', ');
           const placeShown = place.replace(/ (?=[\d–]+$)/, '\u00a0'); // "p. 6" stays on one line
           return (
             <li
@@ -156,7 +171,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
               )}
               <div className="note-body">
                 {passage ? <Quote claim={markers[marker]?.claim ?? ''} passage={passage} whole={isWhole} /> : null}
-                <p className="note-source">
+                <p className="note-source" title={title}>
                   {onOpenSource ? (
                     <button
                       aria-label={`Open ${place}`}

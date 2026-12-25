@@ -1,5 +1,5 @@
 import type { ApiSourceSummary } from '../../api/client';
-import { agentExamples, chatSuggestions, displayTitle } from './suggestions';
+import { agentExamples, chatSuggestions, displayTitle, shortTitle } from './suggestions';
 
 function source(id: string, title: string): ApiSourceSummary {
   return {
@@ -12,6 +12,22 @@ function source(id: string, title: string): ApiSourceSummary {
     latest_revision_created_at: null,
   };
 }
+
+describe('shortTitle', () => {
+  it.each([
+    ['AffordGrasp: In-Context Affordance Reasoning for Open-Vocabulary Task-Oriented Grasping', 'AffordGrasp'],
+    ['Grammar-Aligned Decoding', 'Grammar-Aligned Decoding'],
+    ['Notes: short', 'Notes: short'],
+    ['Optimal Scene Graph Planning with Large Language Model Guidance', 'Optimal Scene Graph Planning with Large…'],
+    // The part before the colon is too long itself.
+    ['Multimodal Fusion and Vision-Language Models: A Survey for Robot Vision', 'Multimodal Fusion and Vision-Language…'],
+    ['A ratio of 3:1 in packing, measured again and again over years', 'A ratio of 3:1 in packing, measured…'],
+    [': a title that begins with its colon, which nobody would write', ': a title that begins with its colon…'],
+    ['x'.repeat(60), `${'x'.repeat(40)}…`],
+  ])('%s', (title, short) => {
+    expect(shortTitle(title)).toBe(short);
+  });
+});
 
 describe('displayTitle', () => {
   it('turns a filename-style title into words', () => {

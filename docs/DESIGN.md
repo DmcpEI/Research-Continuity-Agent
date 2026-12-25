@@ -164,6 +164,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   rows with its exact numbers first, then the one that shares most words. That is a reading aid, not proof: the whole passage is one press away.
   Nothing is marked when no sentence is close, when the closest gives other scores (decimals,
   percentages) than the statement, or when its value is in several places that no word tells apart.
+- Under each passage stands its source by a short name and the page ("AffordGrasp, p. 6"): what is before
+  the colon of the title, else its first words. The full title is in the tooltip.
 - A paper opens over the passages, in the same panel; "Back to passages" returns to what was pressed.
   With a paper open, another number goes to that passage's page.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
