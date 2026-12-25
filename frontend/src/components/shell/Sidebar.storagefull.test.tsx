@@ -84,7 +84,7 @@ describe('Choosing a model while chat history cannot be saved', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(screen.getByText(/Chat history is full/)).toBeInTheDocument();
-    expect(current).toBe(NEW);
-    expect(selects[selects.length - 1]).toBe(NEW);
+    expect(screen.getByRole('button', { name: `Choose model, now ${NEW}` })).toBeInTheDocument();
+    expect(selects).toEqual([]); // the choice belongs to this conversation, not to the server
   });
 });

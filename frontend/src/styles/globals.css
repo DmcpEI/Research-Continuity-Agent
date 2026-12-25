@@ -215,17 +215,19 @@ input {
   outline-offset: -2px;
 }
 
-.recent-delete {
+.recent .recent-delete {
   flex-shrink: 0;
   width: 24px;
   height: 24px;
+  padding: 0;
   text-align: center;
-  opacity: 0;
 }
 
-.recent li:hover .recent-delete:not(:disabled),
-.recent-delete:focus-visible {
-  opacity: 1;
+/* Shown on the row in use; always where there is no pointer to hover with. */
+@media (hover: hover) {
+  .recent li:not(:hover) .recent-delete:not(:focus-visible) {
+    opacity: 0;
+  }
 }
 
 .recent-undo:not(:empty) {

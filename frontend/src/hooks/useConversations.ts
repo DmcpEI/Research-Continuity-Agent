@@ -18,6 +18,8 @@ type State = {
   activeConversationId: string;
 };
 
+type Deleted = { conversation: Conversation; messages: Message[]; sourceId?: string; wasOpen: boolean };
+
 const STORAGE_KEY = 'rca-conversations';
 // The model picked last, for new conversations.
 const CHAT_MODEL_STORAGE_KEY = 'rca-current-chat-model';
@@ -83,15 +85,18 @@ function loadState(): State {
     const messagesByConversation = Object.fromEntries(
       Object.entries(saved.messagesByConversation).map(([id, messages]) => [
         id,
-        (Array.isArray(messages) ? (messages as Message[]) : []).map((message) => ({
-          ...message,
-          timestamp: new Date(message.timestamp),
-        })),
+        (Array.isArray(messages) ? messages : [])
+          .filter((message): message is Message => isRecord(message) && typeof message.content === 'string')
+          .map((message) => ({ ...message, timestamp: new Date(message.timestamp) })),
       ]),
     );
-    const listed = saved.conversations.filter(
-      (conversation): conversation is Conversation => isRecord(conversation) && typeof conversation.id === 'string',
-    );
+    const listed = saved.conversations
+      .filter((item): item is Conversation => isRecord(item) && typeof item.id === 'string')
+      .map((item) => ({
+        ...item,
+        title: typeof item.title === 'string' ? item.title : NEW_TITLE,
+        model: typeof item.model === 'string' ? item.model : undefined,
+      }));
     const kept = dropLegacySeeds(listed, messagesByConversation);
     const conversations = kept.length > 0 ? kept : [first];
     const active = conversations.find(({ id }) => id === saved.activeConversationId) ?? conversations[0];
@@ -118,12 +123,8 @@ export function useConversations() {
   const [storageFull, setStorageFull] = useState(false);
   // The conversation waiting for an answer; one question runs at a time.
   const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
-  // What the last delete took, until something else is opened or asked.
-  const [lastDeleted, setLastDeleted] = useState<{
-    conversation: Conversation;
-    messages: Message[];
-    sourceId?: string;
-  } | null>(null);
+  // What was deleted, oldest first, until something else is opened or asked.
+  const [deleted, setDeleted] = useState<Deleted[]>([]);
 
   const conversations = useMemo(
     () =>
@@ -159,13 +160,13 @@ export function useConversations() {
   );
 
   const select = (id: string) => {
-    setLastDeleted(null);
+    setDeleted([]);
     setState((previous) => ({ ...previous, activeConversationId: id }));
   };
 
   /** Opens an empty conversation, reusing one that has no messages yet. */
   const startNew = () => {
-    setLastDeleted(null);
+    setDeleted([]);
     const fresh = makeConversation();
     const empty = conversations.find(({ messageCount }) => messageCount === 0);
     setState((previous) => ({
@@ -183,11 +184,15 @@ export function useConversations() {
     if (!conversation) {
       return;
     }
-    setLastDeleted({
-      conversation,
-      messages: state.messagesByConversation[id] ?? [],
-      sourceId: state.selectedSourceByConversation[id],
-    });
+    setDeleted((previous) => [
+      ...previous,
+      {
+        conversation,
+        messages: state.messagesByConversation[id] ?? [],
+        sourceId: state.selectedSourceByConversation[id],
+        wasOpen: id === activeConversationId,
+      },
+    ]);
     setState((previous) => {
       const left = previous.conversations.filter((item) => item.id !== id);
       // Never zero conversations: new messages would land in one that no list shows.
@@ -201,19 +206,21 @@ export function useConversations() {
     });
   };
 
+  /** Gives back the conversation deleted last; the one being read stays open. */
   const undoRemove = () => {
-    if (!lastDeleted) {
+    const last = deleted[deleted.length - 1];
+    if (!last) {
       return;
     }
-    const { conversation, messages, sourceId } = lastDeleted;
-    setLastDeleted(null);
+    const { conversation, messages, sourceId, wasOpen } = last;
+    setDeleted((previous) => previous.slice(0, -1));
     setState((previous) => ({
       conversations: [conversation, ...previous.conversations],
       messagesByConversation: { ...previous.messagesByConversation, [conversation.id]: messages },
       selectedSourceByConversation: sourceId
         ? { ...previous.selectedSourceByConversation, [conversation.id]: sourceId }
         : previous.selectedSourceByConversation,
-      activeConversationId: conversation.id,
+      activeConversationId: wasOpen ? conversation.id : previous.activeConversationId,
     }));
   };
 
@@ -235,7 +242,7 @@ export function useConversations() {
 
   /** Names a conversation after its first question and moves it to the top of the list. */
   const noteQuestion = (question: string) => {
-    setLastDeleted(null);
+    setDeleted([]);
     updateConversation(activeConversationId, {
       timestamp: new Date().toISOString(),
       ...(active.messageCount === 0 ? { title: titleFromQuestion(question) } : {}),
@@ -255,13 +262,17 @@ export function useConversations() {
 
   /** Closes a source that left the library in every conversation that had it open. */
   const forgetSource = useCallback(
-    (removed: string) =>
+    (removed: string) => {
+      setDeleted((previous) =>
+        previous.map((item) => (item.sourceId === removed ? { ...item, sourceId: undefined } : item)),
+      );
       setState((previous) => ({
         ...previous,
         selectedSourceByConversation: Object.fromEntries(
           Object.entries(previous.selectedSourceByConversation).filter(([, sourceId]) => sourceId !== removed),
         ),
-      })),
+      }));
+    },
     [],
   );
 
@@ -276,7 +287,7 @@ export function useConversations() {
     pendingConversationId,
     setPendingConversationId,
     storageFull,
-    lastDeleted: lastDeleted?.conversation ?? null,
+    lastDeleted: deleted[deleted.length - 1]?.conversation ?? null,
     select,
     startNew,
     remove,

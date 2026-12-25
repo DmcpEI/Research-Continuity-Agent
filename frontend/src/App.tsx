@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Sidebar } from './components/shell/Sidebar';
 import { ChatView } from './components/chat/ChatView';
@@ -16,7 +16,10 @@ export default function App() {
   const { data: status } = useStatus();
   const chats = useConversations();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const openPicker = useCallback(() => setPickerOpen(true), []);
+  // A task can be refused after the user has gone to another page: that page's list stays shut.
+  const onTasks = useRef(false);
+  onTasks.current = pathname === '/agent';
+  const openPicker = useCallback(() => setPickerOpen(onTasks.current), []);
 
   if (pathname !== '/' && pathname !== '/library' && pathname !== '/agent') {
     return <Navigate to="/" replace />;

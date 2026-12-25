@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { Conversation, Conversations } from '../../hooks/useConversations';
 
 type RecentQuestionsProps = {
@@ -12,9 +13,15 @@ const askedAt = (conversation: Conversation) =>
 
 /** The conversations, newest first, each under its first question. */
 export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsProps) {
+  const restoredId = useRef<string | null>(null);
   const asked = chats.conversations
     .filter((conversation) => conversation.messageCount > 0)
     .sort((left, right) => new Date(right.timestamp).getTime() - new Date(left.timestamp).getTime());
+
+  const undo = () => {
+    restoredId.current = chats.lastDeleted?.id ?? null;
+    chats.undoRemove();
+  };
 
   return (
     <section aria-labelledby="recent-questions" className="recent">
@@ -26,6 +33,13 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
             <button
               aria-current={onAskPage && conversation.id === chats.active.id ? 'true' : undefined}
               className="recent-open"
+              // The Undo button that had the focus is gone; go to what it gave back.
+              ref={(button) => {
+                if (button && restoredId.current === conversation.id) {
+                  restoredId.current = null;
+                  button.focus();
+                }
+              }}
               onClick={() => {
                 chats.select(conversation.id);
                 onOpen();
@@ -40,7 +54,12 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
               className="recent-delete"
               // The answer on its way would have nowhere to go.
               disabled={conversation.id === chats.pendingConversationId}
-              onClick={() => chats.remove(conversation.id)}
+              // The second click of a double-click lands on the row that moved up.
+              onClick={(event) => {
+                if (event.detail <= 1) {
+                  chats.remove(conversation.id);
+                }
+              }}
               title="Delete"
               type="button"
             >
@@ -55,7 +74,7 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
           <>
             <span>Deleted “{chats.lastDeleted.title}”.</span>
             {/* The row that had the focus is gone. */}
-            <button autoFocus key={chats.lastDeleted.id} onClick={chats.undoRemove} type="button">
+            <button autoFocus key={chats.lastDeleted.id} onClick={undo} type="button">
               Undo
             </button>
           </>

@@ -146,8 +146,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - **Text aligns to text, not box to box.** A bordered element is pulled out by its own padding so
   its text sits on the column edge. The answer loses its outer card: badge line, text, sources,
   trace, separated by space, not by nested boxes (today: card in card in card).
-- **Rows share a baseline grid.** Page header, panel tabs and the conversation list header are all
-  48 px tall so their text baselines line up across the three zones.
+- **Rows share a baseline grid.** Page headers and panel headers are all 48 px tall, so their
+  text baselines line up.
 - **Icons are optically centred**, 16 px in a 28 px target, stroke 1.5, all drawn the same way.
   Text glyphs used as icons (`✓`, `⚠`, `↗`, `›`, `+`) become SVGs, because glyphs sit on the text
   baseline and render differently per font.
@@ -186,7 +186,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 | Evidence panel | "Select an answer to see its passages" | Skeleton lines | "This PDF is no longer on disk. Re-add it in Library." |
 | Library | "Add your first PDFs", with the drop target | Skeleton rows on load; per-file progress on upload | Row-level message; the list stays usable |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |
-| Status bar | n/a | "Loading model…" while Ollama loads it | "API unreachable" (today it keeps saying connected) |
+| Sidebar foot | "Ready" | "Loading the list of models…" | "RCA is not answering", or what is wrong in words |
 
 Skeletons are for content whose shape is known (table rows, passage list). An answer has no known
 shape, so the pending block shows stages instead.

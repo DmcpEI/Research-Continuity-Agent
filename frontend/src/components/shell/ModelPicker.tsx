@@ -6,7 +6,6 @@ import {
   getAgentModels,
   getModels,
   selectAgentModel,
-  selectModel,
 } from '../../api/client';
 import { saveToStorage } from '../../storage';
 
@@ -17,6 +16,7 @@ type ModelPickerProps = {
   forTasks: boolean;
   // The open conversation's model; the server's default without one.
   chatModel?: string;
+  // Every question carries its conversation's model, so this choice needs no server.
   onChatModel: (model: string) => void;
   disabled: boolean;
   open: boolean;
@@ -30,33 +30,29 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
   const boxRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
-  const { data: models } = useQuery({ queryKey: ['models'], queryFn: getModels, staleTime: 30_000 });
-  const { data: agentModels } = useQuery({
+  const { data: models, isError: modelsFailed } = useQuery({ queryKey: ['models'], queryFn: getModels, staleTime: 30_000 });
+  const { data: agentModels, isError: agentModelsFailed } = useQuery({
     queryKey: ['agent-models'],
     queryFn: getAgentModels,
     staleTime: 30_000,
     enabled: forTasks,
   });
 
-  const { mutate: pick, isPending } = useMutation({
-    mutationFn: (model: string) => (forTasks ? selectAgentModel(model) : selectModel(model)),
+  const { mutate: pickForTasks, isPending } = useMutation({
+    mutationFn: selectAgentModel,
     onError: (failure, model) => {
       // A saved model the server refuses would otherwise be asked for again on every visit.
-      if (forTasks && window.localStorage.getItem(AGENT_MODEL_STORAGE_KEY) === model) {
+      if (window.localStorage.getItem(AGENT_MODEL_STORAGE_KEY) === model) {
         window.localStorage.removeItem(AGENT_MODEL_STORAGE_KEY);
       }
       setError(`${model}: ${failure instanceof ApiError ? failure.detail : String(failure)}`);
     },
     onSuccess: (result) => {
       setError(null);
-      if (forTasks) {
-        saveToStorage(AGENT_MODEL_STORAGE_KEY, result.model);
-      } else {
-        onChatModel(result.model);
-      }
-      void queryClient.invalidateQueries({ queryKey: ['models'] });
+      saveToStorage(AGENT_MODEL_STORAGE_KEY, result.model);
       void queryClient.invalidateQueries({ queryKey: ['agent-models'] });
-      if (open) {
+      // Not the list of another page, opened while the server was busy.
+      if (open && forTasks) {
         close();
       }
     },
@@ -65,6 +61,18 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
   const close = () => {
     onOpenChange(false);
     buttonRef.current?.focus();
+  };
+
+  const pick = (model: string) => {
+    if (isPending) {
+      return;
+    }
+    if (forTasks) {
+      pickForTasks(model);
+    } else {
+      onChatModel(model);
+      close();
+    }
   };
 
   // An open list or an old refusal belongs to the page it was opened on.
@@ -88,9 +96,9 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
     restoredFor.current = serverAgentModel;
     const stored = window.localStorage.getItem(AGENT_MODEL_STORAGE_KEY);
     if (stored && stored !== serverAgentModel) {
-      pick(stored);
+      pickForTasks(stored);
     }
-  }, [forTasks, isPending, pick, serverAgentModel]);
+  }, [forTasks, isPending, pickForTasks, serverAgentModel]);
 
   useEffect(() => {
     if (!open) {
@@ -113,6 +121,13 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
     { label: 'Other installed models', options: usable(models?.other) },
   ].filter(({ options }) => options.length > 0);
 
+  const loaded = models && (!forTasks || agentModels);
+  const emptyText = loaded
+    ? 'No models found. Install one with Ollama.'
+    : modelsFailed || agentModelsFailed
+      ? 'The list of models could not be loaded.'
+      : 'Loading the list of models…';
+
   return (
     <div
       className="model-picker"
@@ -128,7 +143,7 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
         aria-expanded={open}
         aria-label={`Choose model, now ${current ?? 'unknown'}`}
         className="model-picker-button"
-        disabled={disabled || isPending}
+        disabled={disabled}
         onClick={() => onOpenChange(!open)}
         ref={buttonRef}
         type="button"
@@ -138,19 +153,20 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
       </button>
       {open ? (
         <div className="model-picker-list">
-          {error ? (
+          {error && forTasks ? (
             <p className="model-picker-error" role="alert">
               {error}
             </p>
           ) : null}
-          {groups.length === 0 ? <p>No models found. Install one with Ollama.</p> : null}
+          {groups.length === 0 ? <p>{emptyText}</p> : null}
           {groups.map(({ label, options }) => (
             <section aria-label={label} key={label}>
               <h3>{label}</h3>
               {options.map((option) => (
                 <button
+                  // Not `disabled`: that drops the focus, and Escape would no longer close the list.
+                  aria-disabled={isPending}
                   aria-pressed={option.name === current}
-                  disabled={disabled || isPending}
                   key={option.name}
                   onClick={() => pick(option.name)}
                   title={option.reasons.join(', ')}

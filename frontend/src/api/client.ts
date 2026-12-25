@@ -81,13 +81,6 @@ export type ApiAgentModelsResponse = {
   current_capable?: boolean | null;
 };
 
-export type ApiAgentStatus = {
-  model: string;
-  tool_calling_capable: boolean | null;
-  backend: string;
-  ollama_connected: boolean;
-};
-
 export type ApiSourceSummary = {
   id: string;
   title: string;
@@ -328,25 +321,9 @@ export async function selectAgentModel(model: string): Promise<{ model: string }
   return parseJson<{ model: string }>(response);
 }
 
-export async function getAgentStatus(): Promise<ApiAgentStatus> {
-  const response = await fetch('/api/agent/status');
-  return parseJson<ApiAgentStatus>(response);
-}
-
 export async function getModels(): Promise<ApiModelsResponse> {
   const response = await fetch('/api/models');
   return parseJson<ApiModelsResponse>(response);
-}
-
-export async function selectModel(model: string): Promise<{ model: string }> {
-  const response = await fetch('/api/models/select', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ model }),
-  });
-  return parseJson<{ model: string }>(response);
 }
 
 export async function ingestFile(file: File): Promise<ApiIngestResult> {
