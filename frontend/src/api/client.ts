@@ -26,6 +26,9 @@ export type AnswerOutcome =
   | 'not_found'
   | 'conversational';
 
+// A description in the question ("the VLM survey") and the title of the stored paper it matched.
+export type NamedPaper = { description: string; title: string };
+
 export type ApiChatResponse = {
   answer: string;
   citations: ApiCitation[];
@@ -33,6 +36,7 @@ export type ApiChatResponse = {
   grounded: boolean;
   failure_labels?: string[];
   cut_off?: boolean; // the model stopped at the token limit (absent from older servers)
+  named_paper?: NamedPaper | null; // how a description in the question was read (step 54)
   active_source_ids?: string[];
   model?: string;
   trace: Record<string, unknown> | null;

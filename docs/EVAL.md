@@ -2316,7 +2316,10 @@ from a topic: "the Reddit paper" and "the Twitter paper" probably mean the store
 capitals or a digit), where nothing was lost, the rule would apply to 50 names among 2,492 papers, about a dozen of them models
 or datasets, and to 9 among 225; none of the 163 names triggers it at the 25 of a real library.
 
-**Still open.** A description can name a paper the user did not mean, and the answer does not say which paper it was read as.
+A description can still name a paper the user did not mean. Since step 54 the answer says which paper it was read as
+(`"the Llama paper" read as: ...`), so the reader can check. On the 1,045 existing questions the line would show for 62 (the user's 25
+papers), 73 (225) and 92 (2,500); none of those quoted the paper's title. Passages were the same with and without it on 60 of 60
+questions run both ways.
 
 ## Other ways of placing a question in a paper (step 53)
 

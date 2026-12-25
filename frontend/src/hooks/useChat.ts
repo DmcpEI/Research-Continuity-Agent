@@ -6,6 +6,7 @@ import {
   type ApiCitation,
   type ApiChatMessage,
   type ChatStage,
+  type NamedPaper,
   sendChat,
 } from '../api/client';
 
@@ -20,6 +21,8 @@ export type Message = {
   grounded?: boolean;
   // The model stopped at the token limit, so the answer may be incomplete.
   cutOff?: boolean;
+  // The stored paper that a description in the question was read as.
+  namedPaper?: NamedPaper | null;
   model?: string;
   trace?: Record<string, unknown> | null;
   timestamp: Date;
@@ -146,6 +149,7 @@ export function useChat({
         outcome: response.outcome,
         grounded: response.grounded,
         cutOff: response.cut_off === true,
+        namedPaper: response.named_paper,
         model: response.model ?? model,
         trace: response.trace,
         timestamp: new Date(),

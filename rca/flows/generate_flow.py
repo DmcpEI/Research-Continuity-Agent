@@ -22,7 +22,7 @@ from rca.flows.facts_check import (
     opens_with_gap,
     parse_facts,
 )
-from rca.flows.retrieve_flow import RetrievalBundle, RetrieveFlow
+from rca.flows.retrieve_flow import NamedPaper, RetrievalBundle, RetrieveFlow
 from rca.llm.client import (
     ChatMessage,
     ChatResponse,
@@ -84,6 +84,8 @@ class GeneratedAnswer(BaseModel):
     # The model's reply was stopped by the token limit, so the shown text may be incomplete; the
     # outcome still says how what it does say is supported.
     cut_off: bool = False
+    # How a description in the question was read (RetrievalBundle.named_paper).
+    named_paper: NamedPaper | None = None
 
     # Derived from outcome so the two flags can never contradict it or each other.
     @computed_field
@@ -322,6 +324,7 @@ Rules:
                 failure_labels=["empty_context", "low_retrieval_confidence"]
                 + self._rerank_labels(bundle),
                 trace=trace,
+                named_paper=bundle.named_paper,
             )
 
         # Step 2c: retrieval gate — skip generation when the reranker finds no strong match. Not
@@ -338,6 +341,7 @@ Rules:
                 outcome=AnswerOutcome.not_found,
                 failure_labels=["low_rerank_score", "low_retrieval_confidence"],
                 trace=trace,
+                named_paper=bundle.named_paper,
             )
 
         # Step 3: call LLM with strict grounding instructions
@@ -398,6 +402,7 @@ Rules:
                 trace=trace,
                 # Only the model's own words can be cut off, not RCA's refusal text.
                 cut_off=cut_off and abstention.answer not in (None, self.UNSUPPORTED_ANSWER),
+                named_paper=bundle.named_paper,
             )
 
         grounded = grounding.valid
@@ -448,6 +453,7 @@ Rules:
             + self._rerank_labels(bundle),
             trace=trace,
             cut_off=cut_off,
+            named_paper=bundle.named_paper,
         )
 
     @classmethod

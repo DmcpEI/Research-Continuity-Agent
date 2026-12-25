@@ -210,6 +210,22 @@ def _without(query: str, match: re.Match[str]) -> str:
     return " ".join((query[: match.start()] + query[match.end() :]).split())
 
 
+def _descriptions(query: str) -> list[re.Match[str]]:
+    return list(_DOCUMENT_REFERENCE.finditer(query))[:3]  # each scans every title
+
+
+def _naming_description(query: str, reference: tuple[str, str]) -> str | None:
+    """The description named_reference found its paper by; None for a quoted title."""
+    return next(
+        (
+            " ".join(m.group().split())
+            for m in _descriptions(query)
+            if _without(query, m) == reference[1]
+        ),
+        None,
+    )
+
+
 def named_reference(
     query: str, titles: dict[str, str], initials: bool = True
 ) -> tuple[str, str] | None:
@@ -235,7 +251,7 @@ def named_reference(
         exact = [s for s, t in titles.items() if _content_words(_ARXIV_NUMBER.sub("", t)) == words]
         if len(exact) == 1:
             return exact[0], _without(query, match)
-    for match in list(_DOCUMENT_REFERENCE.finditer(query))[:3]:
+    for match in _descriptions(query):
         kind = match.group(2)
         words = _naming_words(match)
         named = _names_word if initials else lambda word, title: word in title
@@ -332,7 +348,7 @@ def asks_only_about(
     # ("the user study", "the KITTI benchmark").
     if named_reference(query, titles, initials=False) != reference or _SEVERAL_PAPERS.search(rest):
         return False
-    for match in list(_DOCUMENT_REFERENCE.finditer(query))[:3]:  # as in named_reference
+    for match in _descriptions(query):
         kind = match.group(2).lower()
         if (
             _without(query, match) == rest
@@ -458,6 +474,14 @@ def _named_paper_hit(node: Node) -> RetrievalHit:
     )
 
 
+class NamedPaper(BaseModel):
+    """A description in the question ("the VLM survey") and the title of the paper it was read as,
+    for the reader to check: it can match a paper that was not meant (step 54)."""
+
+    description: str
+    title: str
+
+
 class RetrievalBundle(BaseModel):
     query: str
     hits: list[RetrievalHit] = Field(default_factory=list)
@@ -471,6 +495,8 @@ class RetrievalBundle(BaseModel):
     # The question names one paper and no other (asks_only_about), and passages found inside that
     # paper are in the hits: there is something related, whatever the reranker says (step 48).
     about_named_paper: bool = False
+    # Set when a description in the question named a paper and that paper is in the hits.
+    named_paper: NamedPaper | None = None
 
     def top_rerank_score(self) -> float | None:
         """What the rerank gate reads: the best score of the reranked pool and of the hits (a
@@ -636,6 +662,7 @@ class RetrieveFlow:
         # (paper, question without its name, only when missing), in question order
         named: list[tuple[str, str, bool]] = []
         titles: dict[str, str] = {}
+        described: tuple[str, str] | None = None  # (paper, the description that named it)
         if list_titles is not None and (
             _DOCUMENT_REFERENCE.search(query)
             or _QUOTED_TITLE.search(query)
@@ -644,6 +671,8 @@ class RetrieveFlow:
             titles = list_titles()
             reference = named_reference(query, titles)
             named = [(*reference, False)] if reference else []
+            if reference and (description := _naming_description(query, reference)):
+                described = (reference[0], description)
             # A short name only brings a missing paper in: when the paper already has slots, its
             # ranked passages beat a search inside it (autobag-001: keywords 0.67 -> 0.17).
             count = getattr(self.graph_store, "count_sources_mentioning", None)
@@ -774,6 +803,9 @@ class RetrieveFlow:
                 hit.metadata.get("named_paper") and _source_of(hit.node_id) == about
                 for hit in final_hits
             ),
+            named_paper=NamedPaper(description=described[1], title=titles[described[0]])
+            if described and any(_source_of(hit.node_id) == described[0] for hit in final_hits)
+            else None,
         )
 
     def _fill_named_slots(

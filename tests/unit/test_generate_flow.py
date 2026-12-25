@@ -7,7 +7,7 @@ import pytest
 from rca.config.settings import Settings
 from rca.contracts.nodes import Node, NodeKind
 from rca.flows.generate_flow import GenerateFlow
-from rca.flows.retrieve_flow import RetrievalBundle, RetrievalHit
+from rca.flows.retrieve_flow import NamedPaper, RetrievalBundle, RetrievalHit
 from rca.llm.client import ChatResponse, LLMClient
 from rca.retrieval.query_classifier import QueryType
 
@@ -537,6 +537,36 @@ def test_the_rerank_gate_leaves_a_question_about_one_named_paper_to_the_model() 
     assert ask("JamPacker combines planning and recovery. [[src:pdf/jampacker]]").grounded
     # the model still declines what the paper does not say
     assert ask("The provided context does not contain this.").abstained
+
+
+def test_an_answer_and_a_refusal_say_which_paper_a_description_was_read_as() -> None:
+    # Step 54: "the Llama paper" may name a stored paper that only uses Llama.
+    class ReadAsRetrieveFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None):
+            bundle = super().retrieve(query, limit, trace, query_type)
+            if not self.in_context:
+                bundle.hits[0].node_id, bundle.hits[0].score = "chk:pdf/jampacker:0001", 0.1
+            return bundle.model_copy(update={"named_paper": read_as})
+
+    read_as = NamedPaper(description="the Llama paper", title="Chapter-Llama")
+
+    def ask(reply, rerank_score=3.0, in_context=True):
+        ReadAsRetrieveFlow.in_context = in_context
+        flow = GenerateFlow(
+            settings=Settings(facts_check_enabled=False),
+            retrieve_flow=ReadAsRetrieveFlow(rerank_score=rerank_score),
+            llm_client=StubLLMClient(responses=[reply]),
+        )
+        return flow.generate_answer("What does the Llama paper combine?")
+
+    answered = ask("JamPacker combines planning and recovery. [[src:pdf/jampacker]]")
+    declined = ask("The provided context does not contain this.")
+    gated = ask("unused", rerank_score=-11.0)
+    assert (answered.grounded, declined.abstained) == (True, True)
+    assert "low_rerank_score" in gated.failure_labels
+    empty = ask("unused", in_context=False)
+    assert "empty_context" in empty.failure_labels
+    assert [r.named_paper for r in (answered, declined, gated, empty)] == [read_as] * 4
 
 
 def test_the_retry_with_the_raw_question_decides_whether_the_gate_applies() -> None:

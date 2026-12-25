@@ -1,10 +1,11 @@
 import { memo } from 'react';
-import { type AnswerOutcome, type ApiCitation } from '../../api/client';
+import { type AnswerOutcome, type ApiCitation, type NamedPaper } from '../../api/client';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CitationChip } from './CitationChip';
 import { CitedPassages } from './CitedPassages';
 import { QueryTrace } from './QueryTrace';
+import { displayTitle } from './suggestions';
 
 type BubbleOutcome = AnswerOutcome | 'error' | 'stopped';
 
@@ -35,6 +36,7 @@ type AnswerBubbleProps = {
   outcome?: BubbleOutcome;
   grounded: boolean;
   cutOff?: boolean;
+  namedPaper?: NamedPaper | null;
   trace: Record<string, unknown> | null;
   onCitationClick?: (sourceId: string) => void;
   onRetry?: () => void;
@@ -76,6 +78,7 @@ export const AnswerBubble = memo(function AnswerBubble({
   outcome,
   grounded,
   cutOff = false,
+  namedPaper,
   trace,
   onCitationClick,
   onRetry,
@@ -107,6 +110,12 @@ export const AnswerBubble = memo(function AnswerBubble({
             {badge.detail ? <span className="visually-hidden">{badge.detail}</span> : null}
           </span>
         </header>
+      ) : null}
+
+      {namedPaper?.title ? (
+        <p className="answer-named-paper">
+          {`“${namedPaper.description}” read as: ${displayTitle(namedPaper.title)}`}
+        </p>
       ) : null}
 
       <div className="answer-prose">

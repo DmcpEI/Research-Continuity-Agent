@@ -1323,6 +1323,29 @@ def test_a_question_about_one_named_paper_gets_every_slot_from_it(question) -> N
     assert _hits_for(question, [*pool, "chk:pdf/automata:0003"]) == REVIEW_PASSAGES[:5]
 
 
+def test_the_bundle_says_which_paper_a_description_was_read_as() -> None:
+    # Step 54: a description can match a paper that was not meant, so the reader is shown which.
+    pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]
+
+    def read_as(question, limit=3, pool=pool, within=REVIEW_PASSAGES):
+        flow = _flow_for_named_paper(pool, {"src:pdf/review": within})
+        named = flow.retrieve(question, limit=limit).named_paper
+        return named and (named.description, named.title)
+
+    title = "Comprehensive_Review_of_Robotized_Freight_Packing"
+    review = ("the freight packing review", title)
+    assert read_as("What sensors does the freight packing review cover?") == review
+    # with a second paper in the question it says which words it explains
+    assert read_as("How do the freight packing review and SayPlan treat planning?") == review
+    assert read_as("How do the zxq paper and the freight packing review differ?") == review
+    # a title quoted in full, or a short name, is no guess
+    assert read_as(f'In the paper "{title.replace("_", " ")}": which sensors?') is None
+    assert read_as("How does SayPlan plan?") is None
+    assert read_as("What sensors do packing robots use?") is None
+    # matched, but nothing of it was found: the answer cannot have read it
+    assert read_as("What does the freight packing review cover?", 1, pool[1:], []) is None
+
+
 def test_the_bundle_says_when_the_question_is_about_one_named_paper_that_was_found() -> None:
     # Step 48: the rerank gate reads it.
     pool = [f"{REVIEW}:0000", "chk:pdf/sgvl:0001", "chk:pdf/sayplan:0002"]

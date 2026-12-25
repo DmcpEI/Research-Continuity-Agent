@@ -60,6 +60,25 @@ describe('useChat answer outcome', () => {
     expect(result.current.messages.slice(-1)[0]).toMatchObject({ role: 'assistant', cutOff: true });
   });
 
+  it('keeps the paper a description was read as', async () => {
+    const namedPaper = { description: 'the Llama paper', title: 'Chapter-Llama' };
+    vi.mocked(sendChat).mockResolvedValue({
+      answer: 'Not in the papers.',
+      citations: [],
+      outcome: 'not_found',
+      grounded: false,
+      named_paper: namedPaper,
+      trace: null,
+    });
+    const { result } = renderChat();
+
+    await act(async () => {
+      await result.current.send('What does the Llama paper say?');
+    });
+
+    expect(result.current.messages.slice(-1)[0]).toMatchObject({ role: 'assistant', namedPaper });
+  });
+
   it('marks a failed request as an error, not as an answer', async () => {
     vi.mocked(sendChat).mockRejectedValue(new Error('API 502'));
     const { result } = renderChat();

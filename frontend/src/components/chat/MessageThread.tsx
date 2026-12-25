@@ -173,6 +173,7 @@ export function MessageThread({
               content={message.content}
               grounded={Boolean(message.grounded)}
               cutOff={message.cutOff === true}
+              namedPaper={message.namedPaper}
               key={message.id}
               outcome={message.outcome}
               onCitationClick={onCitationClick}

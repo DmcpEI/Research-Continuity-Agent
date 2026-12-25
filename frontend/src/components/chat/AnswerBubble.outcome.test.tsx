@@ -64,6 +64,22 @@ describe('Answer outcome badge', () => {
   });
 });
 
+describe('Paper a description was read as', () => {
+  it('names the paper above an answer and above a refusal, with the file name as words', () => {
+    const namedPaper = { description: 'the Llama paper', title: 'Chapter-Llama_Efficient_Chaptering' };
+    renderBubble({ outcome: 'answered', grounded: true, namedPaper });
+    renderBubble({ outcome: 'not_found', grounded: false, namedPaper });
+    expect(
+      screen.getAllByText('“the Llama paper” read as: Chapter-Llama Efficient Chaptering'),
+    ).toHaveLength(2);
+  });
+
+  it('says nothing when no description named a paper', () => {
+    renderBubble({ outcome: 'answered', grounded: true });
+    expect(screen.queryByText(/read as/)).not.toBeInTheDocument();
+  });
+});
+
 describe('Answer cut off at the length limit', () => {
   const NOTE = 'This answer was cut off at the length limit, so it may be incomplete.';
 

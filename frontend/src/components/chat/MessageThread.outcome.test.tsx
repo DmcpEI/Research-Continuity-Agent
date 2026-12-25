@@ -33,6 +33,32 @@ describe('MessageThread answer outcome', () => {
     expect(screen.getByText('No evidence found')).toBeInTheDocument();
   });
 
+  it('shows the paper a stored answer was read as, and nothing for answers without one', () => {
+    const stored = (id: string, namedPaper?: { description: string; title: string } | null) => ({
+      id,
+      role: 'assistant' as const,
+      content: `Answer ${id}`,
+      outcome: 'answered' as const,
+      grounded: true,
+      namedPaper,
+      timestamp: new Date(),
+    });
+    render(
+      <MessageThread
+        conversationId="c1"
+        isLoading={false}
+        messages={[
+          stored('m1', { description: 'the Llama paper', title: 'Chapter-Llama' }),
+          stored('m2', null),
+          stored('m3'),
+        ]}
+        onSend={async () => undefined}
+      />,
+    );
+
+    expect(screen.getAllByText(/ read as: /)).toHaveLength(1);
+  });
+
   it('shows the cut-off note for a stored answer only when the flag is true', () => {
     const stored = (id: string, cutOff: unknown) => ({
       id,

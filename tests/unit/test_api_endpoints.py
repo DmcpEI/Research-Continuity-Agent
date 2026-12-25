@@ -2006,6 +2006,28 @@ def test_chat_says_when_the_answer_was_cut_off(tmp_path: Path) -> None:
     assert events[-1][1]["cut_off"] is True
 
 
+def test_chat_says_which_paper_a_description_was_read_as(tmp_path: Path) -> None:
+    read_as = {"description": "the Llama paper", "title": "Chapter-Llama"}
+
+    class ReadAsGenerateFlow:
+        llm = object()
+        rewrite_llm = llm
+
+        def generate_answer(self, query, conversation_messages=None, on_stage=None, on_token=None):
+            named = read_as if "Llama" in query else None
+            return GeneratedAnswer(query=query, answer="x", outcome="not_found", named_paper=named)
+
+    client = TestClient(
+        create_app(settings=_settings_for(tmp_path), generate_flow=ReadAsGenerateFlow())
+    )
+
+    question = {"query": "What does the Llama paper say?"}
+    assert client.post("/chat", json=question).json()["named_paper"] == read_as
+    events = _sse_events(client.post("/chat/stream", json=question).text)
+    assert events[-1][1]["named_paper"] == read_as
+    assert client.post("/chat", json={"query": "Hello"}).json()["named_paper"] is None
+
+
 def test_chat_passes_the_answer_length_and_refuses_an_unknown_one(tmp_path: Path) -> None:
     # Step 34: the chat input's length picker; no length means the server's default.
     settings = _settings_for(tmp_path)
