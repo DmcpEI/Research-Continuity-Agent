@@ -133,10 +133,20 @@ Weights: 400 and 600 only. Numbers that change or line up use `tabular-nums`, no
 
 ### Frame
 
-One sidebar with words, 224 px, on every page: the pages (Ask, Library, Tasks), New question, the
+One sidebar with words, 224 px, on every page: the pages (Ask, Library, Tasks, Settings), New question, the
 recent questions, and at the bottom the model in use with one line on whether RCA can answer now.
 The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
 while another one is open. Deleting a question is one click, with Undo in the same place.
+
+### Settings
+
+- One column, 720 px, a heading per group. A row is the label with a line on what it does at the
+  left, the control at the right. Native selects and checkboxes, no switches.
+- No Save button: a change is saved at once, and "Saved" stands beside the control that changed. When it
+  could not be saved the control goes back and the reason stands under the label.
+- Settings hold for new questions; the question box and the sidebar choose for one conversation. The
+  first line of the page says so.
+- Work that changes the library (reading papers again) says how many, how long, and offers Stop.
 
 ### Ask
 
@@ -198,6 +208,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 | Answer | n/a | n/a | The line above the answer is the state |
 | Source panel | not shown | "Looking for the passage…" | The kept text, passage marked, and why the PDF is not shown |
 | Library | Each tab says what goes in it and which files it takes | "Loading your library…"; "Adding 2 of 5: name" with Stop | One line per file that was refused, with the reason; "Try again" when the list cannot be loaded |
+| Settings | "Nothing needs your attention." | "Checking…", "Reading 2 of 24: title" with Stop, "Making it…" | The control goes back to what holds, with the reason under its label |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |
 | Sidebar foot | "Ready" | "Loading the list of models…" | "RCA is not answering", or what is wrong in words |
 
@@ -230,7 +241,7 @@ shape, so the pending block shows stages instead.
    the PDF's own title at ingest), ID in a detail line only on hover or selection, no dot and a
    dash when the date is unknown, "Add sources" as the header button plus drop-anywhere, and a
    visible flag on a source whose file is gone.
-9. **Remove dead ends.** Drop Settings from the rail until it has content. Replace the
+9. **Done**, Settings with content in step 62. **Remove dead ends.** Drop Settings from the rail until it has content. Replace the
    suggestions. Title "RCA", a favicon.
 10. **Done in step 59.** **Question box**: auto-growing `<textarea>`, Enter sends, Shift+Enter breaks the line.
 11. **Agent screen uses the same parts**: same column, same question box, same pending block, its
@@ -288,7 +299,7 @@ events (plan step 11, upgrades F5).
 ## 7. Questions for you
 
 1. ~~The graph: keep as a Library view, or delete with d3?~~ Deleted with d3 in step 56 (2026-12-25). The empty Settings
-   page went too; a real one is planned.
+   page went too; a real one came in step 62.
 2. ~~Dark and light, or dark only?~~ Both, following the system (step 57).
 3. ~~Plex served from the repo, or system fonts?~~ System fonts, no files added (step 57).
 4. **May I add a frontend linter** (one dev dependency)? Not required for any step above.

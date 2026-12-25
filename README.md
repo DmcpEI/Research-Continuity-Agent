@@ -149,7 +149,7 @@ Frontend development: `uv run uvicorn rca.api.main:app --reload --port 8000` and
 
 Always run Python through `uv run`: the system Python lacks ChromaDB and silently falls back to the JSON vector store.
 
-**Configuration.** Every setting is an `RCA_*` variable; [.env.example](.env.example) lists the common ones with defaults, and `Settings._env_field_map` in `rca/config/settings.py` has the full list. The ones you are most likely to change:
+**Configuration.** Every setting is an `RCA_*` variable; [.env.example](.env.example) lists the common ones with defaults, and `Settings._env_field_map` in `rca/config/settings.py` has the full list. The Settings page changes the models, answer length, facts check, memory time, file access and downloads while RCA runs; it keeps them in `settings.json` in the data directory, and they win over the variables. The ones you are most likely to change:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -157,7 +157,7 @@ Always run Python through `uv run`: the system Python lacks ChromaDB and silentl
 | `RCA_EMBEDDING_MODEL` | `nomic-embed-text` | Embeddings; changing it means re-ingesting |
 | `RCA_LLM_BACKEND` | `ollama` | `ollama` or `openai_compatible` (then set `RCA_OPENAI_*`) |
 | `RCA_FACTS_CHECK_ENABLED` | `true` | Facts check on hedged replies |
-| `RCA_ANSWER_LENGTH` | `balanced` | Default answer length: `concise`, `balanced` or `detailed` (the chat box can pick another) |
+| `RCA_ANSWER_LENGTH` | `balanced` | Default answer length: `concise`, `balanced` or `detailed` (a conversation can pick another) |
 | `RCA_LLM_KEEP_ALIVE` | `1m` | How long Ollama keeps a model loaded |
 | `RCA_DATA_DIR` | `.rca` | Library location (also set `RCA_GRAPH_DB_PATH`, `RCA_VECTOR_DIR` and `RCA_EXPERIMENT_DB_PATH`) |
 | `RCA_ENABLE_FILESYSTEM_TOOLS` / `RCA_FILESYSTEM_ROOT` | `true` / cwd | Agent file tools and their sandbox root |

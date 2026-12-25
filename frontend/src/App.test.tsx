@@ -46,7 +46,7 @@ describe('App without the graph (step 56)', () => {
     window.localStorage.clear();
   });
 
-  it('opens on the chat alone: no graph, no scores, no Settings', async () => {
+  it('opens on the chat alone: no graph, no scores', async () => {
     const { container } = renderApp('/');
 
     expect(await screen.findByRole('textbox', { name: 'Ask a question' })).toBeVisible();
@@ -54,12 +54,11 @@ describe('App without the graph (step 56)', () => {
     expect(screen.queryByText(/active sources|concepts/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: /source|panel/i })).not.toBeInTheDocument();
     const links = within(screen.getByRole('navigation')).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual(['Ask', 'Library', 'Tasks']);
+    expect(links.map((link) => link.textContent)).toEqual(['Ask', 'Library', 'Tasks', 'Settings']);
   });
 
-  it('sends an old Settings bookmark to the chat', async () => {
-    renderApp('/settings');
-    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
+  it('sends an unknown address to the chat', async () => {
+    renderApp('/graph');
     expect(await screen.findByRole('link', { name: 'Ask' })).toHaveAttribute('aria-current', 'page');
   });
 

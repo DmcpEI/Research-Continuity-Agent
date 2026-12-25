@@ -14,7 +14,6 @@ import { QuestionBox } from '../chat/QuestionBox';
 import { agentExamples, displayTitle } from '../chat/suggestions';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { useSources } from '../../hooks/useSources';
-import { saveToStorage } from '../../storage';
 
 const STOP_REASONS: Record<string, string> = {
   final_answer: 'Finished with an answer.',
@@ -33,8 +32,6 @@ export function stopReasonText(reason: string | null | undefined): string {
   }
   return STOP_REASONS[reason] ?? `Stopped: ${reason}`;
 }
-
-const AGENT_MODEL_STORAGE_KEY = 'rca-current-agent-model';
 
 type AgentMessage = {
   id: string;
@@ -172,9 +169,6 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
     try {
       // Single-shot: the agent sees only this task (the server runs each one on its own).
       const response: ApiAgentResponse = await sendAgent(trimmed);
-      if (response.model) {
-        saveToStorage(AGENT_MODEL_STORAGE_KEY, response.model);
-      }
       const assistantMessage: AgentMessage = {
         id: `agent-assistant-${Date.now()}`,
         role: 'assistant',

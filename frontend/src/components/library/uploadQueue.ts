@@ -35,17 +35,15 @@ export type UploadOutcome = {
   notSent: number;
 };
 
-type Ingest = (file: File) => Promise<ApiIngestResult>;
-
 /**
  * Adds files one at a time (step 33): sending them all at once ran six ingests side by side and slowed
  * every answer, a failed file hid the others, and nothing could be stopped. A file RCA refuses does not
  * stop the rest; an error from the network (RCA unreachable) does. Aborting `signal` lets the file in
  * flight finish (the server would finish it anyway) and sends no more.
  */
-export async function uploadOneByOne(
-  files: File[],
-  ingest: Ingest,
+export async function uploadOneByOne<Item extends { name: string }>(
+  files: Item[],
+  ingest: (file: Item) => Promise<ApiIngestResult>,
   options: { signal?: AbortSignal; onProgress?: (index: number, total: number, name: string) => void } = {},
 ): Promise<UploadOutcome> {
   const outcome: UploadOutcome = {

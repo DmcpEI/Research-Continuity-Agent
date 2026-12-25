@@ -8,7 +8,7 @@ import { AnswerBubble } from './AnswerBubble';
 import { noImages } from './CitedAnswer';
 import { stripCitationMarkers } from './citations';
 import { QuestionBox } from './QuestionBox';
-import { ANSWER_LENGTHS } from './answerLength';
+import { ANSWER_LENGTH_LABELS, ANSWER_LENGTHS } from './answerLength';
 import { isFailedRequest, type Message } from '../../hooks/useChat';
 
 type MessageThreadProps = {
@@ -36,12 +36,6 @@ type MessageThreadProps = {
   // Step 34: how long the next answer should be; no picker without a handler.
   answerLength?: AnswerLength;
   onAnswerLengthChange?: (length: AnswerLength) => void;
-};
-
-const ANSWER_LENGTH_LABELS: Record<AnswerLength, string> = {
-  concise: 'Concise',
-  balanced: 'Balanced',
-  detailed: 'Detailed',
 };
 
 // One empty list, so a memoised answer without citations is not re-rendered for a new [].

@@ -1,37 +1,22 @@
 import { useCallback, useState } from 'react';
 import { MessageThread } from './MessageThread';
 import { SourcePanel } from '../viewer/SourcePanel';
-import { ANSWER_LENGTHS } from './answerLength';
 import { useChat } from '../../hooks/useChat';
 import type { Conversations } from '../../hooks/useConversations';
 import { useSources } from '../../hooks/useSources';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
 import { chatSuggestions, displayTitle } from './suggestions';
-import { saveToStorage } from '../../storage';
 import type { AnswerLength } from '../../api/client';
 
 type ChatViewProps = {
   chats: Conversations;
-  // The server's RCA_ANSWER_LENGTH (from /status), shown until the reader picks a length.
+  // The length set in Settings (from /status), shown until this conversation has one of its own.
   defaultAnswerLength?: AnswerLength;
 };
-
-const ANSWER_LENGTH_STORAGE_KEY = 'rca-answer-length';
-
-// Null until the reader picks one: then questions carry no length and the server's default applies.
-function storedAnswerLength(): AnswerLength | null {
-  const stored = window.localStorage.getItem(ANSWER_LENGTH_STORAGE_KEY);
-  return ANSWER_LENGTHS.find((length) => length === stored) ?? null;
-}
 
 export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
   const { active, pendingConversationId, openSource, openSourceId } = chats;
   const { data: sources, isSuccess: sourcesLoaded } = useSources();
-  const [answerLength, setAnswerLength] = useState<AnswerLength | null>(storedAnswerLength);
-  const changeAnswerLength = (length: AnswerLength) => {
-    setAnswerLength(length);
-    saveToStorage(ANSWER_LENGTH_STORAGE_KEY, length);
-  };
 
   // Which passage each conversation has open. Not saved: after a reload the paper opens as a whole.
   const [passages, setPassages] = useState<Record<string, { sourceId: string; passage?: OpenPassage }>>({});
@@ -48,7 +33,7 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
   const { send, stop, stage, startedAt, draft, takeFailedQuestion, isLoading } = useChat({
     conversationId: active.id,
     activeModel: active.model,
-    answerLength: answerLength ?? undefined,
+    answerLength: active.answerLength,
     messagesByConversation: chats.messagesByConversation,
     setMessagesByConversation: chats.setMessagesByConversation,
   });
@@ -98,8 +83,8 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
         startedAt={startedAt}
         draft={draft}
         onStop={stop}
-        answerLength={answerLength ?? defaultAnswerLength ?? 'balanced'}
-        onAnswerLengthChange={changeAnswerLength}
+        answerLength={active.answerLength ?? defaultAnswerLength ?? 'balanced'}
+        onAnswerLengthChange={chats.pickAnswerLength}
         inputDisabledReason={waitingElsewhere ? 'Another question is still being answered. You can ask this one when it is done.' : null}
         showWelcomeEmptyState={active.messageCount === 0}
         suggestions={chatSuggestions(sources ?? [])}

@@ -39,10 +39,9 @@ describe('Answer length picker (step 34)', () => {
     await screen.findByText('Done.');
 
     expect(vi.mocked(sendChat).mock.calls[0][4]?.answerLength).toBeUndefined();
-    expect(window.localStorage.getItem('rca-answer-length')).toBeNull();
   });
 
-  it('sends the chosen length with the question and keeps it after a reload', async () => {
+  it('sends the chosen length with the question, and keeps it for this conversation only', async () => {
     vi.mocked(sendChat).mockResolvedValue(answer);
     const user = userEvent.setup();
     const { unmount } = renderChat();
@@ -57,10 +56,19 @@ describe('Answer length picker (step 34)', () => {
     unmount();
     renderChat();
     expect(screen.getByRole('combobox', { name: 'Answer length' })).toHaveValue('detailed');
+    // A new one starts on what Settings says.
+    await user.click(screen.getByRole('button', { name: 'New question' }));
+    expect(screen.getByRole('combobox', { name: 'Answer length' })).toHaveValue('balanced');
   });
 
   it('ignores a stored value it does not know', () => {
-    window.localStorage.setItem('rca-answer-length', 'verbose');
+    window.localStorage.setItem(
+      'rca-conversations',
+      JSON.stringify({
+        conversations: [{ id: 'a', title: 'A', timestamp: '2026-12-25T10:00:00Z', messageCount: 0, answerLength: 'verbose' }],
+        messagesByConversation: {},
+      }),
+    );
     renderChat();
     expect(screen.getByRole('combobox', { name: 'Answer length' })).toHaveValue('balanced');
   });

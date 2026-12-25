@@ -118,15 +118,6 @@ describe('Sidebar agent model picker', () => {
     window.localStorage.clear();
   });
 
-  it('does not keep re-selecting a saved agent model the server refuses', async () => {
-    window.localStorage.setItem('rca-current-agent-model', 'gemma3:12b');
-    renderAgentRoute();
-    await waitFor(() => expect(selectCalls).toEqual(['gemma3:12b']));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(selectCalls).toEqual(['gemma3:12b']);
-    expect(window.localStorage.getItem('rca-current-agent-model')).toBeNull();
-  });
-
   it('opens on request and shows why a model was refused', async () => {
     renderAgentRoute();
     await screen.findByText('qwen3.5:4b');
@@ -150,67 +141,24 @@ describe('Sidebar agent model picker', () => {
   });
 });
 
-describe('Sidebar agent model restore', () => {
+describe('Sidebar agent model (step 62)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     window.localStorage.clear();
   });
 
-  it('does not re-select a saved agent model the server already uses', async () => {
+  it('shows what the server keeps, and does not put back a choice an earlier version left here', async () => {
     const selects: string[] = [];
+    let serverModel = 'qwen3.5:4b';
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
+      vi.fn(async (url: string) => {
         if (url === '/api/agent/models/select') {
-          selects.push(JSON.parse(String(init?.body)).model);
-          return new Response(JSON.stringify({ model: 'qwen3.5:4b' }), { status: 200 });
-        }
-        const bodies: Record<string, unknown> = {
-          '/api/status': { ...baseStatus, warnings: [] },
-          '/api/agent/models': { models: ['qwen3.5:4b'], current: 'qwen3.5:4b', current_capable: true },
-          '/api/agent/status': { model: 'qwen3.5:4b', tool_calling_capable: true, backend: 'ollama', ollama_connected: true },
-          '/api/models': { models: ['qwen3.5:4b'], current: 'qwen3.5:4b', recommended: [], other: [] },
-        };
-        return new Response(JSON.stringify(bodies[url] ?? {}), { status: 200 });
-      }),
-    );
-    window.localStorage.setItem('rca-current-agent-model', 'qwen3.5:4b');
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/agent']}>
-          <Host />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    await screen.findByText('qwen3.5:4b');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(selects).toEqual([]);
-  });
-});
-
-describe('Sidebar agent model restore after a server restart', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    window.localStorage.clear();
-  });
-
-  it('restores the saved model when the server comes back on another one', async () => {
-    let serverModel = 'qwen3.5:9b';
-    const selects: string[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (url === '/api/agent/models/select') {
-          const model = JSON.parse(String(init?.body)).model;
-          selects.push(model);
-          serverModel = model;
-          return new Response(JSON.stringify({ model }), { status: 200 });
+          selects.push(url);
         }
         const bodies: Record<string, unknown> = {
           '/api/status': { ...baseStatus, warnings: [] },
           '/api/agent/models': { models: ['qwen3.5:4b', 'qwen3.5:9b'], current: serverModel, current_capable: true },
-          '/api/agent/status': { model: serverModel, tool_calling_capable: true, backend: 'ollama', ollama_connected: true },
           '/api/models': { models: [], current: '', recommended: [], other: [] },
         };
         return new Response(JSON.stringify(bodies[url] ?? {}), { status: 200 });
@@ -225,11 +173,10 @@ describe('Sidebar agent model restore after a server restart', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    await screen.findByText('qwen3.5:4b');
+    serverModel = 'qwen3.5:9b'; // changed in another window
+    await client.invalidateQueries();
     await screen.findByText('qwen3.5:9b');
     expect(selects).toEqual([]);
-
-    serverModel = 'qwen3.5:4b'; // API restarted on its default
-    await client.invalidateQueries();
-    await waitFor(() => expect(selects).toEqual(['qwen3.5:9b']));
   });
 });

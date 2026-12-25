@@ -60,7 +60,6 @@ describe('Choosing a model while chat history cannot be saved', () => {
         activeConversationId: 'A',
       }),
     );
-    window.localStorage.setItem('rca-current-chat-model', OLD);
     const full = (key: string, value: string) => {
       if (key === 'rca-conversations') {
         throw new DOMException('exceeded the quota', 'QuotaExceededError');

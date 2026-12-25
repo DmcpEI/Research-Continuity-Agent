@@ -15,6 +15,7 @@ const PAGES = [
   { to: '/', name: 'Ask' },
   { to: '/library', name: 'Library' },
   { to: '/agent', name: 'Tasks' },
+  { to: '/settings', name: 'Settings' },
 ];
 
 export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps) {

@@ -200,11 +200,12 @@ describe('Conversations in the sidebar (step 58)', () => {
     expect(saved().messagesByConversation.b).toHaveLength(2);
   });
 
-  it('keeps the task model on the Tasks page when it is restored after leaving', async () => {
+  it('keeps the task model on the Tasks page when it is chosen just before leaving', async () => {
     save({ a: undefined });
-    window.localStorage.setItem('rca-current-agent-model', FAST);
     const user = userEvent.setup();
     const { calls, finishSelect } = openApp('/agent', { slowSelect: true });
+    await user.click(await screen.findByRole('button', { name: /^Choose model/ }));
+    await user.click(await screen.findByRole('button', { name: FAST }));
     await waitFor(() => expect(calls.map(({ url }) => url)).toEqual(['/api/agent/models/select']));
     await user.click(screen.getByRole('link', { name: 'Ask' }));
     await finishSelect();

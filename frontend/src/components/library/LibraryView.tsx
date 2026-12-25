@@ -5,6 +5,7 @@ import {
   type ApiFetchResult,
   type ApiSourceSummary,
   deleteSource,
+  errorText,
   fetchPaper,
   ingestFile,
 } from '../../api/client';
@@ -409,14 +410,6 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
       ) : null}
     </div>
   );
-}
-
-// The server's own message when there is one, not "API 404: {...}".
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.detail || `RCA answered with error ${error.status}.`;
-  }
-  return 'RCA could not be reached.';
 }
 
 function fetchedText(result: ApiFetchResult): string {

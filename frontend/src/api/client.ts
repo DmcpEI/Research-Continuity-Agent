@@ -97,6 +97,8 @@ export type ApiSourceSummary = {
   // PDFs only: pages with no text layer (scanned), which RCA cannot search.
   page_count?: number | null;
   pages_without_text?: number | null;
+  // Read by another version of the PDF reader, with its PDF still there (step 62).
+  outdated?: boolean;
 };
 
 export type ApiRevision = {
@@ -324,6 +326,63 @@ export async function selectAgentModel(model: string): Promise<{ model: string }
   return parseJson<{ model: string }>(response);
 }
 
+// What the Settings page changes; the server keeps it for the next start (step 62).
+export type ApiSettings = {
+  answer_length: AnswerLength;
+  facts_check_enabled: boolean;
+  llm_keep_alive: number | string; // seconds, or a duration such as "5m"; negative: no end
+  enable_filesystem_tools: boolean;
+  enable_downloads: boolean;
+  backend: string;
+  files_folder: string;
+  data_folder: string;
+};
+
+export type ApiSettingsChange = Partial<Omit<ApiSettings, 'backend' | 'files_folder' | 'data_folder'>>;
+
+export async function getSettings(): Promise<ApiSettings> {
+  return parseJson<ApiSettings>(await fetch('/api/settings'));
+}
+
+export async function changeSettings(change: ApiSettingsChange): Promise<ApiSettings> {
+  const response = await fetch('/api/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+  return parseJson<ApiSettings>(response);
+}
+
+/** The model for answers in new conversations. */
+export async function selectModel(model: string): Promise<{ model: string }> {
+  const response = await fetch('/api/models/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  return parseJson<{ model: string }>(response);
+}
+
+/** Reads a paper's PDF again with this version of the reader. */
+export async function rereadSource(sourceId: string): Promise<ApiIngestResult> {
+  const response = await fetch('/api/sources/reread', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source_id: sourceId }),
+  });
+  return parseJson<ApiIngestResult>(response);
+}
+
+/** The library and the settings as one zip file. */
+export async function getBackup(): Promise<{ file: Blob; name: string }> {
+  const response = await fetch('/api/library/backup');
+  if (!response.ok) {
+    return parseJson(response); // throws ApiError with the server's detail
+  }
+  const name = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+  return { file: await response.blob(), name: name ?? 'rca-backup.zip' };
+}
+
 export async function getModels(): Promise<ApiModelsResponse> {
   const response = await fetch('/api/models');
   return parseJson<ApiModelsResponse>(response);
@@ -354,6 +413,14 @@ export async function fetchPaper(identifier: string): Promise<ApiFetchResult> {
     body: JSON.stringify({ identifier }),
   });
   return parseJson<ApiFetchResult>(response);
+}
+
+// The server's own message when there is one, not "API 404: {...}".
+export function errorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.detail || `RCA answered with error ${error.status}.`;
+  }
+  return 'RCA could not be reached.';
 }
 
 // Whether each saved passage still reads as it did when the answer cited it.

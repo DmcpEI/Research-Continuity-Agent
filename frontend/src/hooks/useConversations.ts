@@ -1,5 +1,7 @@
 import { type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Message, MessagesByConversation } from './useChat';
+import type { AnswerLength } from '../api/client';
+import { ANSWER_LENGTHS } from '../components/chat/answerLength';
 import { saveToStorage } from '../storage';
 
 export type Conversation = {
@@ -7,8 +9,9 @@ export type Conversation = {
   title: string;
   timestamp: string;
   messageCount: number;
-  // Sent with every question of this conversation; the server's default without one.
+  // Sent with every question of this conversation; what Settings says without them.
   model?: string;
+  answerLength?: AnswerLength;
 };
 
 type State = {
@@ -21,8 +24,6 @@ type State = {
 type Deleted = { conversation: Conversation; messages: Message[]; sourceId?: string; wasOpen: boolean };
 
 const STORAGE_KEY = 'rca-conversations';
-// The model picked last, for new conversations.
-const CHAT_MODEL_STORAGE_KEY = 'rca-current-chat-model';
 
 const NEW_TITLE = 'New conversation';
 
@@ -33,7 +34,6 @@ function makeConversation(): Conversation {
     title: NEW_TITLE,
     timestamp: now.toISOString(),
     messageCount: 0,
-    model: window.localStorage.getItem(CHAT_MODEL_STORAGE_KEY) ?? undefined,
   };
 }
 
@@ -96,6 +96,7 @@ function loadState(): State {
         ...item,
         title: typeof item.title === 'string' ? item.title : NEW_TITLE,
         model: typeof item.model === 'string' ? item.model : undefined,
+        answerLength: ANSWER_LENGTHS.find((length) => length === item.answerLength),
       }));
     const kept = dropLegacySeeds(listed, messagesByConversation);
     const conversations = kept.length > 0 ? kept : [first];
@@ -224,9 +225,8 @@ export function useConversations() {
     }));
   };
 
-  /** The model for this conversation from now on, and for new ones. */
+  /** The model for this conversation from now on; Settings has the one for new ones. */
   const pickModel = (model: string) => {
-    saveToStorage(CHAT_MODEL_STORAGE_KEY, model);
     updateConversation(activeConversationId, { model });
     setMessagesByConversation((previous) => {
       const current = previous[activeConversationId] ?? [];
@@ -293,6 +293,7 @@ export function useConversations() {
     remove,
     undoRemove,
     pickModel,
+    pickAnswerLength: (answerLength: AnswerLength) => updateConversation(activeConversationId, { answerLength }),
     noteQuestion,
     // The model that answered, so a conversation keeps it even when it started on the default.
     noteModel: (id: string, model: string) => updateConversation(id, { model }),

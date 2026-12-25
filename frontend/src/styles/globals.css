@@ -721,7 +721,8 @@ button.note-number {
   gap: var(--s-1);
 }
 
-.question-box-row select {
+.question-box-row select,
+.setting select {
   min-height: 28px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
@@ -1401,4 +1402,105 @@ button.note-number {
   .library-list :is(.library-date, .library-pages) {
     display: none;
   }
+}
+
+.settings {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--s-6) var(--s-8) var(--s-12);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.settings > * {
+  max-width: 720px;
+}
+
+.settings h1 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.settings h2 {
+  margin: var(--s-8) 0 0;
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-read);
+}
+
+.settings a {
+  color: var(--accent);
+}
+
+.settings p {
+  max-width: 65ch;
+  margin: var(--s-1) 0 0;
+  color: var(--text-2);
+}
+
+.setting {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-6);
+  padding: var(--s-3) 0;
+}
+
+.setting > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting + .setting {
+  border-top: 1px solid var(--border);
+}
+
+.setting :is(label, h3) {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.setting-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2) var(--s-3);
+  max-width: 50%;
+  min-height: 36px;
+}
+
+.setting-control [role='status'] {
+  color: var(--ok);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.setting select {
+  width: 200px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s-2);
+}
+
+.setting input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.setting .setting-problem {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.setting .setting-progress:empty {
+  margin: 0;
+}
+
+.setting-path {
+  color: var(--text);
+  overflow-wrap: anywhere;
 }

@@ -7,9 +7,6 @@ import {
   getModels,
   selectAgentModel,
 } from '../../api/client';
-import { saveToStorage } from '../../storage';
-
-const AGENT_MODEL_STORAGE_KEY = 'rca-current-agent-model';
 
 type ModelPickerProps = {
   // Tasks have a model of their own, which must be able to call tools.
@@ -41,15 +38,10 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
   const { mutate: pickForTasks, isPending } = useMutation({
     mutationFn: selectAgentModel,
     onError: (failure, model) => {
-      // A saved model the server refuses would otherwise be asked for again on every visit.
-      if (window.localStorage.getItem(AGENT_MODEL_STORAGE_KEY) === model) {
-        window.localStorage.removeItem(AGENT_MODEL_STORAGE_KEY);
-      }
       setError(`${model}: ${failure instanceof ApiError ? failure.detail : String(failure)}`);
     },
-    onSuccess: (result) => {
+    onSuccess: () => {
       setError(null);
-      saveToStorage(AGENT_MODEL_STORAGE_KEY, result.model);
       void queryClient.invalidateQueries({ queryKey: ['agent-models'] });
       // Not the list of another page, opened while the server was busy.
       if (open && forTasks) {
@@ -81,25 +73,6 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
     setError(null);
   }, [forTasks, onOpenChange]);
 
-  // Restore this browser's task model once for each model the server reports: a server that
-  // restarts on another model reports a new value, so the restore runs again.
-  const serverAgentModel = agentModels?.current;
-  const restoredFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!forTasks) {
-      restoredFor.current = null;
-      return;
-    }
-    if (!serverAgentModel || serverAgentModel === restoredFor.current || isPending) {
-      return;
-    }
-    restoredFor.current = serverAgentModel;
-    const stored = window.localStorage.getItem(AGENT_MODEL_STORAGE_KEY);
-    if (stored && stored !== serverAgentModel) {
-      pickForTasks(stored);
-    }
-  }, [forTasks, isPending, pickForTasks, serverAgentModel]);
-
   useEffect(() => {
     if (!open) {
       return;
@@ -113,7 +86,7 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
     return () => window.removeEventListener('mousedown', onMouseDown);
   }, [onOpenChange, open]);
 
-  const current = forTasks ? serverAgentModel : (chatModel ?? models?.current);
+  const current = forTasks ? agentModels?.current : (chatModel ?? models?.current);
   const usable = (options: ApiModelOption[] | undefined) =>
     (options ?? []).filter((option) => !forTasks || agentModels?.models?.includes(option.name));
   const groups = [

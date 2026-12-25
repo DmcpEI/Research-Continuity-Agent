@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Sidebar } from './components/shell/Sidebar';
 import { ChatView } from './components/chat/ChatView';
 import { LibraryView } from './components/library/LibraryView';
+import { SettingsView } from './components/settings/SettingsView';
 import { AgentView } from './components/agent/AgentView';
 import { useConversations } from './hooks/useConversations';
 import { useStatus } from './hooks/useStatus';
@@ -10,6 +11,9 @@ import { useStatus } from './hooks/useStatus';
 // Every answer changes the conversations; the other pages have nothing to redraw for it.
 const Library = memo(LibraryView);
 const Tasks = memo(AgentView);
+const Settings = memo(SettingsView);
+
+const PAGES = ['/', '/library', '/agent', '/settings'];
 
 export default function App() {
   const { pathname } = useLocation();
@@ -36,7 +40,7 @@ export default function App() {
     };
   }, []);
 
-  if (pathname !== '/' && pathname !== '/library' && pathname !== '/agent') {
+  if (!PAGES.includes(pathname)) {
     return <Navigate to="/" replace />;
   }
 
@@ -56,6 +60,9 @@ export default function App() {
         </div>
         <div className="page" hidden={pathname !== '/agent'}>
           <Tasks onModelRefused={openPicker} />
+        </div>
+        <div className="page" hidden={pathname !== '/settings'}>
+          <Settings isOpen={pathname === '/settings'} />
         </div>
       </main>
     </div>
