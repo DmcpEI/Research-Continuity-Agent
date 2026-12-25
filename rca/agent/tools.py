@@ -100,7 +100,8 @@ class ToolRegistry:
         self._mcp_manager = mcp_manager or MCPClientManager(self.settings)
         self._tools: dict[str, dict[str, Any]] = {}
         self._handlers: dict[str, Callable[..., str]] = {}
-        self._mcp_loaded = False
+        # The servers whose tools are listed; None before the first load.
+        self._loaded_servers: tuple[str, ...] | None = None
         self._register_knowledge_base()
 
     def ollama_tool_definitions(self) -> list[dict[str, Any]]:
@@ -202,15 +203,20 @@ class ToolRegistry:
         self._handlers["search_knowledge_base"] = self._knowledge_base_search
 
     def _ensure_mcp_tools_loaded(self) -> None:
-        if self._mcp_loaded:
+        servers = self._enabled_server_names()
+        if servers == self._loaded_servers:
             return
 
-        for server_name in self._enabled_server_names():
+        # Also when file access was switched on or off since (step 62): a running task loses the
+        # tools too. Built aside and swapped in, so another task never sees half a list.
+        name = "search_knowledge_base"
+        tools, handlers = {name: self._tools[name]}, {name: self._handlers[name]}
+        for server_name in servers:
             for tool in self._mcp_manager.list_tools(server_name):
-                self._tools[tool.name] = self._to_ollama_tool_definition(tool)
-                self._handlers[tool.name] = self._build_mcp_handler(tool.name)
-
-        self._mcp_loaded = True
+                tools[tool.name] = self._to_ollama_tool_definition(tool)
+                handlers[tool.name] = self._build_mcp_handler(tool.name)
+        self._tools, self._handlers = tools, handlers
+        self._loaded_servers = servers
 
     def _enabled_server_names(self) -> tuple[str, ...]:
         servers = ["experiments"]

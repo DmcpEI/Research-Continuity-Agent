@@ -65,6 +65,7 @@ class VectorStore:
     """
 
     # Class defaults keep stores built with object.__new__ (tests) valid.
+    embedding_client: Any = None
     _chroma_error: str | None = None  # last failure, while degraded
     _degraded_since: str | None = None
     fallback_events: int = (
@@ -87,8 +88,9 @@ class VectorStore:
             from rca.llm.factory import get_llm_client
 
             settings = get_settings()
+            self.embedding_client = get_llm_client(settings)
             embedding_fn = ConfigurableEmbeddingFunction(
-                client=get_llm_client(settings),
+                client=self.embedding_client,
                 dimensions=settings.embedding_dimensions,
             )
 

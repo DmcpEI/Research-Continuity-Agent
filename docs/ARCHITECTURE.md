@@ -214,6 +214,7 @@ Key settings:
 | `RCA_CHUNK_OVERLAP` | 150 | Overlap between chunks in characters |
 | `RCA_LLM_BACKEND` | ollama | Backend selector for chat, tool use, and embeddings |
 | `RCA_ENABLE_FILESYSTEM_TOOLS` | true | Enable or disable filesystem MCP tools in the agent loop |
+| `RCA_ENABLE_DOWNLOADS` | true | Allow `POST /sources/fetch`; off, it answers 403 and looks nothing up |
 | `RCA_EMBEDDING_MODEL` | nomic-embed-text | Ollama embedding model |
 | `RCA_GENERATION_MODEL` | qwen3.5:4b | Ollama generation model |
 | `RCA_AGENT_MODEL` | qwen3.5:4b | Ollama model for the tool-using agent loop |

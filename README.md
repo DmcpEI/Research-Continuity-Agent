@@ -161,6 +161,7 @@ Always run Python through `uv run`: the system Python lacks ChromaDB and silentl
 | `RCA_LLM_KEEP_ALIVE` | `1m` | How long Ollama keeps a model loaded |
 | `RCA_DATA_DIR` | `.rca` | Library location (also set `RCA_GRAPH_DB_PATH`, `RCA_VECTOR_DIR` and `RCA_EXPERIMENT_DB_PATH`) |
 | `RCA_ENABLE_FILESYSTEM_TOOLS` / `RCA_FILESYSTEM_ROOT` | `true` / cwd | Agent file tools and their sandbox root |
+| `RCA_ENABLE_DOWNLOADS` | `true` | Whether papers can be added by arXiv ID or DOI, which looks them up online |
 
 **Tests and hooks** (the same commands CI runs):
 

@@ -21,11 +21,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
+from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
@@ -115,6 +116,9 @@ def create_app(
     """Create the RCA FastAPI application."""
 
     cfg = settings or get_settings()
+    # Before anything is built from the settings.
+    saved = SavedSettings(cfg)
+    saved.load()
     store = graph_store or GraphStore(cfg.graph_db_path)
     vectors = vector_store or VectorStore(cfg.vector_dir, cfg.default_collection)
     retrieve = retrieve_flow or RetrieveFlow(
@@ -523,9 +527,9 @@ def create_app(
         )
 
         if cfg.llm_backend == "openai_compatible":
-            cfg.openai_chat_model = selected
+            saved.change(openai_chat_model=selected)
         else:
-            cfg.generation_model = selected
+            saved.change(generation_model=selected)
         # Rewrites follow the answer model unless a separate rewrite model was set up;
         # otherwise the startup model stays loaded beside the new one.
         rewrites_follow = getattr(generator, "rewrite_llm", None) is generator.llm
@@ -540,6 +544,40 @@ def create_app(
         )
         _log_ollama_processes(cfg, f"models/select {previous} -> {current}")
         return {"model": current}
+
+    def current_settings() -> dict[str, Any]:
+        return {
+            **{name: getattr(cfg, name) for name in SettingsChange.model_fields},
+            "backend": cfg.llm_backend,
+            "files_folder": str(cfg.filesystem_root.resolve()),
+            "data_folder": str(cfg.data_dir.resolve()),
+        }
+
+    @app.exception_handler(SettingsNotSaved)
+    def not_saved(_request: Request, exc: SettingsNotSaved) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=500)
+
+    @router.get("/settings")
+    def read_settings() -> dict[str, Any]:
+        return current_settings()
+
+    @router.patch("/settings")
+    def change_settings(payload: SettingsChange) -> dict[str, Any]:
+        """Change what is given, now and for the next start (step 62)."""
+        changes = payload.model_dump(exclude_unset=True)
+        if changes:
+            saved.change(**changes)
+        if "llm_keep_alive" in changes:
+            # The one value a client keeps for itself; the others are read at each use.
+            for client in (
+                getattr(generator, "llm", None),
+                getattr(generator, "rewrite_llm", None),
+                getattr(agent, "llm", None),
+                getattr(vectors, "embedding_client", None),
+            ):
+                if hasattr(client, "keep_alive"):
+                    client.keep_alive = cfg.llm_keep_alive
+        return current_settings()
 
     @router.get("/agent/models")
     def list_agent_models(refresh: bool = False) -> dict[str, Any]:
@@ -616,7 +654,7 @@ def create_app(
                 detail="Selected model is not tool-calling capable for agent mode",
             )
 
-        cfg.agent_model = selected
+        saved.change(agent_model=selected)
         agent.llm = build_llm_for_model(cfg, selected)
 
         _log_ollama_processes(cfg, f"agent/models/select {previous} -> {cfg.agent_model}")
@@ -747,6 +785,8 @@ def create_app(
 
     @router.post("/sources/fetch")
     def fetch_source(payload: FetchRequest) -> dict[str, Any]:
+        if not cfg.enable_downloads:
+            raise HTTPException(status_code=403, detail="Downloads are turned off in Settings.")
         try:
             paper = fetcher(payload.identifier)
         except FetchError as exc:
