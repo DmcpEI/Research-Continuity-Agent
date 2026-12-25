@@ -378,7 +378,7 @@ class IngestFlow:
                 record_revision=True,
             )
 
-        name_match = self.graph_store.find_revision_by_ingest_name(ingest_name)
+        name_match = self.graph_store.find_revision_by_ingest_name(ingest_name, kind)
         if name_match is not None:
             return ResolvedSource(
                 source_id=name_match.source_id,

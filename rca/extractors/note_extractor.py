@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from rca.extractors.plain_files import read_text
+
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
 TAG_PATTERN = re.compile(r"(?<!\w)#([a-zA-Z][a-zA-Z0-9_-]+)")
 
@@ -15,7 +17,7 @@ class NoteExtractor:
 
     def extract(self, path: str | Path) -> dict[str, Any]:
         note_path = Path(path)
-        text = note_path.read_text(encoding="utf-8")
+        text = read_text(note_path)
         title = self._extract_title(note_path, text)
         sections = self._extract_sections(text)
         tags = sorted({match.group(1).lower() for match in TAG_PATTERN.finditer(text)})

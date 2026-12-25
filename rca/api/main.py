@@ -31,6 +31,7 @@ from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png
+from rca.extractors.plain_files import UnreadableFileError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
@@ -63,6 +64,10 @@ class PassageRef(BaseModel):
 class PassageCheckRequest(BaseModel):
     # One answer cites a handful; the cap bounds the graph reads of one request.
     passages: list[PassageRef] = Field(max_length=200)
+
+
+# What the Library can add: papers, notes and experiments.
+UPLOADS = {".pdf", ".md", ".txt", ".json", ".yaml", ".yml"}
 
 
 class LocateRequest(BaseModel):
@@ -164,6 +169,22 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    def on_disk(raw_path: str) -> Path:
+        """Where a stored path points; a relative one is looked for in both roots."""
+        path = Path(raw_path).expanduser()
+        if path.is_absolute():
+            return path.resolve()
+        workspace, files = (
+            (root / path).expanduser().resolve()
+            for root in (cfg.workspace_root, cfg.filesystem_root)
+        )
+        return files if files.exists() and not workspace.exists() else workspace
+
+    def file_missing(kind: str, metadata: dict[str, Any]) -> bool:
+        """A paper whose PDF is not where RCA read it: its pages cannot be shown."""
+        path = metadata.get("latest_path") or metadata.get("path")
+        return kind == "paper" and not (isinstance(path, str) and on_disk(path).is_file())
+
     @router.get("/sources")
     def list_sources() -> list[dict[str, Any]]:
         return [
@@ -175,7 +196,9 @@ def create_app(
                 "latest_path": summary["metadata"].get("latest_path"),
                 "content_sha256": summary["metadata"].get("content_sha256"),
                 "latest_revision_created_at": summary["latest_revision_created_at"],
+                "added_at": summary["created_at"],
                 "incomplete": summary["incomplete"],
+                "file_missing": file_missing(summary["kind"], summary["metadata"]),
                 "page_count": summary["metadata"].get("page_count"),
                 "pages_without_text": summary["metadata"].get("pages_without_text"),
             }
@@ -211,19 +234,7 @@ def create_app(
         if not raw_path:
             raise HTTPException(status_code=404, detail="PDF path not available")
 
-        path_candidate = Path(raw_path).expanduser()
-        if path_candidate.is_absolute():
-            path = path_candidate.resolve()
-        else:
-            workspace_candidate = (cfg.workspace_root / path_candidate).expanduser().resolve()
-            filesystem_candidate = (cfg.filesystem_root / path_candidate).expanduser().resolve()
-            if workspace_candidate.exists():
-                path = workspace_candidate
-            elif filesystem_candidate.exists():
-                path = filesystem_candidate
-            else:
-                path = workspace_candidate
-
+        path = on_disk(raw_path)
         if not is_legacy_path:
             root = cfg.filesystem_root.resolve()
             # A paper added from another folder is shown too: its revisions name the file RCA read.
@@ -637,7 +648,12 @@ def create_app(
             ) from exc
 
     def store_and_ingest(read: Callable[[int], bytes], original_name: str) -> IngestResult:
-        """Store a PDF in the uploads folder and ingest it; shared by upload and fetch."""
+        """Store a file in the uploads folder and ingest it; shared by upload and fetch.
+
+        A note or an experiment of the same name is a newer version of that file: it takes the
+        place of the stored one, and of its text in the library. Two PDFs of one name can be two
+        papers, so both are kept.
+        """
         suffix = Path(original_name).suffix.lower()
         upload_dir.mkdir(parents=True, exist_ok=True)
 
@@ -672,7 +688,11 @@ def create_app(
                 [upload_dir / f"{stem}{suffix}"],
                 (upload_dir / f"{stem}-{n}{suffix}" for n in itertools.count(1)),
             )
+            earlier: bytes | None = None
             for candidate in candidates:
+                if suffix != ".pdf" and candidate.is_file() and not candidate.is_symlink():
+                    earlier = candidate.read_bytes()
+                    break
                 try:
                     # Claim the name atomically, so two uploads never overwrite each other.
                     os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -682,7 +702,8 @@ def create_app(
             try:
                 os.replace(incoming, candidate)
             except OSError:
-                candidate.unlink(missing_ok=True)  # not the empty claim, left behind
+                if earlier is None:
+                    candidate.unlink(missing_ok=True)  # not the empty claim, left behind
                 raise
         finally:
             incoming.unlink(missing_ok=True)
@@ -695,7 +716,10 @@ def create_app(
             # uploading it again then repairs the source.
             written = store.find_source_by_file_hash(file_sha256)
             if written is None or written.metadata.get("latest_path") != str(candidate):
-                candidate.unlink(missing_ok=True)
+                if earlier is None:
+                    candidate.unlink(missing_ok=True)
+                else:
+                    candidate.write_bytes(earlier)
             raise
         unchanged = result.ingest_status == IngestStatus.unchanged
         if unchanged and store.find_revision_by_path(str(candidate)) is None:
@@ -710,11 +734,15 @@ def create_app(
             raise HTTPException(status_code=400, detail="Uploaded file must include a filename")
 
         original_name = Path(file.filename).name
-        if Path(original_name).suffix.lower() != ".pdf":
-            raise HTTPException(status_code=400, detail="Only .pdf files are supported")
+        if Path(original_name).suffix.lower() not in UPLOADS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{original_name} is not a paper (.pdf), a note (.md, .txt) "
+                "or an experiment (.json, .yaml, .yml).",
+            )
         try:
             return store_and_ingest(file.file.read, original_name).model_dump(mode="json")
-        except (EmptyDocumentError, UnreadablePDFError) as exc:
+        except (EmptyDocumentError, UnreadableFileError, UnreadablePDFError) as exc:
             raise HTTPException(status_code=422, detail=exc.for_file(original_name)) from exc
 
     @router.post("/sources/fetch")

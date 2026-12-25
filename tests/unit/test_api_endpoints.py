@@ -1938,7 +1938,10 @@ def _sources_the_slow_way(store: GraphStore) -> list[dict]:
                 "latest_path": metadata.get("latest_path"),
                 "content_sha256": metadata.get("content_sha256"),
                 "latest_revision_created_at": latest.created_at.isoformat() if latest else None,
+                "added_at": store.get_node(row["id"]).created_at.isoformat(),
                 "incomplete": store.source_is_incomplete(row["id"]),
+                "file_missing": row["kind"] == "paper"
+                and not Path(metadata.get("latest_path") or "none").is_file(),
                 "page_count": metadata.get("page_count"),
                 "pages_without_text": metadata.get("pages_without_text"),
             }

@@ -388,7 +388,8 @@ class GraphStore:
             ).fetchone()
         return self._row_to_revision(row)
 
-    def find_revision_by_ingest_name(self, ingest_name: str) -> SourceRevision | None:
+    def find_revision_by_ingest_name(self, ingest_name: str, kind: str) -> SourceRevision | None:
+        """The latest file of this name and kind: notes can be named after the paper they are on."""
         with self.connect() as connection:
             row = connection.execute(
                 """
@@ -405,11 +406,11 @@ class GraphStore:
                     metadata,
                     created_at
                 FROM source_revisions
-                WHERE ingest_name = ?
+                WHERE ingest_name = ? AND source_id GLOB 'src:' || ? || '/*'
                 ORDER BY revision_number DESC
                 LIMIT 1
                 """,
-                (ingest_name,),
+                (ingest_name, kind),
             ).fetchone()
         return self._row_to_revision(row)
 
@@ -424,6 +425,7 @@ class GraphStore:
                     n.title,
                     n.kind,
                     n.metadata,
+                    n.created_at,
                     (
                         SELECT COUNT(*) FROM edges AS e
                         WHERE e.source = n.id AND e.kind = 'contains'
@@ -455,6 +457,7 @@ class GraphStore:
                     "title": row["title"],
                     "kind": row["kind"],
                     "metadata": metadata,
+                    "created_at": row["created_at"],
                     "chunk_count": row["chunk_count"],
                     "latest_revision_created_at": (
                         datetime.fromisoformat(created).isoformat() if created else None
