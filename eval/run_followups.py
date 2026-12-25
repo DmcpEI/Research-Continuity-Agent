@@ -37,6 +37,9 @@ def load_cases(split: str) -> list[dict[str, Any]]:
             continue
         # An open question ("Why does that matter?") is about the paper of the first one.
         meant = golden[case["stands_for"] or case["first"]]
+        keywords = meant["expected_keywords"] if case["stands_for"] else []
+        # A fact the question itself holds is no sign of an answer.
+        repeated, _ = keyword_matches(case["question"], keywords)
         cases.append(
             {
                 **case,
@@ -44,7 +47,7 @@ def load_cases(split: str) -> list[dict[str, Any]]:
                 "meant": meant["question"],
                 # "And how does SayPlan do it?" names the paper it is about itself.
                 "expected_source": case.get("expected_source") or meant["expected_source"],
-                "expected_keywords": meant["expected_keywords"] if case["stands_for"] else [],
+                "expected_keywords": [word for word in keywords if word not in repeated],
             }
         )
     return cases
@@ -92,6 +95,8 @@ def score(case: dict[str, Any], reply: GeneratedAnswer) -> dict[str, Any]:
         "expected_source": case["expected_source"],
         "cited": cited,
         "keywords": f"{len(keywords)}/{len(case['expected_keywords'])}",
+        "read_as": trace.read_as if trace else None,
+        "warnings": trace.warnings if trace else [],
         "searched": trace.rewritten_query if trace else None,
         "context": trace.context_node_ids if trace else [],
         "labels": reply.failure_labels,
@@ -109,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cases = load_cases(args.split)
+    if args.ceiling:  # these two have no golden question of their own
+        cases = [case for case in cases if case["kind"] not in ("other", "moved")]
     flow = GenerateFlow(settings=Settings())
     turns_path = args.turns or args.output.with_name(f"followup_turns_{args.split}.json")
     turns = json.loads(turns_path.read_text("utf-8")) if turns_path.exists() else {}

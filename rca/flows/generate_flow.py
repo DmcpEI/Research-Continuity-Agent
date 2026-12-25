@@ -27,7 +27,7 @@ from rca.flows.follow_up import (
     conversation_turns,
     follow_up_messages,
     invents,
-    keeps_names,
+    keeps_meaning,
     may_lean_on_conversation,
     parse_follow_up,
     with_last_questions,
@@ -287,6 +287,8 @@ Rules:
         stage("retrieving")
         # A follow-up is searched, answered and checked as it is written out.
         clear, search = self._clear_question(query, conversation_messages, trace)
+        if trace.stages:  # a model call was made: a Stop during it ends the request here
+            stage("retrieving")
         if search != query:
             query_type = classify_query(search)
             if query_type is QueryType.conversational:  # only the user's own words can be that
@@ -910,8 +912,8 @@ Rules:
             clear = parse_follow_up(reply.text)
             if clear is None:
                 notes = "no usable reply"
-            elif not keeps_names(query, clear):
-                clear, notes = query, "left out a name; kept as asked"
+            elif not keeps_meaning(query, clear, turns):
+                clear, notes = None, "left out a name, a number or a 'not'"
             elif invents(query, clear, turns):
                 clear, notes = None, "used a name or word nobody mentioned"
         trace.stages.append(
@@ -923,6 +925,7 @@ Rules:
             )
         )
         if clear is None:
+            self._append_warning(trace, f"follow-up not written out: {notes}")
             return query, with_last_questions(query, turns)
         if clear != query:
             trace.read_as = clear

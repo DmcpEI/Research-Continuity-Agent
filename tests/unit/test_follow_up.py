@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from time import perf_counter
 
 import pytest
 
@@ -11,9 +12,10 @@ from rca.flows.follow_up import (
     FOLLOW_UP_SYSTEM,
     follow_up_messages,
     invents,
-    keeps_names,
+    keeps_meaning,
     may_lean_on_conversation,
     parse_follow_up,
+    recent_turns,
 )
 from rca.flows.generate_flow import GenerateFlow
 from rca.flows.retrieve_flow import RetrievalBundle, RetrievalHit
@@ -116,7 +118,8 @@ def test_the_paper_the_user_names_is_never_swapped() -> None:
 
     assert library.searched == ["How does CrateNet do it?"]
     assert result.trace.read_as is None
-    assert "kept as asked" in result.trace.stages[0].notes
+    assert "left out a name" in result.trace.stages[0].notes
+    assert any("not written out" in warning for warning in result.trace.warnings)
 
 
 @pytest.mark.parametrize(
@@ -130,6 +133,38 @@ def test_an_unusable_reply_searches_with_both_questions(written) -> None:
     assert library.searched[0].startswith("How does BoxBot pack porous boxes? What are its limits?")
     assert result.trace.read_as is None
     assert result.trace.stages[0].notes
+
+
+def test_a_number_lost_from_a_question_without_a_name_brings_the_last_question_along() -> None:
+    _, library = ask("Give me 3 of its limits", Model("What are the limits of BoxBot?"))
+    assert library.searched[0].startswith("How does BoxBot pack porous boxes? Give me 3 of its")
+
+
+def test_the_written_out_question_is_what_the_search_words_are_made_from() -> None:
+    main, small = Model("not asked"), Model("How does boxbot fail?")
+    library = Library()
+    flow = GenerateFlow(retrieve_flow=library, llm_client=main, rewrite_llm=small)
+    flow.generate_answer("How does it fail?", conversation_messages=ABOUT_BOXBOT)
+    assert main.asked_out == [] and len(small.asked_out) == 1
+    assert "How does boxbot fail?" in small.prompts[0]
+
+
+def test_stop_while_the_question_is_written_out_starts_no_other_call() -> None:
+    class Stopped(Exception):
+        pass
+
+    model, library = Model("how does boxbot fail?"), Library()
+
+    def stage(name: str) -> None:
+        if model.asked_out:
+            raise Stopped
+
+    flow = GenerateFlow(retrieve_flow=library, llm_client=model)
+    with pytest.raises(Stopped):
+        flow.generate_answer(
+            "How does it fail?", conversation_messages=ABOUT_BOXBOT, on_stage=stage
+        )
+    assert model.prompts == [] and library.searched == []
 
 
 def test_an_unchanged_question_is_not_shown_as_read_differently() -> None:
@@ -172,6 +207,8 @@ def test_a_question_about_the_chat_stays_one_and_no_other_becomes_one() -> None:
             "Which heuristic keeps a pile flat and compact from the loading direction of a robot arm?",
             False,
         ),
+        ("How do both handle cases where the gripper drops a porous box while packing?", True),
+        ("Which of the papers reports better results on real robots with many boxes?", True),
     ],
 )
 def test_only_a_long_question_without_a_pointer_back_is_left_alone(question, sent) -> None:
@@ -187,10 +224,40 @@ def test_only_a_long_question_without_a_pointer_back_is_left_alone(question, sen
         ("Can I use it at home?", "Can BoxBot be used at home?", True),
         ("Does Dense Packing do that?", "Does BoxBot do that?", False),
         ("Are VLMs used?", "Does BoxBot use a VLM?", True),
+        ("and how does cratenet fail?", "How does BoxBot fail?", False),
+        ("and how does cratenet fail?", "How does CrateNet fail?", True),
+        ("Cratenet does it how?", "How does BoxBot pack?", False),
+        ("Is LLMPack used?", "Does BoxBot use LLM-Pack?", True),
+        ("And what about moo?", "How does BoxBot pack?", False),
+        ("And what about moo?", "How does Moo pack?", True),
+        ("What about the results?", "How well does BoxBot pack?", True),
+        ("How does it do that?", "How does BoxBot pack porous boxes?", True),
+        ("WHAT ARE ITS LIMITS?", "What are the limits of BoxBot?", True),
+        ("What Are Its Limits?", "What are the limits of BoxBot?", True),
+        ("What About ViLaIn Then?", "How does BoxBot pack?", False),
+        ("OK, and its limits?", "What are the limits of BoxBot?", True),
+        ("Give me 3 of its limits", "What are three limits of BoxBot?", True),
+        ("Is 4.5 its limit?", "Is 5.4 the limit of BoxBot?", False),
+        ("Which boxes can it not pack?", "Which boxes can BoxBot pack?", False),
+        ("Which boxes can't it pack?", "Which boxes can BoxBot not pack?", True),
     ],
 )
-def test_names_and_numbers_of_the_user_are_kept(question, clear, kept) -> None:
-    assert keeps_names(question, clear) is kept
+def test_names_numbers_and_a_not_of_the_user_are_kept(question, clear, kept) -> None:
+    turns = [("user", "How does CrateNet pack?"), ("assistant", "BoxBot is like CrateNet.")]
+    assert keeps_meaning(question, clear, turns) is kept
+
+
+@pytest.mark.parametrize("said", ["WHAT ARE ITS LIMITS?", "BoxBot does NOT say, and IT never did."])
+def test_capitals_earlier_in_the_chat_make_no_name_of_it(said) -> None:
+    # Seen: the right "How was SayPlan tested?" refused, because "ITS" was taken for a name.
+    assert keeps_meaning("How was it tested?", "How was BoxBot tested?", [("user", said)])
+
+
+def test_a_long_paste_is_checked_quickly() -> None:
+    started = perf_counter()
+    for text in ("Word word. " * 10_000, "! " * 3_000 + "Word " * 3_000, "a." + " " * 9_000 + "b"):
+        keeps_meaning(text, text, [("user", text)])
+    assert perf_counter() - started < 2  # was 8.8 s for the first one alone
 
 
 @pytest.mark.parametrize(
@@ -246,6 +313,7 @@ def test_after_a_bad_reply_the_last_two_questions_are_searched_too() -> None:
         ('{"other": "x"}', None),
         ('["question"]', None),
         ("What is it?", None),
+        ("[" * 100_000, None),
         ("", None),
     ],
 )
@@ -253,9 +321,55 @@ def test_the_reply_is_checked_before_use(reply, question) -> None:
     assert parse_follow_up(reply) == question
 
 
+SAYPLAN = [("user", "How does SayPlan plan?"), ("assistant", "SayPlan searches a graph.")]
+BOXBOT = [("user", "How does BoxBot pack?"), ("assistant", "BoxBot stacks.")]
+
+
+@pytest.mark.parametrize(
+    ("before", "question", "seen"),
+    [
+        # Seen: "it" read as the paper before the last one in 20 of 24 chats that had moved on.
+        ([*SAYPLAN, *BOXBOT], "What are its limits?", BOXBOT),
+        ([*SAYPLAN, *BOXBOT], "Which models does it use?", BOXBOT),
+        ([*SAYPLAN, *BOXBOT], "What other problems remain?", BOXBOT),
+        (
+            [*SAYPLAN, ("user", "and boxbot?"), BOXBOT[1]],
+            "Its limits?",
+            [("user", "and boxbot?"), BOXBOT[1]],
+        ),
+        (
+            [*SAYPLAN, ("user", "What about moo?"), ("assistant", "MOO moves things.")],
+            "Its limits?",
+            [("user", "What about moo?"), ("assistant", "MOO moves things.")],
+        ),
+        # The last question does not say what it is about.
+        ([*BOXBOT, ("user", "Shorter please"), ("assistant", "No.")], "Its limits?", None),
+        ([*BOXBOT, ("user", "Give me 3 reasons"), ("assistant", "No.")], "Its limits?", None),
+        ([*SAYPLAN, *BOXBOT], "Which of them is faster?", None),
+        ([*SAYPLAN, *BOXBOT], "How do both handle failures?", None),
+        ([*SAYPLAN, *BOXBOT], "Which of the two papers uses robots?", None),
+        (
+            [*SAYPLAN, *BOXBOT, ("user", "Why?"), ("assistant", "So.")],
+            "Its limits?",
+            [*BOXBOT, ("user", "Why?"), ("assistant", "So.")],
+        ),
+        (BOXBOT, "How do both handle failures?", None),
+        ([("assistant", "Hello."), ("assistant", "Ask me.")], "Why?", [("assistant", "Ask me.")]),
+    ],
+)
+def test_the_model_sees_what_the_question_can_lean_on_and_no_more(before, question, seen) -> None:
+    assert recent_turns(question, before) == (before if seen is None else seen)
+
+
+def test_a_name_typed_in_small_letters_is_searched_alone_when_the_model_loses_it() -> None:
+    # Seen: "how does sgvl do it?" read as a question about SayPlan.
+    _, library = ask("how does cratenet do it?", Model("How does BoxBot pack porous boxes?"))
+    assert library.searched[0].startswith("how does cratenet do it?")
+
+
 def test_the_model_sees_the_last_two_exchanges_shortened() -> None:
     turns = [("user", "first question"), ("assistant", "first answer")]
-    turns += [("user", "second"), ("assistant", "a " * 2000), ("user", "third"), ("assistant", "b")]
+    turns += [("user", "second"), ("assistant", "a " * 2000), ("user", "why?"), ("assistant", "b")]
     prompt = follow_up_messages("And its limits?", turns)[-1].content
     assert "first question" not in prompt
     assert prompt.count("Assistant: ") == 2

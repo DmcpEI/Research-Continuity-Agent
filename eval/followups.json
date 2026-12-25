@@ -640,5 +640,77 @@
     "question": "What about the stable bin packing paper?",
     "stands_for": null,
     "expected_source": "src:pdf/stable_bin_packing_of_non-convex_3d_objects_with_a_robot_manipulator"
+  },
+  {
+    "id": "fu-dev-50",
+    "split": "dev",
+    "kind": "moved",
+    "first": "autobag-001",
+    "between": [
+      "What problem setting does MoMa-LLM target and what representation does it use to ground planning?"
+    ],
+    "question": "What are its limits?",
+    "stands_for": null,
+    "expected_source": "src:pdf/language-grounded_dynamic_scene_graphs_for_interactive_object_search_with_mobile_manipulation"
+  },
+  {
+    "id": "fu-dev-51",
+    "split": "dev",
+    "kind": "moved",
+    "first": "moma-001",
+    "between": [
+      "And what about sayplan?"
+    ],
+    "question": "How was it tested?",
+    "stands_for": null,
+    "expected_source": "src:pdf/sayplan_grounding_large_language_models_using_3d_scene_graphs_for_scalable_robot_task_planning"
+  },
+  {
+    "id": "fu-dev-52",
+    "split": "dev",
+    "kind": "moved",
+    "first": "sayplan-001",
+    "between": [
+      "What is multimodal planning problem specification in ViLaIn?"
+    ],
+    "question": "WHAT ARE ITS LIMITS?",
+    "stands_for": null,
+    "expected_source": "src:pdf/vision-language_interpreter_for_robot_task_planning"
+  },
+  {
+    "id": "fu-dev-53",
+    "split": "dev",
+    "kind": "moved",
+    "first": "vilain-001",
+    "between": [
+      "And what about moo?"
+    ],
+    "question": "How was it tested, and on what?",
+    "stands_for": null,
+    "expected_source": "src:pdf/open-world_object_manipulation_using_pre-trained_vision-language_models"
+  },
+  {
+    "id": "fu-dev-54",
+    "split": "dev",
+    "kind": "moved",
+    "first": "moo-002",
+    "between": [
+      "What are the two main mechanisms SGVL uses for incorporating scene graph information into VLMs?"
+    ],
+    "question": "What problems remain?",
+    "stands_for": null,
+    "expected_source": "src:pdf/incorporating_structured_representations_into_pretrained_vision-language_models_using_scene_graphs"
+  },
+  {
+    "id": "fu-dev-55",
+    "split": "dev",
+    "kind": "moved",
+    "first": "sgvl-002",
+    "between": [
+      "And what about autobag?"
+    ],
+    "question": "Which models does it use?",
+    "stands_for": null,
+    "expected_source": "src:pdf/autobag_learning_to_open_plastic_bags_and_insert_objects"
   }
 ]

@@ -122,6 +122,6 @@ def parse_facts(content: str) -> FactsStatus | None:
 def json_object(content: str) -> dict | None:
     try:
         payload = json.loads(content)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):  # the last: thousands of nested brackets
         return None
     return payload if isinstance(payload, dict) else None
