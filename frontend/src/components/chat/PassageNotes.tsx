@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
 import type { OpenSource } from '../viewer/openPassage';
-import { closestSentence, type Marker, type Note, pagesLabel, sentences } from './citations';
+import { closestPart, type Marker, type Note, pagesLabel } from './citations';
 
 type PassageNotesProps = {
   notes: Note[];
@@ -30,10 +30,8 @@ const cut = (text: string) => (text.length > SHORT ? `${text.slice(0, text.lastI
 /** A passage split at the sentence closest to a statement; that is empty when none is close. */
 function splitAtClosest(stored: string, claim: string): [string, string, string] {
   const text = joinLines(stored);
-  const parts = sentences(text);
-  const index = closestSentence(claim, parts);
-  const start = index < 0 ? -1 : text.indexOf(parts[index]);
-  return start < 0 ? [text, '', ''] : [text.slice(0, start), parts[index], text.slice(start + parts[index].length)];
+  const [start, end] = closestPart(claim, text) ?? [text.length, text.length];
+  return [text.slice(0, start), text.slice(start, end), text.slice(end)];
 }
 
 function Quote({ stored, claim, whole }: { stored: string; claim: string; whole: boolean }) {

@@ -134,24 +134,64 @@ export function citeText(content: string, citations: ApiCitation[]): CitedText {
 }
 
 // ponytail: rules for English sentences; abbreviations not listed split one sentence in two.
-const SENTENCE_END = /(?<=[.!?][”")\]]?)\s+(?=[A-Z0-9“"([])|(?<=[a-z]{2}[.!?])(?=[A-Z][a-z])|\n\s*\n|\n(?=\s*[•▪–-]\s)/;
+const SENTENCE_END = /(?<=[.!?][”")\]]?)\s+(?=[A-Z0-9“"([])|(?<=[a-z]{2}[.!?])(?=[A-Z][a-z])|\n\s*\n|\n(?=\s*[•▪–-]\s)/g;
 const ABBREVIATION = /(?:\b(?:al|cf|e\.g|i\.e|etc|vs|resp|approx|no|Fig|Figs|Eq|Eqs|Sec|Tab|Ref|Dr|Prof)|\b[A-Z]|^\s*\d+)\.$/;
 
-/** The sentences of a passage; joined, they are the passage again, apart from the space between them. */
-export function sentences(text: string): string[] {
-  const found: string[] = [];
+/** A stretch of a text: where it starts and where it ends. */
+type Span = [start: number, end: number];
+
+const NUMBER = /\d+(?:[.,]\d+)*/g;
+/** A row of a table: three numbers or more, and not many more words than numbers. */
+const isRow = (line: string) => {
+  const numbers = (line.match(NUMBER) ?? []).length;
+  return numbers >= 3 && line.trim().split(/\s+/).length <= 3 * numbers;
+};
+
+/** Where the sentences of a passage are; the rows of a table, which have no full stops, one by one. */
+function sentenceSpans(text: string): Span[] {
+  const found: Span[] = [];
   let open = false;
-  for (const part of text.split(SENTENCE_END)) {
+  const add = (start: number, end: number) => {
+    const part = text.slice(start, end);
     if (open) {
-      found[found.length - 1] += ` ${part}`;
+      found[found.length - 1][1] = end;
     } else if (part.trim()) {
-      found.push(part);
+      found.push([start, end]);
     }
     open = found.length > 0 && ABBREVIATION.test(part);
+  };
+  let from = 0;
+  for (const gap of text.matchAll(SENTENCE_END)) {
+    add(from, gap.index);
+    from = gap.index + gap[0].length;
   }
-  // Rows of a table have no full stops: take them one by one.
-  return found.flatMap((part) => (part.length > 500 && part.includes('\n') ? part.split('\n') : [part]));
+  add(from, text.length);
+  return found.flatMap(([start, end]) => {
+    const lines = text.slice(start, end).split('\n');
+    const rows = lines.filter(isRow).length;
+    if (lines.length === 1 || (rows < 2 && end - start <= 500)) {
+      return [[start, end] as Span];
+    }
+    const spans: Span[] = [];
+    let at = start;
+    let inText = false;
+    for (const line of lines) {
+      // Lines between the rows, such as a caption, belong together.
+      const isText = rows >= 2 && !isRow(line);
+      if (isText && inText) {
+        spans[spans.length - 1][1] = at + line.length;
+      } else if (line.trim()) {
+        spans.push([at, at + line.length]);
+      }
+      inText = isText && (inText || line.trim() !== '');
+      at += line.length + 1;
+    }
+    return spans;
+  });
 }
+
+/** The sentences of a passage; joined, they are the passage again, apart from the space between them. */
+export const sentences = (text: string) => sentenceSpans(text).map(([start, end]) => text.slice(start, end));
 
 /** The statement a marker follows: what comes after the marker before it, in the same sentence. */
 function lastStatement(before: string): string {
@@ -176,33 +216,88 @@ function words(text: string): Set<string> {
   return new Set((found ?? []).filter((word) => !COMMON.has(word)).map((word) => (/^\d/.test(word) ? word : word.slice(0, 5))));
 }
 
+const plain = (number: string) => number.replace(/,(?=\d{3}(?!\d))/g, '');
+/** The numbers of a text; "114, 243", as some PDFs give it, counts as 114243 too. */
+const numbersIn = (text: string) =>
+  new Set([
+    ...(text.match(NUMBER) ?? []).map(plain),
+    ...(text.match(/\d{1,3}(?:, \d{3})+(?!\d)/g) ?? []).map((number) => number.replace(/, /g, '')),
+  ]);
+// Not what a statement says about its subject: "Table 5", "block [4]", the number of a list item.
+const REFERENCE =
+  /\b(?:tables?|tab|figures?|figs?|sections?|sec|equations?|eqs?|blocks?|appendix)\.?\s*[[(]?\d+(?:\.\d+)*[\])]?(?:\s*(?:and|,|-|–)\s*\[?\d+(?![\d.]))*|^\s*\d+[.)]\s/gi;
+// Decimals, percentages and numbers of three digits or more, but no years and no part of a name
+// (GPT-3.5, PCK@0.05, 360°).
+const EXACT = /(?<![\p{L}\d.,_@>]|\p{L}-)(?:\d+(?:,\d{3})*\.\d+|\d+(?=\s?%)|\d{1,3}(?:,\d{3})+(?!\d)|(?!(?:19|20)\d\d(?!\d))\d{3,}(?!,\d))(?![\d\p{L}°])/gu;
+
+const exactMatches = (text: string) => {
+  const own = text.replace(REFERENCE, ' ');
+  return [...own.matchAll(EXACT)].map((match) => ({
+    number: plain(match[0]),
+    isValue: match[0].includes('.') || /^\s?%/.test(own.slice(match.index + match[0].length)),
+  }));
+};
+const statesValue = (text: string) => exactMatches(text).some(({ isValue }) => isValue);
+
 /**
- * The sentence of a passage closest to a statement, by shared words (numbers count double), or -1
- * when none is clearly closest. A reading aid: it does not say that the sentence proves anything.
+ * The part of a passage closest to a statement: the sentence or table row that holds most of its
+ * exact numbers, and of those the one that shares most words. Null when none is clearly closest, or
+ * when the closest states other values than the statement. A reading aid: it proves nothing.
  */
-export function closestSentence(claim: string, parts: string[]): number {
+export function closestPart(claim: string, text: string): Span | null {
+  const spans = sentenceSpans(text);
+  const parts = spans.map(([start, end]) => text.slice(start, end));
   const wanted = words(claim);
-  const weight = (word: string) => (/^\d/.test(word) ? 2 : 1);
+  // The numbers of a statement that only the words it rests on would share.
+  const exact = [...new Set(exactMatches(claim).map(({ number }) => number))];
+  const held = parts.map((part) => {
+    const numbers = numbersIn(part);
+    return exact.filter((number) => numbers.has(number));
+  });
+  // A score says more than how many there were: "85.9 with 288 tokens".
+  const weight = held.map((numbers) => numbers.reduce((sum, number) => sum + (number.includes('.') ? 2 : 1), 0));
+  const most = Math.max(0, ...weight);
+
   let best = -1;
-  let bestScore = 0;
+  let bestScore = -1;
   parts.forEach((part, index) => {
-    const have = words(part);
-    let shared = 0;
-    let count = 0;
-    for (const word of wanted) {
-      if (have.has(word)) {
-        shared += weight(word);
-        count += 1;
-      }
+    if (weight[index] < most) {
+      return;
     }
+    // Parts with the same exact numbers differ by their other words.
+    const have = words(part);
+    const shared = [...wanted].filter((word) => have.has(word) && !(most > 0 && exact.includes(plain(word))));
+    const sum = shared.reduce((total, word) => total + (/^\d/.test(word) ? 2 : 1), 0);
     // Long sentences share more words by chance.
-    const score = shared / Math.sqrt(have.size + 5);
-    if (count >= 3 && score > bestScore) {
+    const score = sum / Math.sqrt(have.size + 5);
+    if ((most > 0 || shared.length >= 3) && score > bestScore) {
       best = index;
       bestScore = score;
     }
   });
-  return best;
+  if (best < 0) {
+    return null;
+  }
+  // One value in several places, and no word to tell them apart.
+  const isUnclear = most > 0 && bestScore === 0 && weight.filter((sum) => sum === most).length > 1;
+  const own = numbersIn(claim.replace(REFERENCE, ' '));
+  const sharesNumber = [...numbersIn(parts[best])].some((number) => own.has(number));
+  if (isUnclear || (!sharesNumber && statesValue(claim) && statesValue(parts[best]))) {
+    return null;
+  }
+
+  // Values of one statement in several rows of a table: from the first of them to the last.
+  let [first, last] = [best, best];
+  const missing = new Set(exact.filter((number) => !held[best].includes(number)));
+  for (const step of [-1, 1]) {
+    for (let row = best; missing.size > 0 && parts[row] !== undefined && isRow(parts[row]); row += step) {
+      if (held[row].some((number) => missing.delete(number))) {
+        first = Math.min(first, row);
+        last = Math.max(last, row);
+      }
+    }
+  }
+  return [spans[first][0], spans[last][1]];
 }
 
 export function pagesLabel(passage: ApiCitedPassage | null): string | null {

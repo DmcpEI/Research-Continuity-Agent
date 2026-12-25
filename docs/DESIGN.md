@@ -155,8 +155,10 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - The answer is 16 px text, 560 px wide (about 75 characters). Citations are numbers in reading order.
 - The passages stand beside the text, 240 to 340 px, and under it when the page is narrower than
   860 px (a container query, so an open PDF counts). Each shows the sentence closest to the
-  statement it is cited for, found by shared words. That is a reading aid, not proof: the whole
-  passage is one press away, and without a close sentence nothing is marked.
+  statement it is cited for: the sentence or table rows with its exact numbers first, then the one
+  that shares most words. That is a reading aid, not proof: the whole passage is one press away.
+  Nothing is marked when no sentence is close, when the closest states another value than the
+  statement, or when its value is in several places that no word tells apart.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
   whole paper opens in the browser's own viewer, which can search and zoom; notes open as text.
 - Pressing a number lights its passage and moves the focus there; the passage's number goes back.

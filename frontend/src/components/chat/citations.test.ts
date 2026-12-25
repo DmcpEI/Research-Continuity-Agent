@@ -1,5 +1,5 @@
 import type { ApiCitation } from '../../api/client';
-import { citeText, closestSentence, MARKER_TOKEN, sentences, stripCitationMarkers, withReferences } from './citations';
+import { citeText, closestPart, MARKER_TOKEN, sentences, stripCitationMarkers, withReferences } from './citations';
 
 const passage = (id: string, text = 'Text.', page: number | null = null) => ({
   node_id: id,
@@ -118,15 +118,75 @@ describe('The sentence closest to a statement', () => {
     expect(sentences(text)[1]).toBe('The method follows Li et al. (2021) closely.');
   });
 
+  const marked = (claim: string, passage = text) => {
+    const part = closestPart(claim, passage);
+    return part && passage.slice(...part);
+  };
+
   it('finds the one with the same numbers and words', () => {
-    const parts = sentences(text);
-    expect(parts[closestSentence('768 of 971 plans were executed successfully', parts)]).toMatch(/^In the 10 item/);
-    expect(parts[closestSentence('constraints lead to smaller displacement of items', parts)]).toMatch(/^Items packed/);
+    expect(marked('768 of 971 plans were executed successfully')).toMatch(/^In the 10 item/);
+    expect(marked('constraints lead to smaller displacement of items')).toMatch(/^Items packed/);
   });
 
   it('chooses none when no sentence is close', () => {
-    expect(closestSentence('Suction cups fail on porous cardboard', sentences(text))).toBe(-1);
-    expect(closestSentence('', sentences(text))).toBe(-1);
+    expect(marked('Suction cups fail on porous cardboard')).toBeNull();
+    expect(marked('')).toBeNull();
+    expect(marked('Anything at all', '')).toBeNull();
+  });
+
+  const results = `Tab. I shows that our method GripNet achieves an average grasp success rate (GSR) of 0.85 in simulation, ahead of PickNet.
+
+TABLE III
+RESULTS OF THE METHODS IN REAL-WORLD EXPERIMENTS.
+Methods Bottle Mug Pan Average GSR
+PickNet [28] 8/10 6/10 7/10 0.73
+GripNet (Ours) 8/10 8/10 9/10 0.83
+OldNet [3] 1/10 2/10 1/10 0.14`;
+
+  it('takes the place with the value of the statement over one that shares more words', () => {
+    expect(marked('GripNet achieved an average grasp success rate of 0.83 in real-world experiments', results)).toBe(
+      'GripNet (Ours) 8/10 8/10 9/10 0.83',
+    );
+    expect(marked('PickNet achieved an average grasp success rate of 73%', results)).toBeNull();
+  });
+
+  it('marks from the first to the last row when the values are in several', () => {
+    expect(marked('GripNet reached 0.83, against 0.73 for PickNet', results)).toBe(
+      'PickNet [28] 8/10 6/10 7/10 0.73\nGripNet (Ours) 8/10 8/10 9/10 0.83',
+    );
+  });
+
+  it('marks nothing when the closest sentence states another value', () => {
+    expect(marked('GripNet achieves an average grasp success rate of 0.91 in simulation', results)).toBeNull();
+  });
+
+  it('marks nothing when a value is in several places and no word tells them apart', () => {
+    const twice = 'Method A B C\nFastPack 0.70 0.81 0.66\nSlowPack 0.70 0.55 0.61';
+    expect(marked('The precision was 0.70', twice)).toBeNull();
+    expect(marked('The precision of SlowPack was 0.70', twice)).toBe('SlowPack 0.70 0.55 0.61');
+  });
+
+  it('reads thousands with a comma as one number', () => {
+    const counts = 'Language commits edits\nHindi 197 158 277\nEnglish 197,019 255,056 339,430\nTamil 114, 243 90 12';
+    expect(marked('The dataset has 197,019 commits', counts)).toBe('English 197,019 255,056 339,430');
+    expect(marked('The dataset has 114243 commits', counts)).toBe('Tamil 114, 243 90 12');
+  });
+
+  it('does not take the number of a table, a year or a number in a name for a value', () => {
+    const caption = 'We compare with GPT-3.5 as of 2019. Table 3.1 lists the accuracy of all planners on boxes. GPT-3.5 fails 4.2 times in 9.';
+    expect(marked('Table 3.1 gives the accuracy of the planners on boxes', caption)).toMatch(/^Table 3\.1 lists/);
+    expect(marked('The accuracy of all planners on boxes, GPT-3.5 among them', caption)).toMatch(/^Table 3\.1 lists/);
+  });
+
+  it('marks a sentence that runs over a line end, as it stands in the passage', () => {
+    const broken = 'We use WikiSmall (Zhu et al.\n2010), which has aligned pairs. The dataset has 88,837 pairs for training.';
+    expect(marked('WikiSmall has aligned sentence pairs', broken)).toBe('We use WikiSmall (Zhu et al.\n2010), which has aligned pairs.');
+  });
+
+  it('stays quick on long passages', () => {
+    const started = performance.now();
+    marked('It scored 0.83 on Table 1, 2, 3', `${'Table 1, 2 and 3, '.repeat(4000)}\n${'1,234 0.5 7\n'.repeat(4000)}`);
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 });
 
