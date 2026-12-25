@@ -32,7 +32,7 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
 
   const { send, stop, stage, startedAt, draft, takeFailedQuestion, isLoading } = useChat({
     conversationId: active.id,
-    activeModel: active.model,
+    activeModel: active.pickedModel,
     answerLength: active.answerLength,
     messagesByConversation: chats.messagesByConversation,
     setMessagesByConversation: chats.setMessagesByConversation,
@@ -48,10 +48,7 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
     chats.noteQuestion(query);
     chats.setPendingConversationId(conversationId);
     try {
-      const response = await send(query);
-      if (response?.model) {
-        chats.noteModel(conversationId, response.model);
-      }
+      await send(query);
     } finally {
       chats.setPendingConversationId((current) => (current === conversationId ? null : current));
     }

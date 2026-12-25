@@ -264,6 +264,15 @@ def test_a_library_kept_in_several_places_can_be_put_back(tmp_path: Path) -> Non
     assert len({*again.vectors._collection.get(include=[])["ids"], *again.vectors._documents}) == 1
 
 
+def test_a_backup_waits_for_the_file_being_added(library: Library) -> None:
+    with ThreadPoolExecutor(1) as pool:
+        with library.app.state.scheduler.between_ingests():
+            made = pool.submit(library.client.get, "/library/backup")
+            time.sleep(0.3)
+            assert not made.done()
+        assert made.result(timeout=20).status_code == 200
+
+
 def test_no_passage_moves_between_the_parts_while_a_backup_is_made(
     library: Library, monkeypatch
 ) -> None:

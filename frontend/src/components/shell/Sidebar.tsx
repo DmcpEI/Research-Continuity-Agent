@@ -49,7 +49,7 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps)
       <RecentQuestions chats={chats} onAskPage={pathname === '/'} onOpen={goToAsk} />
       <footer className="sidebar-foot">
         <ModelPicker
-          chatModel={chats.active.model}
+          chatModel={chats.active.pickedModel}
           disabled={pathname !== '/agent' && chats.pendingConversationId !== null}
           forTasks={pathname === '/agent'}
           onChatModel={chats.pickModel}

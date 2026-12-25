@@ -20,9 +20,9 @@ def parse_keep_alive(value: object) -> int | str:
     """
 
     text = str(value).strip()
-    if re.fullmatch(r"-?[0-9]+", text):
+    if re.fullmatch(r"-?[0-9]{1,9}", text):
         return int(text)
-    if _GO_DURATION.fullmatch(text):
+    if len(text) <= 20 and _GO_DURATION.fullmatch(text):
         return text
     raise ValueError(f"keep_alive must be seconds or a duration like '30s' or '5m', got {value!r}")
 

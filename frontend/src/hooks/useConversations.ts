@@ -9,8 +9,9 @@ export type Conversation = {
   title: string;
   timestamp: string;
   messageCount: number;
-  // Sent with every question of this conversation; what Settings says without them.
-  model?: string;
+  // Picked for this conversation and sent with its questions; what Settings says without them.
+  // Not `model`: earlier versions wrote there the model that answered, picked or not.
+  pickedModel?: string;
   answerLength?: AnswerLength;
 };
 
@@ -95,7 +96,7 @@ function loadState(): State {
       .map((item) => ({
         ...item,
         title: typeof item.title === 'string' ? item.title : NEW_TITLE,
-        model: typeof item.model === 'string' ? item.model : undefined,
+        pickedModel: typeof item.pickedModel === 'string' ? item.pickedModel : undefined,
         answerLength: ANSWER_LENGTHS.find((length) => length === item.answerLength),
       }));
     const kept = dropLegacySeeds(listed, messagesByConversation);
@@ -227,7 +228,7 @@ export function useConversations() {
 
   /** The model for this conversation from now on; Settings has the one for new ones. */
   const pickModel = (model: string) => {
-    updateConversation(activeConversationId, { model });
+    updateConversation(activeConversationId, { pickedModel: model });
     setMessagesByConversation((previous) => {
       const current = previous[activeConversationId] ?? [];
       const content = `Switched to ${model}`;
@@ -295,8 +296,6 @@ export function useConversations() {
     pickModel,
     pickAnswerLength: (answerLength: AnswerLength) => updateConversation(activeConversationId, { answerLength }),
     noteQuestion,
-    // The model that answered, so a conversation keeps it even when it started on the default.
-    noteModel: (id: string, model: string) => updateConversation(id, { model }),
   };
 }
 

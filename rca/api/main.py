@@ -129,6 +129,7 @@ def create_app(
     cfg = settings or get_settings()
     # Before anything is built from the settings.
     saved = SavedSettings(cfg)
+    picking_model = threading.Lock()
     saved.load()
     store = graph_store or GraphStore(cfg.graph_db_path)
     vectors = vector_store or VectorStore(cfg.vector_dir, cfg.default_collection)
@@ -568,16 +569,18 @@ def create_app(
             else cfg.generation_model
         )
 
-        if cfg.llm_backend == "openai_compatible":
-            saved.change(openai_chat_model=selected)
-        else:
-            saved.change(generation_model=selected)
-        # Rewrites follow the answer model unless a separate rewrite model was set up;
-        # otherwise the startup model stays loaded beside the new one.
-        rewrites_follow = getattr(generator, "rewrite_llm", None) is generator.llm
-        generator.llm = build_llm_for_model(cfg, selected)
-        if rewrites_follow:
-            generator.rewrite_llm = generator.llm
+        # Kept and used in one step: of two picks at once, the one saved is the one that answers.
+        with picking_model:
+            if cfg.llm_backend == "openai_compatible":
+                saved.change(openai_chat_model=selected)
+            else:
+                saved.change(generation_model=selected)
+            # Rewrites follow the answer model unless a separate rewrite model was set up;
+            # otherwise the startup model stays loaded beside the new one.
+            rewrites_follow = getattr(generator, "rewrite_llm", None) is generator.llm
+            generator.llm = build_llm_for_model(cfg, selected)
+            if rewrites_follow:
+                generator.rewrite_llm = generator.llm
 
         current = (
             cfg.openai_chat_model
@@ -696,8 +699,9 @@ def create_app(
                 detail="Selected model is not tool-calling capable for agent mode",
             )
 
-        saved.change(agent_model=selected)
-        agent.llm = build_llm_for_model(cfg, selected)
+        with picking_model:
+            saved.change(agent_model=selected)
+            agent.llm = build_llm_for_model(cfg, selected)
 
         _log_ollama_processes(cfg, f"agent/models/select {previous} -> {cfg.agent_model}")
 

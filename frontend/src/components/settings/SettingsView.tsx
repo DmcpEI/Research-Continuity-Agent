@@ -1,7 +1,8 @@
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type AnswerLength,
+  type ApiAgentModelsResponse,
   type ApiModelsResponse,
   type ApiSettings,
   type ApiSettingsChange,
@@ -35,9 +36,44 @@ export function keepAliveValue(value: number | string): string {
 
 type Note = { text: string; failed?: boolean };
 
+/** Changes sent one after the other, so the last choice is the one kept, and shown at once. One
+ *  that fails goes back to what the server last said, not to an earlier choice still on its way. */
+function useChange<Shown extends object>(shownAs: string, send: (values: Partial<Shown>) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  const key = [shownAs];
+  const held = useRef<Partial<Shown>>({});
+  const show = (values: Partial<Shown>) => queryClient.setQueryData<Shown>(key, (now) => now && { ...now, ...values });
+  const isLast = () => queryClient.isMutating({ mutationKey: key }) === 1;
+  return useMutation({
+    mutationKey: key,
+    scope: { id: shownAs },
+    mutationFn: send,
+    onMutate: async (values) => {
+      const isFirst = isLast(); // nothing else on its way: what is shown is what holds
+      await queryClient.cancelQueries({ queryKey: key });
+      if (isFirst) {
+        held.current = queryClient.getQueryData<Shown>(key) ?? {};
+      }
+      show(values);
+    },
+    onSuccess: (_reply, values) => {
+      held.current = { ...held.current, ...values };
+    },
+    onError: (_error, values) => {
+      const names = Object.keys(values) as (keyof Shown)[];
+      show(Object.fromEntries(names.map((name) => [name, held.current[name]])) as Partial<Shown>);
+    },
+    onSettled: () => {
+      if (isLast()) {
+        void queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({ queryKey: ['status'] }); // the question box and the sidebar
+      }
+    },
+  });
+}
+
 /** What holds for new questions and tasks. Every change is saved at once. */
 export function SettingsView({ isOpen }: { isOpen: boolean }) {
-  const queryClient = useQueryClient();
   // What became of the last change, by setting: "Saved" stands beside what changed.
   const [notes, setNotes] = useState<Record<string, Note | undefined>>({});
   const note = (name: string, next?: Note) => setNotes((previous) => ({ ...previous, [name]: next }));
@@ -51,43 +87,25 @@ export function SettingsView({ isOpen }: { isOpen: boolean }) {
     enabled: isOpen,
   });
 
-  const { mutate: change } = useMutation({
-    mutationKey: ['settings'],
-    scope: { id: 'settings' }, // one after the other, so the last choice is the one kept
-    mutationFn: (values: ApiSettingsChange) => changeSettings(values),
-    onMutate: async (values) => {
-      await queryClient.cancelQueries({ queryKey: ['settings'] });
-      const before = queryClient.getQueryData<ApiSettings>(['settings']);
-      queryClient.setQueryData<ApiSettings>(['settings'], (now) => now && { ...now, ...values });
-      Object.keys(values).forEach((name) => note(name));
-      return before;
-    },
-    onSuccess: (_saved, values) => Object.keys(values).forEach((name) => note(name, { text: 'Saved' })),
-    onError: (error, values, before) => {
-      queryClient.setQueryData(['settings'], before); // the control shows what holds
-      Object.keys(values).forEach((name) => note(name, { text: `Not saved: ${errorText(error)}`, failed: true }));
-    },
-    onSettled: () => {
-      if (queryClient.isMutating({ mutationKey: ['settings'] }) === 1) {
-        void queryClient.invalidateQueries({ queryKey: ['settings'] });
-        void queryClient.invalidateQueries({ queryKey: ['status'] }); // the question box shows the length
-      }
-    },
-  });
+  const settingChange = useChange<ApiSettings>('settings', (values) => changeSettings(values as ApiSettingsChange));
+  const answerModel = useChange<ApiModelsResponse>('models', ({ current }) => selectModel(current ?? ''));
+  const taskModel = useChange<ApiAgentModelsResponse>('agent-models', ({ current }) => selectAgentModel(current ?? ''));
 
-  const { mutate: pickModel, variables: picking, isPending: isPicking } = useMutation({
-    mutationFn: ({ forTasks, model }: { forTasks: boolean; model: string }) =>
-      forTasks ? selectAgentModel(model) : selectModel(model),
-    onMutate: ({ forTasks }) => note(forTasks ? 'agent' : 'model', { text: 'Checking…' }),
-    onSuccess: async (_picked, { forTasks }) => {
-      await queryClient.invalidateQueries({ queryKey: [forTasks ? 'agent-models' : 'models'] });
-      void queryClient.invalidateQueries({ queryKey: ['status'] });
-      note(forTasks ? 'agent' : 'model', { text: 'Saved' });
-    },
-    onError: (error, { forTasks, model }) =>
-      note(forTasks ? 'agent' : 'model', { text: `${model} is not used: ${errorText(error)}`, failed: true }),
-  });
-  const picked = (forTasks: boolean) => (isPicking && picking?.forTasks === forTasks ? picking.model : undefined);
+  const change = (values: ApiSettingsChange) => {
+    const tell = (next?: Note) => Object.keys(values).forEach((name) => note(name, next));
+    tell();
+    settingChange.mutateAsync(values).then(
+      () => tell({ text: 'Saved' }),
+      (error: unknown) => tell({ text: `Not saved: ${errorText(error)}`, failed: true }),
+    );
+  };
+  const pickModel = (name: 'model' | 'agent', model: string) => {
+    note(name, { text: name === 'agent' ? 'Checking…' : 'Saving…' });
+    (name === 'agent' ? taskModel : answerModel).mutateAsync({ current: model }).then(
+      () => note(name, { text: 'Saved' }),
+      (error: unknown) => note(name, { text: `${model} is not used: ${errorText(error)}`, failed: true }),
+    );
+  };
 
   if (!settings) {
     return (
@@ -120,22 +138,22 @@ export function SettingsView({ isOpen }: { isOpen: boolean }) {
       <Row label="Model for answers" note={notes.model}>
         {(id) => (
           <ModelSelect
-            current={picked(false) ?? models?.current}
+            current={models?.current}
             failed={modelsFailed}
             id={id}
             models={models}
-            onPick={(model) => pickModel({ forTasks: false, model })}
+            onPick={(model) => pickModel('model', model)}
           />
         )}
       </Row>
-      <Row help="Only models that can use tools are listed." label="Model for tasks" note={notes.agent}>
+      <Row help="It has to be able to use tools; one that cannot is refused." label="Model for tasks" note={notes.agent}>
         {(id) => (
           <ModelSelect
-            current={picked(true) ?? agentModels?.current}
+            current={agentModels?.current}
             failed={modelsFailed || agentModelsFailed}
             id={id}
             models={agentModels && models}
-            onPick={(model) => pickModel({ forTasks: true, model })}
+            onPick={(model) => pickModel('agent', model)}
             only={agentModels?.models}
           />
         )}

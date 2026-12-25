@@ -1,7 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { makeQueryClient } from '../../queryClient';
+import { useStatus } from '../../hooks/useStatus';
 import { keepAliveValue, SettingsView } from './SettingsView';
 
 const SETTINGS = {
@@ -22,11 +25,12 @@ type Server = {
   settings?: object;
   sources?: object[];
   /** Replies before the server below does; undefined leaves it to that. */
+  shown?: ReactNode;
   answer?: (call: string, body: Record<string, unknown>) => Response | Promise<Response> | undefined;
 };
 
 /** The page on a server that keeps what it is sent. */
-function show({ settings = {}, sources = [], answer }: Server = {}) {
+function show({ settings = {}, sources = [], shown, answer }: Server = {}) {
   let kept: Record<string, unknown> = { ...SETTINGS, ...settings };
   const model = { answers: 'fast', tasks: 'fast' };
   const calls: { call: string; body: Record<string, unknown> }[] = [];
@@ -63,11 +67,13 @@ function show({ settings = {}, sources = [], answer }: Server = {}) {
       }
     }),
   );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = makeQueryClient();
+  client.setDefaultOptions({ ...client.getDefaultOptions(), queries: { ...client.getDefaultOptions().queries, retry: false } });
   const page = (isOpen: boolean) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SettingsView isOpen={isOpen} />
+        {shown}
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -76,6 +82,8 @@ function show({ settings = {}, sources = [], answer }: Server = {}) {
   return { sent, calls, user: userEvent.setup(), reopen: () => (rerender(page(false)), rerender(page(true))) };
 }
 
+const StatusReader = () => (useStatus(), null);
+
 /** The row a control stands in, with its "Saved". */
 const rowOf = (control: HTMLElement) => within(control.closest('.setting') as HTMLElement);
 
@@ -83,6 +91,7 @@ describe('Settings (step 62)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    onlineManager.setOnline(true);
   });
 
   it.each([
@@ -122,6 +131,77 @@ describe('Settings (step 62)', () => {
     await waitFor(() => expect(sent('PATCH /api/settings')).toHaveLength(2));
     await rowOf(box).findByText('Saved');
     expect(box).toBeChecked();
+  });
+
+  it('sends the second of two quick changes only after the first, so the last one is kept', async () => {
+    const answers: ((reply: Response) => void)[] = [];
+    const answer = (call: string) =>
+      call.startsWith('PATCH') ? new Promise<Response>((done) => answers.push(done)) : undefined;
+    const { sent, user } = show({ answer });
+    const length = await screen.findByRole('combobox', { name: 'Usual length' });
+    await user.selectOptions(length, 'concise');
+    await user.selectOptions(length, 'detailed');
+    expect(sent('PATCH /api/settings')).toEqual([{ answer_length: 'concise' }]);
+    answers[0](json({}));
+    await waitFor(() => expect(sent('PATCH /api/settings')).toHaveLength(2));
+    expect(length).toHaveValue('detailed');
+    answers[1](json({}));
+  });
+
+  it('sends two quick picks of a model one after the other too, and shows the last', async () => {
+    const answers: ((reply: Response) => void)[] = [];
+    const answer = (call: string) =>
+      call === 'POST /api/agent/models/select' ? new Promise<Response>((done) => answers.push(done)) : undefined;
+    const { sent, user } = show({ answer });
+    const tasks = await screen.findByRole('combobox', { name: 'Model for tasks' });
+    await within(tasks).findByRole('option', { name: 'big' });
+    await user.selectOptions(tasks, 'big');
+    await user.selectOptions(tasks, 'fast');
+    expect(sent('POST /api/agent/models/select')).toEqual([{ model: 'big' }]);
+    expect(tasks).toHaveValue('fast');
+    answers[0](json({ detail: 'cannot call tools' }, 400));
+    await waitFor(() => expect(sent('POST /api/agent/models/select')).toHaveLength(2));
+    answers[1](json({}));
+    await rowOf(tasks).findByText('Saved');
+    expect(tasks).toHaveValue('fast');
+  });
+
+  it('puts back every control when none of several quick changes was saved', async () => {
+    const answer = (call: string) => {
+      if (call.startsWith('PATCH') || down) {
+        down = true;
+        throw new TypeError('Failed to fetch');
+      }
+      return undefined;
+    };
+    let down = false;
+    show({ answer });
+    const files = await screen.findByRole('checkbox', { name: 'Tasks may read files' });
+    const downloads = screen.getByRole('checkbox', { name: 'RCA may download papers' });
+    fireEvent.click(files);
+    fireEvent.click(downloads);
+    await rowOf(files).findByRole('alert');
+    await rowOf(downloads).findByRole('alert');
+    expect(files).toBeChecked();
+    expect(downloads).toBeChecked();
+  });
+
+  it('works without internet, as RCA is on this computer', async () => {
+    const { sent, user } = show();
+    const box = await screen.findByRole('checkbox', { name: 'Tasks may read files' });
+    onlineManager.setOnline(false);
+    await user.click(box);
+    await rowOf(box).findByText('Saved');
+    expect(sent('PATCH /api/settings')).toHaveLength(1);
+  });
+
+  it('asks again for what the rest of the page shows after a change', async () => {
+    const { calls, user } = show({ shown: <StatusReader /> });
+    const count = (call: string) => calls.filter((made) => made.call === call).length;
+    const length = await screen.findByRole('combobox', { name: 'Usual length' });
+    await waitFor(() => expect(count('GET /api/status')).toBe(1));
+    await user.selectOptions(length, 'concise');
+    await waitFor(() => expect(count('GET /api/status')).toBe(2));
   });
 
   it('puts the control back and says why when a setting was not saved', async () => {
@@ -207,7 +287,7 @@ describe('Settings (step 62)', () => {
     const answer = (call: string) =>
       call === 'POST /api/sources/reread' ? new Promise<Response>((done) => answers.push(done)) : undefined;
     const old = ['a', 'b', 'c'].map((id) => paper(id, { outdated: true }));
-    const { sent, user } = show({ sources: [...old, paper('d')], answer });
+    const { calls, sent, user } = show({ sources: [...old, paper('d')], answer });
     await user.click(await screen.findByRole('button', { name: 'Read 3 papers again' }));
     expect(await screen.findByText('Reading 1 of 3: Paper a')).toHaveFocus();
     expect(sent('POST /api/sources/reread')).toEqual([{ source_id: 'src:pdf/a' }]);
@@ -216,8 +296,22 @@ describe('Settings (step 62)', () => {
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     answers[1](json({ ingest_status: 'updated' }));
     expect(await screen.findByText('Stopped after reading 1 of 3 papers again.')).toBeInTheDocument();
+    // What the library holds has changed.
+    await waitFor(() => expect(calls.filter(({ call }) => call === 'GET /api/sources')).toHaveLength(2));
     expect(screen.getByRole('alert')).toHaveTextContent('Paper a: It is locked.');
     expect(sent('POST /api/sources/reread')).toHaveLength(2);
+  });
+
+  it('says when the server went away while papers were read again', async () => {
+    const answer = (call: string) => {
+      if (call === 'POST /api/sources/reread') {
+        throw new TypeError('Failed to fetch');
+      }
+      return undefined;
+    };
+    const { user } = show({ sources: [paper('a', { outdated: true }), paper('b', { outdated: true })], answer });
+    await user.click(await screen.findByRole('button', { name: 'Read 2 papers again' }));
+    expect(await screen.findByText(/^Read 0 of 2 papers again\. RCA could not be reached for the rest\.$/)).toBeInTheDocument();
   });
 
   it('downloads a backup under the name the server gives it, or says why not', async () => {

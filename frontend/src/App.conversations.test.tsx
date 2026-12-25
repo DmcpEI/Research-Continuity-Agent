@@ -19,7 +19,7 @@ function save(models: Record<string, string | undefined>) {
   window.localStorage.setItem(
     'rca-conversations',
     JSON.stringify({
-      conversations: ids.map((id) => ({ id, title: `Question ${id}`, timestamp: stamp, messageCount: 2, model: models[id] })),
+      conversations: ids.map((id) => ({ id, title: `Question ${id}`, timestamp: stamp, messageCount: 2, pickedModel: models[id] })),
       messagesByConversation: Object.fromEntries(ids.map((id) => [id, turn(id)])),
       activeConversationId: ids[0],
     }),
@@ -118,6 +118,23 @@ describe('Conversations in the sidebar (step 58)', () => {
     await ask(user, 'And now?');
     expect(calls.map(({ url, body }) => [url, body.model])).toEqual([['/api/chat/stream', FAST]]);
     await answer();
+  });
+
+  it('goes on with the model of Settings after an answer, unless one was picked', async () => {
+    save({ a: undefined });
+    // Earlier versions kept the model that answered as if it had been picked.
+    const kept = window.localStorage.getItem('rca-conversations')!;
+    window.localStorage.setItem('rca-conversations', kept.replace('"messageCount":2', `"messageCount":2,"model":"${FAST}"`));
+    const user = userEvent.setup();
+    const { calls, answer } = openApp();
+    await ask(user, 'And now?');
+    await answer();
+    await ask(user, 'And then?');
+    await answer();
+    expect(calls.map(({ url, body }) => [url, body.model])).toEqual([
+      ['/api/chat/stream', null], // the server's own
+      ['/api/chat/stream', null], // the server's own
+    ]);
   });
 
   it('changes the model of this conversation and says so in it', async () => {

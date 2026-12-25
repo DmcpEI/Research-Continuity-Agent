@@ -63,7 +63,7 @@ class SavedSettings:
         """Put what was saved over the environment's values. A file or a value that cannot be
         used is skipped with a warning: a bad setting must not keep RCA from starting."""
         used = []
-        for name, value in self._read().items():
+        for name, value in (self._read() or {}).items():
             try:
                 checked = _Saved(**{name: value})
             except (ValidationError, TypeError) as exc:
@@ -81,9 +81,12 @@ class SavedSettings:
         with self._lock:
             # Replaced in one step, so a crash leaves the old file or the new one.
             draft = self.path.with_suffix(".tmp")
-            text = json.dumps(self._read() | checked, indent=2) + "\n"
+            earlier = self._read()
+            text = json.dumps((earlier or {}) | checked, indent=2) + "\n"
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
+                if earlier is None:  # a slip in a hand edit: do not write over the rest of it
+                    os.replace(self.path, self.path.with_name("settings.unreadable.json"))
                 draft.write_text(text, encoding="utf-8")
                 os.replace(draft, self.path)
             except OSError as exc:
@@ -93,15 +96,16 @@ class SavedSettings:
             for name, value in checked.items():
                 setattr(self.settings, name, value)
 
-    def _read(self) -> dict[str, Any]:
+    def _read(self) -> dict[str, Any] | None:
+        """What the file holds; None when it is there and cannot be read."""
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
         except (OSError, ValueError, RecursionError) as exc:
             logger.warning("%s cannot be read, so it is not used (%s)", self.path, exc)
-            return {}
+            return None
         if not isinstance(saved, dict):
             logger.warning("%s is not a JSON object, so it is not used", self.path)
-            return {}
+            return None
         return saved

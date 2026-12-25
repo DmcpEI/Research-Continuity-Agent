@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +15,7 @@ from fastapi.testclient import TestClient
 from rca.agent.loop import AgentLoop
 from rca.agent.tools import ToolRegistry
 from rca.api import main
+from rca.config.saved import SavedSettings
 from rca.config.settings import Settings
 from rca.flows.fetch_flow import FetchedPaper
 from tests.pdf_fixtures import make_pdf
@@ -192,6 +195,7 @@ def test_no_paper_is_downloaded_when_downloads_are_off(app: App) -> None:
         {"answer_length": None},
         {"llm_keep_alive": "soon"},
         {"llm_keep_alive": None},
+        {"llm_keep_alive": 10**12},
         {"facts_check_enabled": "perhaps"},
         {"enable_downloads": None},
         {"data_dir": "/"},
@@ -214,6 +218,43 @@ def test_a_broken_file_does_not_stop_rca(app: App, tmp_path: Path, text: str, ca
     assert "settings.json" in caplog.text
     assert again.change(answer_length="concise").status_code == 200
     assert json.loads(app.file.read_text()) == {"answer_length": "concise"}
+
+
+def test_a_change_does_not_write_over_a_file_with_a_slip_in_it(app: App) -> None:
+    text = '{"answer_length": "concise", "generation_model": "mine:4b",}'
+    app.file.write_text(text)
+    assert app.client.patch("/settings", json={"enable_downloads": False}).status_code == 200
+    assert json.loads(app.file.read_text()) == {"enable_downloads": False}
+    assert (app.file.parent / "settings.unreadable.json").read_text() == text
+
+
+def test_of_two_models_picked_at_once_the_one_kept_answers(app: App, monkeypatch) -> None:
+    def build(_cfg, name: str) -> SimpleNamespace:
+        time.sleep(0.3 if name == "slow:4b" else 0)
+        return SimpleNamespace(model=name)
+
+    monkeypatch.setattr(main, "build_llm_for_model", build)
+    monkeypatch.setattr(main, "tool_capability", lambda *_: True)
+    with ThreadPoolExecutor(2) as pool:
+        for name in ("slow:4b", "fast:4b"):
+            pool.submit(app.client.post, "/agent/models/select", json={"model": name})
+            time.sleep(0.1)
+    kept = json.loads(app.file.read_text())["agent_model"]
+    assert (kept, app.agent.llm.model) == ("fast:4b", "fast:4b")
+
+
+def test_changes_sent_at_once_are_all_kept(app: App, monkeypatch) -> None:
+    read = SavedSettings._read
+
+    def slowly(saved: SavedSettings) -> dict | None:
+        found = read(saved)
+        time.sleep(0.05)
+        return found
+
+    monkeypatch.setattr(SavedSettings, "_read", slowly)
+    with ThreadPoolExecutor(5) as pool:
+        list(pool.map(lambda item: app.change(**dict([item])), CHANGED.items()))
+    assert json.loads(app.file.read_text()) == CHANGED
 
 
 def test_a_wrong_or_unknown_saved_value_is_skipped_and_the_others_used(
