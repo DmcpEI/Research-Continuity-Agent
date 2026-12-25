@@ -1019,7 +1019,7 @@ button.note-number {
   padding: 0 var(--s-1);
 }
 
-.answer-prose pre {
+.answer-prose pre:not(.source-file) {
   margin: var(--s-2) 0;
   padding: var(--s-2) var(--s-3);
   border: 1px solid var(--border);
@@ -1052,10 +1052,24 @@ button.note-number {
   margin: 0 var(--s-2) 0 calc(-1 * var(--s-4));
 }
 
-math[display='block'] {
+/* A formula has no place to break a line: one wider than the column scrolls by itself. */
+.formula.is-long {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+}
+
+.formula.is-block {
+  display: block;
   margin: var(--s-2) 0;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+.as-typed {
+  white-space: pre-wrap;
 }
 
 .thread-thinking {
@@ -1269,6 +1283,7 @@ math[display='block'] {
 }
 
 .experiment-table td {
+  white-space: pre-line;
   font-variant-numeric: tabular-nums;
 }
 

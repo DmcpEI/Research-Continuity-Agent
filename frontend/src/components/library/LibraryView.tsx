@@ -165,12 +165,16 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
     await addAll(known, add, 'file', files.length);
   };
 
+  // The button that was pressed is on the page just left; this page is not shown yet.
+  const takeFocus = () => requestAnimationFrame(() => status.current?.focus());
   useImperativeHandle(actions, () => ({
-    chooseFiles: () => fileInput.current?.click(),
+    chooseFiles: () => {
+      fileInput.current?.click();
+      takeFocus();
+    },
     addDemo: () => {
       void addDemo();
-      // The button that was pressed is on the page just left; this one is not shown yet.
-      requestAnimationFrame(() => status.current?.focus());
+      takeFocus();
     },
   }));
 

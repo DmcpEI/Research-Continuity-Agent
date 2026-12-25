@@ -39,7 +39,10 @@ function remarkMarkers() {
     if (node.value !== undefined && node.type !== 'text') {
       node.value = node.value.replace(MARKER_TOKEN, ''); // code shows no numbers
     }
-    node.children = node.children?.flatMap((child) => {
+    if (!node.children) {
+      return;
+    }
+    node.children = node.children.flatMap((child) => {
       if (child.type === 'text') {
         return split(child.value ?? '');
       }

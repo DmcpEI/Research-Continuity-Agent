@@ -1,38 +1,7 @@
-import { type ComponentProps, useMemo } from 'react';
+import { Component, type ComponentProps, type ReactNode, useMemo } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { type Formula, takeFormulas } from './formula';
-
-type Node = {
-  type: string;
-  value?: string;
-  url?: string;
-  position?: { start: { offset?: number } };
-  data?: { hName: string; hProperties: Record<string, string> };
-  children?: Node[];
-};
-
-/** Makes each piece of code that stands for a formula a <math>, by where it starts. Where Markdown reads
- * no code (an indented block, an address), the formula is put back as it was written. */
-function remarkFormulas({ formulas }: { formulas: Formula[] }) {
-  const places = new Map(formulas.map(({ start }, index) => [start, index]));
-  const putBack = (value: string) => formulas.reduce((text, { code, written }) => text.split(code).join(written), value);
-  const visit = (node: Node) => {
-    const index = node.type === 'inlineCode' ? places.get(node.position?.start.offset ?? -1) : undefined;
-    if (index !== undefined) {
-      node.type = 'formula';
-      node.value = undefined;
-      node.data = { hName: 'math', hProperties: { id: String(index) } };
-      node.children = [];
-    } else if (node.type === 'code' || node.type === 'html') {
-      node.value = putBack(node.value ?? '');
-    } else if (node.url) {
-      node.url = putBack(node.url);
-    }
-    node.children?.forEach(visit);
-  };
-  return visit;
-}
+import { remarkFormulas } from './formula';
 
 /**
  * An image as its description only. The model repeats what it reads, so a document could make it write
@@ -46,27 +15,50 @@ export const Link = ({ href, children }: ComponentProps<'a'>) => (
   </a>
 );
 
+/** The heading over footnotes is there for a screen reader only. */
+const FOOTNOTES = { footnoteLabelProperties: { className: ['visually-hidden'] } };
+
+type AsTypedProps = { text: string; instead: ReactNode; children: ReactNode };
+
+/** Shows the text as typed when it cannot be formatted: thousands of quotes in quotes are too deep. */
+class AsTyped extends Component<AsTypedProps, { text: string; failed: boolean }> {
+  state = { text: this.props.text, failed: false };
+
+  static getDerivedStateFromProps({ text }: AsTypedProps, state: { text: string }) {
+    return text === state.text ? null : { text, failed: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.instead : this.props.children;
+  }
+}
+
 type MarkdownProps = {
   children: string;
   components?: Components;
   remarkPlugins?: NonNullable<Options['remarkPlugins']>;
   rehypePlugins?: Options['rehypePlugins'];
+  /** Shown when the text cannot be formatted; without it, the text as typed. */
+  instead?: ReactNode;
 };
 
 /** Markdown from a model or a file: tables, formulas, no images. */
-export function Markdown({ children, components, remarkPlugins = [], rehypePlugins }: MarkdownProps) {
-  const { text, formulas } = useMemo(() => takeFormulas(children), [children]);
-  const shown = useMemo(() => {
-    const Drawn = ({ id }: { id?: string }) => formulas[Number(id)]?.drawn ?? null;
-    return { img: NoImage, a: Link, ...components, math: Drawn } as Components;
-  }, [components, formulas]);
+export function Markdown({ children, components, remarkPlugins = [], rehypePlugins, instead }: MarkdownProps) {
+  const shown = useMemo<Components>(() => ({ img: NoImage, a: Link, ...components }), [components]);
   return (
-    <ReactMarkdown
-      components={shown}
-      rehypePlugins={rehypePlugins}
-      remarkPlugins={[remarkGfm, [remarkFormulas, { formulas }], ...remarkPlugins]}
-    >
-      {text}
-    </ReactMarkdown>
+    <AsTyped instead={instead ?? <p className="as-typed">{children}</p>} text={children}>
+      <ReactMarkdown
+        components={shown}
+        rehypePlugins={rehypePlugins}
+        remarkPlugins={[remarkGfm, remarkFormulas, ...remarkPlugins]}
+        remarkRehypeOptions={FOOTNOTES}
+      >
+        {children}
+      </ReactMarkdown>
+    </AsTyped>
   );
 }

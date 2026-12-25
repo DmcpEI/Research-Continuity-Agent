@@ -25,8 +25,9 @@ export function findPassage(text: string, { text: passage, quote }: OpenPassage)
   return part ? [whole[0] + part[0], whole[0] + part[1]] : whole;
 }
 
-/** Formatting this much takes 0.3 s before the page is drawn; a longer note stays as typed. */
-const LONGEST_NOTE = 300_000;
+/** Signs in a note that is formatted; a longer one stays as typed. An ordinary note of this length takes
+ * 0.1 s; one made of "*a**" alone takes the parser 15 s, and that grows with the square of its length. */
+const LONGEST_NOTE = 100_000;
 
 /** The text as it stands in the file, with the range marked. */
 function PlainText({ text, range, isData }: { text: string; range: Range | null; isData: boolean }) {
@@ -109,6 +110,7 @@ export function SourceText({ sourceId, passage, note }: SourceTextProps) {
   const place = passage ? findPassage(text, passage) : null;
   const lost = passage && !place ? 'This passage was not found in the text, so nothing is marked.' : '';
   const isExperiment = sourceId.startsWith('src:experiment/');
+  const asTyped = <PlainText isData={isExperiment} range={place} text={text} />;
   const said = [note, lost].filter(Boolean).join(' ');
   return (
     <>
@@ -121,10 +123,10 @@ export function SourceText({ sourceId, passage, note }: SourceTextProps) {
         {isExperiment ? <ExperimentTable range={place} text={text} /> : null}
         {source.is_markdown && text.length <= LONGEST_NOTE ? (
           <div className="answer-prose note-text">
-            <MarkedNote range={place} text={text} />
+            <MarkedNote instead={asTyped} range={place} text={text} />
           </div>
         ) : (
-          <PlainText isData={isExperiment} range={place} text={text} />
+          asTyped
         )}
       </div>
     </>

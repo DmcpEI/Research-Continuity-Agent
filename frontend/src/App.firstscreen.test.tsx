@@ -66,6 +66,7 @@ describe('The first screen (step 63e)', () => {
     expect(choose.mock.contexts[0]).toBe(screen.getByLabelText('Files to add'));
     expect(screen.getByRole('heading', { name: 'Library' })).toBeVisible();
     expect(asked).toEqual([]);
+    await waitFor(() => expect(document.querySelector('.library-status')).toHaveFocus());
   });
 
   it('downloads nothing until asked, then the demo papers one by one', async () => {
@@ -84,6 +85,13 @@ describe('The first screen (step 63e)', () => {
     expect(asked).toEqual(DEMO_PAPERS.map(({ arxiv }) => arxiv));
     expect(most).toBe(1);
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(5));
+  });
+
+  it('lists each paper as soon as it is added', async () => {
+    const { user } = start((id) => (id === DEMO_PAPERS[0].arxiv ? added(id) : new Promise(() => undefined)));
+    await user.click(await screen.findByRole('button', { name: DEMO }));
+    expect(await screen.findByText(/Adding 2 of 5/)).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Remove/ })).toBeVisible();
   });
 
   it('goes on after a paper that fails, and says which', async () => {
@@ -105,6 +113,7 @@ describe('The first screen (step 63e)', () => {
     const { asked, user } = start(() => new Promise((resolve) => (finish = resolve)));
     await user.click(await screen.findByRole('button', { name: DEMO }));
     expect(await screen.findByText(/Adding 1 of 5: JSONSchemaBench/)).toBeVisible();
+    await waitFor(() => expect(document.querySelector('.library-status')).toHaveFocus());
     await user.click(screen.getByRole('link', { name: 'Ask' }));
     await user.click(await screen.findByRole('button', { name: DEMO }));
     expect(asked).toHaveLength(1);

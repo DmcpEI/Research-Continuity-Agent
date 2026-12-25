@@ -109,6 +109,18 @@ describe('A passage in its source (step 60)', () => {
     expect(scrolled[0]).toHaveTextContent(/^Foam seals them\.$/);
   });
 
+  it('shows a note as typed, and marked, when it is too long or too deep to format', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const start of ['# Long '.padEnd(100_001, 'x '), '>'.repeat(6000)]) {
+      const text = `${start}\n\n${PASSAGE.text}`;
+      serve({ '/source-text/src:note/m': () => json({ text, is_markdown: true }) });
+      const { container, unmount } = open('src:note/m');
+      await waitFor(() => expect(container.querySelector('pre mark')).toHaveTextContent(/^Foam seals them\.$/));
+      expect(container.querySelector('pre')?.textContent).toBe(text);
+      unmount();
+    }
+  });
+
   it('shows an experiment as a table over its file, and marks the cited value in both', async () => {
     const text = JSON.stringify({ metrics: { accuracy: 0.81, latency_s: 2.4 }, name: 'Pipeline A' }, null, 2);
     serve({ '/source-text/src:experiment/a': () => json({ text, is_markdown: false }) });

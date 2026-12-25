@@ -58,7 +58,7 @@ describe('Passages beside an answer (step 59)', () => {
   });
 
   it('draws a formula and keeps the number after it, or inside it', () => {
-    const { container } = show('The set $H_c$ [[chk:pdf/grippers:0001]] and $a [[chk:pdf/grippers:0002]] b$.');
+    const { container } = show('The set $H_c$ [[chk:pdf/grippers:0001]] and $r = \\text{high [[chk:pdf/grippers:0002]]}$.');
     expect(container.querySelector('.answer-prose math')?.textContent).toBe('Hc');
     expect(marker(1)).toBeInTheDocument();
     expect(marker(2)).toBeInTheDocument();
@@ -236,6 +236,7 @@ describe('Passages beside an answer (step 59)', () => {
     show('Boxes hold [[chk:pdf/grippers:0002]].');
     await user.click(screen.getByRole('button', { name: 'Copy with references' }));
     expect(await screen.findByText('Copied.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Copied.')).not.toBeInTheDocument(), { timeout: 3000 }); // can be copied again
     expect(await navigator.clipboard.readText()).toContain('Boxes hold[1].\n\nReferences\n[1] All About Grippers, p. 5');
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
     await user.click(screen.getByRole('button', { name: 'Copy with references' }));

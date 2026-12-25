@@ -23,6 +23,9 @@ describe('shortTitle', () => {
     ['Multimodal Fusion and Vision-Language Models: A Survey for Robot Vision', 'Multimodal Fusion and…'],
     ['A ratio of 3:1 in packing, measured again and again over years', 'A ratio of 3:1 in packing, measured…'],
     [': a title that begins with its colon, which nobody would write', ': a title that begins with its…'],
+    ['Re: the meeting about grippers and the shelves of next week', 'Re: the meeting about grippers and…'],
+    ['Table 3: results of all the grippers over all the shelves', 'Table 3: results of all the…'],
+    [`${'x'.repeat(35)}📦${'x'.repeat(9)}`, `${'x'.repeat(35)}…`],
     ['x'.repeat(60), `${'x'.repeat(36)}…`],
   ])('%s', (title, short) => {
     expect(shortTitle(title)).toBe(short);

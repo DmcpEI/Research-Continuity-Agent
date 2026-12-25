@@ -7,17 +7,20 @@ export function displayTitle(title: string): string {
 
 const LONGEST_LABEL = 36; // with the page, one line of the panel at 380 px
 
+/** No name of a paper: "Re: …", "Table 3: …". */
+const NO_NAME = /^(?:.{1,2}|re|fwd?|(?:table|figure|fig\.?|part|chapter|section|appendix|note|notes) ?[\dA-Z]*)$/i;
+
 /** A title short enough for one line: the name before its colon ("AffordGrasp"), else its first words. */
 export function shortTitle(title: string): string {
   if (title.length <= LONGEST_LABEL) {
     return title;
   }
   const name = title.split(/:\s/, 1)[0].trim();
-  if (name && name.length <= LONGEST_LABEL) {
+  if (name.length <= LONGEST_LABEL && !NO_NAME.test(name) && name) {
     return name;
   }
   const start = title.slice(0, LONGEST_LABEL);
-  return `${start.slice(0, Math.max(start.lastIndexOf(' '), 0) || LONGEST_LABEL).replace(/[\s,;:–—-]+$/, '')}…`;
+  return `${start.slice(0, Math.max(start.lastIndexOf(' '), 0) || LONGEST_LABEL).replace(/[\s,;:–—\uD800-\uDBFF-]+$/, '')}…`;
 }
 
 // ponytail: filenames are often cut at 50 or 90 characters and some have no spaces at all, so

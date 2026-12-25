@@ -1,4 +1,4 @@
-import { type ComponentProps, useMemo } from 'react';
+import { type ComponentProps, type ReactNode, useMemo } from 'react';
 import { Link, Markdown } from '../text/Markdown';
 
 /** A place in the source text: where it starts and where it ends. */
@@ -13,13 +13,30 @@ type HtmlNode = {
   children?: HtmlNode[];
 };
 
+// "&gt;" is one sign on the page.
+const ENTITY = /&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z][\da-zA-Z]{1,31});/y;
+
 /** Where each character of a shown text stands in what was written: "\\*" is one star, and the
  * indentation of a list's second line is not shown. Null when the two do not follow each other. */
 function placesOf(shown: string, written: string, from: number): number[] | null {
   const places: number[] = [];
   let at = 0;
   for (const letter of shown) {
-    at = written.indexOf(letter, at);
+    const isSpace = /\s/.test(letter);
+    if (isSpace && /\s/.test(written[at] ?? '')) {
+      places.push(from + at); // a line end in a piece of code is shown as a space
+      at += 1;
+      continue;
+    }
+    while (!isSpace && /\s/.test(written[at] ?? '')) {
+      at += 1;
+    }
+    ENTITY.lastIndex = at;
+    const [entity] = ENTITY.exec(written) ?? [];
+    const isEntity = entity !== undefined && (letter !== '&' || /^&(?:amp|#38|#[xX]26);$/.test(entity));
+    if (!isEntity) {
+      at = written.indexOf(letter, at);
+    }
     if (at < 0 && letter === '\n') {
       at = written.length; // a block of code always ends its last line, also at the end of a note
     }
@@ -27,9 +44,9 @@ function placesOf(shown: string, written: string, from: number): number[] | null
       return null;
     }
     for (let unit = 0; unit < letter.length; unit += 1) {
-      places.push(from + at + unit);
+      places.push(from + at + (isEntity ? 0 : unit));
     }
-    at += letter.length;
+    at += isEntity ? entity.length : letter.length;
   }
   return places;
 }
@@ -44,9 +61,11 @@ function rehypeMark({ source, range: [start, end] }: { source: string; range: Ra
       const to = position?.end.offset ?? 0;
       const isMarked = from < end && to > start;
       if (child.type === 'element') {
-        const inCode = isCode || child.tagName === 'pre';
-        visit(child, inCode, position);
-        return [child.tagName === 'math' && isMarked ? mark(child) : child];
+        if ((child.properties?.className as string[] | undefined)?.includes('formula')) {
+          return [isMarked ? mark(child) : child]; // marked as a whole
+        }
+        visit(child, isCode || child.tagName === 'pre', position);
+        return [child];
       }
       const value = child.value ?? '';
       if (child.type !== 'text' && child.type !== 'raw') {
@@ -73,22 +92,28 @@ function rehypeMark({ source, range: [start, end] }: { source: string; range: Ra
 }
 
 /** A link to another file of the note's own folder, or to a footnote, leads nowhere here: only its words. */
-const NoteLink = (props: ComponentProps<'a'>) =>
-  /^(?:https?:|mailto:)/i.test(props.href ?? '') ? <Link {...props} /> : <>{props.children}</>;
+const NoteLink = (props: ComponentProps<'a'>) => {
+  if ('data-footnote-backref' in props) {
+    return null; // the arrow back
+  }
+  return /^(?:https?:|mailto:)/i.test(props.href ?? '') ? <Link {...props} /> : <>{props.children}</>;
+};
 const COMPONENTS = { a: NoteLink };
 
-/** The names at the top of a note ("---" around "tags: …") as a block of their own, not as a heading. */
-const fenceTop = (text: string) => text.replace(/^---([ \t]*\n(?:(?!---)[^\n`]*\n)+)---(?=[ \t]*(?:\n|$))/, '```$1```');
+/** The names at the top of a note ("---" around "tags: …") as a block of their own, not as a heading.
+ * Each line there is a name, a part of a list, or indented; else the "---" is a rule. */
+const TOP = /^---([ \t]*\n(?:(?:[\w-]+[ \t]*:|- |[ \t]+\S)[^\n]*\n)+)---(?=[ \t]*(?:\n|$))/;
+const fenceTop = (text: string) => text.replace(TOP, '```$1```');
 
 /** A Markdown note as formatted text, with the range of its source marked. */
-export function MarkedNote({ text, range }: { text: string; range: Range | null }) {
+export function MarkedNote({ text, range, instead }: { text: string; range: Range | null; instead?: ReactNode }) {
   const [start, end] = range ?? [text.length, text.length];
   return useMemo(
     () => (
-      <Markdown components={COMPONENTS} rehypePlugins={[[rehypeMark, { source: text, range: [start, end] }]]}>
+      <Markdown components={COMPONENTS} instead={instead} rehypePlugins={[[rehypeMark, { source: text, range: [start, end] }]]}>
         {fenceTop(text)}
       </Markdown>
     ),
-    [end, start, text],
+    [end, instead, start, text],
   );
 }

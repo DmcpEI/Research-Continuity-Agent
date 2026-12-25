@@ -104,7 +104,7 @@ function CopyButton({ cited }: { cited: CitedText }) {
         <Icon name={result === 'copied' ? 'check' : 'copy'} />
       </button>
       {/* The tick says it to who sees it. */}
-      <span className={result === 'copied' ? 'visually-hidden' : undefined} role="status">
+      <span className={result === 'refused' ? undefined : 'visually-hidden'} role="status">
         {result === 'copied' ? 'Copied.' : result === 'refused' ? 'Your browser did not allow copying.' : ''}
       </span>
     </>
