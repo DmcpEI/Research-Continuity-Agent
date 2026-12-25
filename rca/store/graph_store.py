@@ -358,13 +358,12 @@ class GraphStore:
     def find_revision_by_path(self, path: str) -> SourceRevision | None:
         return next(self._find_revisions("path", path), None)
 
-    def find_revision_by_file_name(
-        self, ingest_name: str, kind: str, accept: Callable[[SourceRevision], bool]
-    ) -> SourceRevision | None:
-        """The latest file of this kind that `accept` takes, of those whose name gives this ingest
-        name. That name alone is not enough: "C++ notes" and "C# notes" share one."""
-        found = self._find_revisions("ingest_name", ingest_name, kind)
-        return next(filter(accept, found), None)
+    def find_revisions_by_ingest_name(
+        self, ingest_name: str, kind: str
+    ) -> Iterator[SourceRevision]:
+        """Of files of this kind whose name gives this ingest name, latest first. It says little by
+        itself: "C++ notes" and "C# notes" share one."""
+        return self._find_revisions("ingest_name", ingest_name, kind)
 
     def _find_revisions(
         self, column: str, value: str, kind: str | None = None

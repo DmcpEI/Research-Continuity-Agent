@@ -8,6 +8,7 @@ import itertools
 import os
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -92,27 +93,29 @@ def _is_gone(path: str) -> bool:
         return False
 
 
-def _is_another_file(seen_at: str, source_path: Path, kind: str) -> bool:
-    """Whether the file a source was last read from is still there, and is not this one.
-
-    Not for a note or a run of the same name when a folder is not known: a browser does not say
-    where an upload is from, and old libraries noted relative paths. Then it is a newer version."""
-    if seen_at == str(source_path):
-        return False
-    if kind != "pdf" and _file_name(seen_at) == _file_name(source_path):
-        if _is_upload(seen_at) or _is_upload(source_path) or not Path(seen_at).is_absolute():
-            return False
-    try:
-        if os.path.samefile(seen_at, source_path):  # by a link, or "Notes" for "notes"
-            return False
-    except OSError:
-        pass  # one is not there
-    return not _is_gone(seen_at)
-
-
 def _is_upload(path: str | Path) -> bool:
     """RCA's own copy of a file added in the browser."""
     return Path(path).parent.parts[-2:] == (".rca", "uploads")
+
+
+def _is_same_file(noted: str, source_path: Path, kind: str) -> bool:
+    """Whether a noted path is this file: the same path, one that leads to it (a link, or "Notes"
+    for "notes"), or the end of its path (old libraries noted relative ones).
+
+    Also a note or a run of its name when one of the two was uploaded: a browser does not say
+    which folder a file is from, so it is taken for a newer version."""
+    if noted == str(source_path):
+        return True
+    path = Path(noted)
+    if not path.is_absolute():
+        return source_path.parts[-len(path.parts) :] == path.parts
+    if kind != "pdf" and _file_name(noted) == _file_name(source_path):
+        if _is_upload(noted) or _is_upload(source_path):
+            return True
+    try:
+        return os.path.samefile(noted, source_path)
+    except (OSError, ValueError):
+        return False  # one is not there
 
 
 @dataclass(slots=True)
@@ -183,11 +186,8 @@ class IngestFlow:
             resolution.ingest_status = IngestStatus.updated
             resolution.record_revision = True
         source_id = resolution.source_id
-        if payload["title"] == source_path.stem and not _is_upload(source_path):
-            plain_id = make_source_id(payload["metadata"]["kind"], ingest_name)
-            other = self._seen_at(plain_id) if plain_id != source_id else None
-            if other and _file_name(other) == _file_name(source_path):
-                payload["title"] = f"{source_path.parent.name}/{source_path.stem}"
+        if payload["title"] in (source_path.stem, source_path.name):
+            payload["title"] = self._title_from_name(payload["title"], source_path, source_id)
         source_kind = self._source_kind(payload["metadata"]["kind"])
         existing_source = self.graph_store.get_node(source_id)
         pending_revision = self._build_pending_revision(
@@ -398,48 +398,57 @@ class IngestFlow:
             history = self.graph_store.list_source_revisions(known_id)
             own, matched_by = history[-1] if history else None, "source_id"
         else:
-            own, matched_by = self._own_revision(source_path, ingest_name, kind)
-
-        # The same bytes or text. A file with a source of its own is only compared with that
-        # one: another note may have said the same, and this file's text still belongs here.
+            own, matched_by = self._read_here_before(source_path, kind, text_hashes), "path"
         source_id = own.source_id if own is not None else known_id
 
-        def is_this(match: SourceRevision) -> bool:
-            if source_id is not None:
-                return match.source_id == source_id
-            return self._is_same_document(match, source_path, kind)
+        def same_text(
+            accept: Callable[[SourceRevision], bool],
+        ) -> tuple[SourceRevision, str] | None:
+            """The latest revision with these bytes, or else this text."""
+            found = self.graph_store.find_revision_by_file_hash(file_sha256, kind, accept)
+            if found is not None:
+                return found, "file_hash"
+            for text_hash in text_hashes:
+                found = self.graph_store.find_revision_by_content_hash(text_hash, accept)
+                if found is not None:
+                    return found, "content_hash"
+            return None
 
-        file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, is_this)
-        if file_match is not None:
-            should_record = (
-                self._seen_at(file_match.source_id) != source_path_str
-                or file_match.ingest_name != ingest_name
+        def is_now(revision: SourceRevision, same_name: bool) -> bool:
+            return self._is_same_document(revision, source_path, kind, text_hashes, same_name)
+
+        if source_id is not None:
+            # Only compared with its own source: another note may have said the same, and this
+            # file's text still belongs here.
+            match = same_text(lambda revision: revision.source_id == source_id)
+        else:
+            # Not read from here before: a file moved here, a second copy of a paper, or an older
+            # version of one.
+            match = same_text(lambda revision: is_now(revision, True)) or same_text(
+                lambda revision: is_now(revision, False)
             )
-            return self._resolve_known_text(
-                file_match,
-                "file_hash",
+            if match is None and kind == "pdf":
+                match = same_text(lambda revision: revision.source_id.startswith("src:pdf/"))
+        if match is not None:
+            revision, how = match
+            resolved = self._resolve_known_text(
+                revision,
+                how,
                 source_path_str,
                 ingest_name,
                 kind,
                 text_hashes,
                 text_extractor,
-                should_record,
+                how == "content_hash"
+                or self._seen_at(revision.source_id) != source_path_str
+                or revision.ingest_name != ingest_name,
             )
-
-        for text_hash in text_hashes:
-            content_match = self.graph_store.find_revision_by_content_hash(text_hash, is_this)
-            if content_match is not None:
-                return self._resolve_known_text(
-                    content_match,
-                    "content_hash",
-                    source_path_str,
-                    ingest_name,
-                    kind,
-                    text_hashes,
-                    text_extractor,
-                    True,
-                )
-
+            if resolved is not None:
+                return resolved
+            own, source_id = None, known_id  # the text it matched was another paper's
+        if source_id is None:
+            own, matched_by = self._moved_and_changed(source_path, ingest_name, kind), "ingest_name"
+            source_id = own.source_id if own is not None else None
         if source_id is not None:
             return ResolvedSource(
                 source_id=source_id,
@@ -465,10 +474,13 @@ class IngestFlow:
                     matched_by="new_source",
                     record_revision=True,
                 )
-            seen_at = self._seen_at(candidate) or existing.metadata.get("path")
+            if self.graph_store.list_source_revisions(candidate):
+                continue
+            # From before revisions were kept: only the entry says which file it was.
+            seen_at = existing.metadata.get("latest_path") or existing.metadata.get("path")
             if not isinstance(seen_at, str) or (
                 _file_name(seen_at) == _file_name(source_path)
-                and not _is_another_file(seen_at, source_path, kind)
+                and (_is_same_file(seen_at, source_path, kind) or _is_gone(seen_at))
             ):
                 return ResolvedSource(
                     source_id=candidate,
@@ -478,59 +490,75 @@ class IngestFlow:
                 )
         raise AssertionError("unreachable: the numbers do not end")
 
-    def _own_revision(
-        self, source_path: Path, ingest_name: str, kind: str
-    ) -> tuple[SourceRevision | None, str]:
-        """The latest revision read from this file, or from one of its name and kind that was moved
-        here from another folder. One that is still there is another file ("run1/metrics.json").
+    def _files_of(self, source_id: str) -> dict[str, str]:
+        """The files a source was read from, with the hash of the text last read there. Not one that
+        was renamed since, nor one that has a source of its own by now."""
+        files: dict[str, str] = {}
+        for revision in self.graph_store.list_source_revisions(source_id):
+            files.pop(revision.metadata.get("renamed_from"), None)
+            files[revision.path] = revision.content_sha256
+        return {
+            path: text
+            for path, text in files.items()
+            if (last := self.graph_store.find_revision_by_path(path)) is None
+            or last.source_id == source_id
+        }
 
-        A note or a run has none when that source has since become another file's: this one was
-        renamed and a new one took its name, or an older version merged two whose names look alike
-        or are the same.
-        """
-        name = _file_name(source_path)
-        own, matched_by = self.graph_store.find_revision_by_path(str(source_path)), "path"
+    def _other_files_of(self, source_id: str, source_path: Path, kind: str) -> list[str]:
+        files = self._files_of(source_id)
+        return [path for path in files if not _is_same_file(path, source_path, kind)]
+
+    def _read_here_before(
+        self, source_path: Path, kind: str, text_hashes: tuple[str, ...]
+    ) -> SourceRevision | None:
+        """The latest revision read from this file, if its source is still this file's.
+
+        It is not when another of its files is there with its own text: an older version merged
+        files of one name, or whose names look alike. A paper's copies do share its source, and
+        the next version of any copy that has the paper's current text is the paper's."""
+        own = self.graph_store.find_revision_by_path(str(source_path))
         if own is None:
-            matched_by = "ingest_name"
-            own = self.graph_store.find_revision_by_file_name(
-                ingest_name,
-                kind,
-                lambda revision: (
-                    _file_name(revision.path) == name
-                    and not self._is_anothers(revision.source_id, source_path, kind)
-                ),
-            )
-        if own is not None and kind == "pdf":
-            if self._was_replaced(own, source_path):
-                return None, matched_by
-            # A paper's copies share its source, and the next version of any of them is the paper's.
-            # Not after a rename: then a new file has this name.
-            for later in self.graph_store.list_source_revisions(own.source_id):
-                renamed_from = later.metadata.get("renamed_from")
-                if (
-                    later.revision_number > own.revision_number
-                    and renamed_from
-                    and _file_name(renamed_from) == name
-                ):
-                    return None, matched_by
-        elif own is not None:
-            if self._is_anothers(own.source_id, source_path, kind):
-                return None, matched_by
-        return own, matched_by
+            return None
+        text = self._files_of(own.source_id).get(str(source_path))
+        if text is None:
+            return None  # renamed: a new file has this name
+        latest = self.graph_store.find_latest_revision_for_source(own.source_id)
+        current = latest.content_sha256 if latest else None
+        if current in text_hashes or (kind == "pdf" and text == current):
+            return own
+        others = self._other_files_of(own.source_id, source_path, kind)
+        return None if any(map(os.path.exists, others)) else own
 
-    def _is_anothers(self, source_id: str, source_path: Path, kind: str) -> bool:
-        seen_at = self._seen_at(source_id)
-        return seen_at is not None and _is_another_file(seen_at, source_path, kind)
+    def _moved_and_changed(
+        self, source_path: Path, ingest_name: str, kind: str
+    ) -> SourceRevision | None:
+        """The latest revision of the one source of this name and kind whose files are all gone.
 
-    def _was_replaced(self, own: SourceRevision, source_path: Path) -> bool:
-        """Whether an older version took another paper of this name for this one's next version."""
-        return any(
-            later.revision_number > own.revision_number
-            and later.metadata.get("matched_by") == "ingest_name"
-            and not later.metadata.get("renamed_from")
-            and _is_another_file(later.path, source_path, "pdf")
-            for later in self.graph_store.list_source_revisions(own.source_id)
-        )
+        None when there are two: nobody can tell which it is, and a second entry can be removed
+        but a text that was replaced cannot be brought back."""
+        found: dict[str, SourceRevision] = {}
+        for revision in self.graph_store.find_revisions_by_ingest_name(ingest_name, kind):
+            if revision.source_id in found or _file_name(revision.path) != _file_name(source_path):
+                continue
+            files = self._files_of(revision.source_id)
+            others = self._other_files_of(revision.source_id, source_path, kind)
+            if revision.path in files and all(map(_is_gone, others)):
+                found[revision.source_id] = revision
+        return next(iter(found.values())) if len(found) == 1 else None
+
+    def _title_from_name(self, title: str, source_path: Path, source_id: str) -> str:
+        """A file's name, after as many of its folders as tell it from the others in the library
+        ("run2/metrics"). An upload has no folder to show."""
+        folders = [] if _is_upload(source_path) else source_path.parent.parts[1:]
+        kind = source_id.split("/")[0]
+        titles = self.graph_store.list_source_titles().items()
+        taken = {other for id_, other in titles if id_ != source_id and id_.split("/")[0] == kind}
+        name = title
+        for folder in reversed(folders):
+            if name not in taken:
+                break
+            name = f"{folder}/{name}"
+        return name
 
     def _seen_at(self, source_id: str) -> str | None:
         """The file a source was last read from, also when that changed nothing (a renamed one)."""
@@ -540,25 +568,53 @@ class IngestFlow:
         node = self.graph_store.get_node(source_id)
         return node.metadata.get("latest_path") if node else None
 
-    def _is_same_document(self, match: SourceRevision, source_path: Path, kind: str) -> bool:
-        """Whether a file with no source of its own is the one its text was found in.
+    def _is_same_document(
+        self,
+        match: SourceRevision,
+        source_path: Path,
+        kind: str,
+        text_hashes: tuple[str, ...],
+        same_name: bool,
+    ) -> bool:
+        """Whether a file not read from here before is the one its text was found in, for which
+        that must be the text the source has now.
 
-        A second download of a paper is that paper. A note or a run under another name is another
-        one, even with the same text (a template): the first may change or go, and this text with
-        it. Unless the first file is gone, and its text is still the current one: it was renamed.
-        Or its whole folder is not there, and this one has its name too: the folder was moved.
+        A second download of a paper is that paper. A note or a run is another one, even with the
+        same text (a template): the first may change or go, and this text with it. Unless the
+        first file is gone: it was renamed. Under the same name, it is also enough that it is not
+        there: its folder was moved, or is on a drive that is not connected.
         A paper and a note made of its text are two sources."""
         if not match.source_id.startswith(f"src:{kind}/"):
             return False
-        if kind == "pdf":
-            return match.path != str(source_path) or not self._was_replaced(match, source_path)
+        if same_name and _file_name(match.path) != _file_name(source_path):
+            return False
         latest = self.graph_store.find_latest_revision_for_source(match.source_id)
-        if latest is None:
+        if latest is not None and latest.content_sha256 not in (match.content_sha256, *text_hashes):
+            return False
+        if kind == "pdf":
             return True
-        same_name = _file_name(latest.path) == _file_name(source_path)
-        return latest.content_sha256 == match.content_sha256 and (
-            _is_gone(latest.path) or (same_name and not os.path.exists(latest.path))
-        )
+        others = self._other_files_of(match.source_id, source_path, kind)
+        if same_name:
+            return not any(map(os.path.exists, others))
+        return all(map(_is_gone, others))
+
+    @staticmethod
+    def _is_older_version(match: SourceRevision, revisions: list[SourceRevision]) -> bool:
+        """Whether a paper's current text came from this one by new versions of a file that held
+        it. Not when another file's text took its place: that went by the name, and was a guess."""
+        versions: set[str] = set()
+        holders: set[str] = set()  # the files last read with the text of this point
+        current = None
+        for revision in revisions:
+            holders.discard(revision.metadata.get("renamed_from"))
+            if revision.content_sha256 != current:
+                if revision.path not in holders:
+                    versions.clear()
+                holders.clear()
+                current = revision.content_sha256
+                versions.add(current)
+            holders.add(revision.path)
+        return match.content_sha256 in versions
 
     def _resolve_known_text(
         self,
@@ -570,8 +626,9 @@ class IngestFlow:
         text_hashes: tuple[str, ...],
         text_extractor: str | None,
         record_unchanged: bool,
-    ) -> ResolvedSource:
-        """How to add a file whose bytes or text match a revision already recorded.
+    ) -> ResolvedSource | None:
+        """How to add a file whose bytes or text match a revision already recorded. None: as a new
+        source, for the text it matches was another paper's.
 
         An older revision: the same file (the path the current text was read from, or the name of
         the latest revision, when that file is gone) going back to earlier text (A -> B -> A) is a
@@ -601,13 +658,17 @@ class IngestFlow:
                 or source_path == writer.path
                 or (
                     ingest_name == latest.ingest_name
-                    and not _is_another_file(latest.path, Path(source_path), kind)
+                    and (
+                        _is_same_file(latest.path, Path(source_path), kind) or _is_gone(latest.path)
+                    )
                 )
             )
             if not read_again:
-                match = latest
                 # Unless a failed ingest left this very text in the graph: then finish that one.
                 older_copy = source.metadata.get("content_sha256") not in text_hashes
+                if older_copy and not self._is_older_version(match, revisions):
+                    return None
+                match = latest
         return ResolvedSource(
             source_id=match.source_id,
             ingest_status=IngestStatus.updated if read_again else IngestStatus.unchanged,

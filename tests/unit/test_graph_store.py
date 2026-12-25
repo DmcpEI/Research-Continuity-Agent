@@ -181,7 +181,7 @@ def test_graph_store_revision_lookups_and_chunk_cleanup(tmp_path) -> None:
     latest = store.find_latest_revision_for_source(source_id)
     by_file = store.find_revision_by_file_hash("file-a")
     by_content = store.find_revision_by_content_hash("content-a")
-    by_name = store.find_revision_by_file_name("renamed-note", "note", lambda _path: True)
+    by_name = next(store.find_revisions_by_ingest_name("renamed-note", "note"))
     deleted = store.delete_source_chunks(source_id)
 
     assert latest is not None

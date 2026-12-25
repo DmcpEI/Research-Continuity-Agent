@@ -217,6 +217,21 @@ def test_an_upload_and_a_file_on_disk_of_one_name(library, tmp_path: Path) -> No
     assert library.listed()[added["source_id"]]["title"] == "paper"  # not "uploads/paper"
 
 
+def test_an_upload_with_the_name_of_two_files_on_disk(library, tmp_path: Path) -> None:
+    ids = {}
+    for run, rate in (("run1", 1), ("run2", 2)):
+        (tmp_path / run).mkdir()
+        (tmp_path / run / "m.json").write_text(f'{{"lr": {rate}}}')
+        ids[rate] = library.flow.ingest_path(tmp_path / run / "m.json").source_id
+    # The one with this text; and with a new text neither, for nobody can tell which it is.
+    same = library.add("m.json", b'{"lr": 1}').json()
+    assert (same["source_id"], same["ingest_status"]) == (ids[1], "unchanged")
+    library.client.delete(f"/sources/{ids[1]}")
+    library.flow.ingest_path(tmp_path / "run1" / "m.json")
+    assert library.add("m.json", b'{"lr": 3}').json()["ingest_status"] == "created"
+    assert len(library.listed()) == 3
+
+
 def test_a_note_can_take_the_text_another_note_has_or_had(library) -> None:
     library.add("a.md", b"Version one.")
     library.add("b.md", b"Something else.")

@@ -1140,6 +1140,228 @@ def test_files_of_one_name_merged_by_an_older_version_come_apart(tmp_path, endin
     assert _texts(flow) == ["Bags seal boxes.", "Belts move crates."]
 
 
+def _merged_by_an_older_version(flow: IngestFlow, *added: tuple[Path, str]) -> str:
+    """The files in this order, each taken for the next version of the first one's source, with
+    what the older version wrote down: it went by name, or by the text when it knew that."""
+    source_id = ""
+    resolve = flow._resolve_source
+    known: set[str] = set()
+    for path, text in added:
+        how = "file_hash" if text in known else "ingest_name"
+        if source_id:
+            flow._resolve_source = lambda how=how, **given: replace(
+                resolve(**{**given, "known_id": source_id}), matched_by=how
+            )
+        source_id = _add(flow, path, text)[0]
+        known.add(text)
+    flow._resolve_source = resolve
+    return source_id
+
+
+@pytest.mark.parametrize("order", ["12", "121", "1212", "1221"])
+@pytest.mark.parametrize("ending", ["md", "pdf"])
+def test_files_merged_by_an_older_version_come_apart_in_any_order(tmp_path, ending, order) -> None:
+    flow = _library(tmp_path)
+    files = {n: (tmp_path / f"run{n}" / f"log.{ending}", f"The plan {n}.") for n in "12"}
+    _merged_by_an_older_version(flow, *(files[n] for n in order))
+    for path, _ in files.values():
+        flow.ingest_path(path)
+    assert _texts(flow) == ["The plan 1.", "The plan 2."]
+    assert {flow.ingest_path(path).ingest_status.value for path, _ in files.values()} == {
+        "unchanged"
+    }
+
+
+def test_a_paper_lost_to_an_older_version_is_added_from_where_it_is_now(tmp_path) -> None:
+    flow = _library(tmp_path)
+    lost = tmp_path / "run1" / "p.pdf"
+    _merged_by_an_older_version(
+        flow, (lost, "Bags seal boxes."), (tmp_path / "run2" / "p.pdf", "Belts move crates.")
+    )
+    (tmp_path / "archive").mkdir()
+    assert flow.ingest_path(lost.rename(tmp_path / "archive" / "p.pdf")).ingest_status == "created"
+    assert _texts(flow) == ["Bags seal boxes.", "Belts move crates."]
+
+
+def test_a_removed_copy_does_not_give_its_name_to_another_paper(tmp_path) -> None:
+    flow = _library(tmp_path)
+    _add(flow, tmp_path / "library" / "p.pdf", "Bags seal boxes.")
+    _add(flow, tmp_path / "downloads" / "p.pdf", "Bags seal boxes.")
+    (tmp_path / "downloads" / "p.pdf").unlink()
+    assert _add(flow, tmp_path / "other" / "p.pdf", "Belts move crates.")[1] == "created"
+    assert _texts(flow) == ["Bags seal boxes.", "Belts move crates."]
+
+
+@pytest.mark.parametrize("folder", ["r", "q"])
+def test_a_removed_paper_can_be_added_again_after_another_took_its_name(tmp_path, folder) -> None:
+    flow = _library(tmp_path)
+    _add(flow, tmp_path / "r" / "a.pdf", "Bags seal boxes.")
+    (tmp_path / "r" / "a.pdf").unlink()
+    _add(flow, tmp_path / "p" / "a.pdf", "Belts move crates.")
+    assert _add(flow, tmp_path / folder / "a.pdf", "Bags seal boxes.")[1] == "created"
+    assert _texts(flow) == ["Bags seal boxes.", "Belts move crates."]
+
+
+def test_two_papers_that_were_one_text_at_first(tmp_path) -> None:
+    flow = _library(tmp_path)
+    one, two = tmp_path / "run1" / "r.pdf", tmp_path / "run2" / "r.pdf"
+    for path, text in ((one, "Draft."), (two, "Draft."), (one, "Bags."), (two, "Belts.")):
+        _add(flow, path, text)
+    assert _texts(flow) == ["Bags.", "Belts."]
+
+
+def test_moved_files_of_one_name_keep_their_own_sources(tmp_path) -> None:
+    flow = _library(tmp_path)
+    ids = {n: _add(flow, tmp_path / f"run{n}" / "m.json", f'{{"lr": {n}}}')[0] for n in "123"}
+    for n in "123":
+        (tmp_path / f"done{n}").mkdir()
+        (tmp_path / f"run{n}" / "m.json").rename(tmp_path / f"done{n}" / "m.json")
+    for n in "123":
+        assert flow.ingest_path(tmp_path / f"done{n}" / "m.json").source_id == ids[n]
+    # Moved and changed: nobody can tell which of the two it was, so neither is replaced.
+    for n in "12":
+        (tmp_path / f"done{n}" / "m.json").unlink()
+    assert _add(flow, tmp_path / "new" / "m.json", '{"lr": 9}')[0] not in ids.values()
+
+
+def test_a_folder_renamed_and_renamed_back_keeps_its_sources(tmp_path) -> None:
+    flow = _library(tmp_path)
+    source_id, _ = _add(flow, tmp_path / "project" / "log.md", "The plan.")
+    (tmp_path / "project").rename(tmp_path / "old")
+    assert flow.ingest_path(tmp_path / "old" / "log.md").source_id == source_id
+    (tmp_path / "old").rename(tmp_path / "project")
+    assert _add(flow, tmp_path / "project" / "log.md", "The new plan.") == (source_id, "updated")
+
+
+def test_a_file_added_by_a_link_too_is_still_there_when_the_link_is_gone(tmp_path) -> None:
+    flow = _library(tmp_path)
+    source_id, _ = _add(flow, tmp_path / "notes" / "log.md", "The plan.")
+    link = tmp_path / "log.md"
+    link.symlink_to(tmp_path / "notes" / "log.md")
+    assert flow.ingest_path(link).source_id == source_id
+    link.unlink()
+    assert _add(flow, tmp_path / "desk" / "log.md", "Another plan.")[0] != source_id
+    # A link that now leads elsewhere is another file.
+    (tmp_path / "latest").symlink_to(tmp_path / "notes")
+    flow.ingest_path(tmp_path / "latest" / "log.md")
+    (tmp_path / "latest").unlink()
+    (tmp_path / "latest").symlink_to(tmp_path / "desk")
+    _add(flow, tmp_path / "desk" / "log.md", "A third plan.")
+    flow.ingest_path(tmp_path / "latest" / "log.md")
+    assert set(_texts(flow)) == {"The plan.", "A third plan."}
+
+
+@pytest.mark.parametrize("ending", ["md", "pdf"])
+def test_a_path_noted_by_an_old_version_is_the_file_it_ends_with(tmp_path, ending) -> None:
+    flow = _library(tmp_path)
+    path = tmp_path / "notes" / f"log.{ending}"
+    source_id, _ = _add(flow, path, "The plan.")
+    flow.graph_store.move_file(source_id, str(path), f"notes/log.{ending}")
+    assert _add(flow, tmp_path / "desk" / f"log.{ending}", "Another plan.")[1] == "created"
+    assert _add(flow, path, "The new plan.") == (source_id, "updated")
+
+
+def test_files_of_one_name_are_told_apart_by_as_many_folders_as_needed(tmp_path) -> None:
+    flow = _library(tmp_path)
+    for n in "123":
+        _add(flow, tmp_path / f"exp{n}" / "results" / "metrics.json", f'{{"lr": {n}}}')
+    titles = {row["title"] for row in flow.graph_store.list_source_summaries()}
+    assert titles == {"metrics", "results/metrics", "exp3/results/metrics"}
+    assert flow.ingest_path(tmp_path / "exp3/results/metrics.json").ingest_status == "unchanged"
+    _add(flow, tmp_path / "exp3" / "results" / "metrics.json", '{"lr": 4}')
+    assert {row["title"] for row in flow.graph_store.list_source_summaries()} == titles
+
+
+def test_two_notes_an_older_version_kept_as_one_stay_so_until_one_changes(tmp_path) -> None:
+    flow = _library(tmp_path)
+    one, two = tmp_path / "run1" / "log.md", tmp_path / "run2" / "log.md"
+    source_id = _merged_by_an_older_version(flow, (one, "The plan."), (two, "The plan."))
+    assert flow.ingest_path(one).source_id == flow.ingest_path(two).source_id == source_id
+    assert _add(flow, one, "The new plan.")[1] == "created"
+    assert flow.ingest_path(two).source_id == source_id
+    assert _texts(flow) == ["The new plan.", "The plan."]
+
+
+def test_an_older_text_under_another_name_is_not_a_rename(tmp_path) -> None:
+    flow = _library(tmp_path)
+    _add(flow, tmp_path / "a.md", "One.")
+    source_id, _ = _add(flow, tmp_path / "a.md", "Two.")
+    (tmp_path / "a.md").unlink()
+    assert _add(flow, tmp_path / "b.md", "One.")[1] == "created"
+    assert flow.graph_store.get_node(source_id).text == "Two."
+
+
+def test_a_paper_moved_and_put_back_to_an_earlier_version(tmp_path) -> None:
+    flow = _library(tmp_path)
+    here = tmp_path / "inbox" / "p.pdf"
+    source_id, _ = _add(flow, here, "Bags.")
+    _add(flow, here, "Bags, twice.")
+    here.unlink()
+    assert _add(flow, tmp_path / "done" / "p.pdf", "Bags.") == (source_id, "updated")
+    assert _texts(flow) == ["Bags."]
+
+
+@pytest.mark.parametrize("is_there", [True, False])
+def test_a_source_from_before_revisions_and_a_file_of_its_name(tmp_path, is_there) -> None:
+    flow = _library(tmp_path)
+    noted = tmp_path / "run1" / "log.md"
+    noted.parent.mkdir()
+    if is_there:
+        noted.write_text("The plan.")
+    node = Node(id="src:note/log", kind=NodeKind.note, title="log", text="The plan.")
+    flow.graph_store.upsert_node(node.model_copy(update={"metadata": {"path": str(noted)}}))
+    added = _add(flow, tmp_path / "run2" / "log.md", "Another plan.")
+    assert (added[0] != "src:note/log", added[1] == "created") == (is_there, is_there)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_adding_all_papers_again_finds_every_text(tmp_path, seed) -> None:
+    """In any order of writing, copying, moving and removing papers of one name, adding what is
+    there once more leaves each paper's text in the library, and a second time changes nothing."""
+    pick = random.Random(seed)
+    flow = _library(tmp_path)
+    files = [tmp_path / folder / "p.pdf" for folder in "xyz"]
+    texts: dict[Path, str] = {}
+    # What a file held before: kept elsewhere, it is only a backup of the paper (step 28). Also when
+    # the file was gone in between, which nobody told the library.
+    older: set[str] = set()
+    before: dict[Path, str] = {}
+    done: list[str] = []
+    for _ in range(12):
+        file = pick.choice(files)
+        file.parent.mkdir(exist_ok=True)
+        here = [other for other in files if other.exists() and other != file]
+        what = pick.choice(["write", "copy", "move", "remove"] if here else ["write"])
+        done.append(f"{what} {file.parent.name}")
+        if file in before and what != "remove":
+            older.add(before[file])
+        if what == "write":
+            text = f"Paper {pick.choice(range(12))}."
+            file.write_bytes(make_pdf([text]))
+            texts[file] = text
+            done[-1] += f" {text}"
+        else:
+            old = pick.choice(here)
+            done[-1] += f" with {old.parent.name}"
+            if what != "remove":
+                file.write_bytes(old.read_bytes())
+                texts[file] = texts[old]
+            if what != "copy":
+                old.unlink()
+                del texts[old]
+        before |= texts
+        if file.exists() and pick.random() < 0.8:
+            flow.ingest_path(file)
+    here = [file for file in files if file.exists()]
+    for file in here:
+        flow.ingest_path(file)
+    held = _texts(flow)
+    assert not {texts[file] for file in here} - older - set(held), (done, held)
+    for file in here:
+        assert flow.ingest_path(file).ingest_status == "unchanged", (done, file)
+    assert _texts(flow) == held, done
+
+
 def _shuffle_notes(folder: Path, seed: int, two_folders: bool, steps: int = 9) -> list[str]:
     """Write, rename and remove notes at random, adding each file that changed."""
     pick = random.Random(seed)
