@@ -229,7 +229,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 
 | Where | Empty | Busy | Error |
 |---|---|---|---|
-| Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
+| Chat thread | Three questions that work on this library, built from real titles; with no papers, "Add papers" and, second, five demo papers from arXiv | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
 | Answer | n/a | n/a | The line above the answer is the state |
 | Passages panel | Not shown; after a question that cites nothing, "No passages are cited here." until the next question or conversation | "The passages this answer cites will stand here." | "Could not check whether these passages changed." |
 | Source panel | not shown | "Looking for the passage…", "Opening the paper…" | The kept text, passage marked, and why the PDF is not shown |

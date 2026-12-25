@@ -1,8 +1,9 @@
-import { type DragEvent, type FormEvent, useMemo, useRef, useState } from 'react';
+import { type DragEvent, type FormEvent, type Ref, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
   type ApiFetchResult,
+  type ApiIngestResult,
   type ApiSourceSummary,
   deleteSource,
   errorText,
@@ -11,6 +12,7 @@ import {
 } from '../../api/client';
 import { useSources } from '../../hooks/useSources';
 import { SourcePanel } from '../viewer/SourcePanel';
+import { DEMO_PAPERS } from './demoPapers';
 import { SourceRow, sourceTitle } from './SourceRow';
 import { FILE_TYPES, kindOfFile, type SourceKind, uploadOneByOne, uploadSummary } from './uploadQueue';
 
@@ -39,11 +41,15 @@ const KINDS: { kind: SourceKind; tab: string; one: string; empty: string }[] = [
 const kindOf = (source: ApiSourceSummary): SourceKind =>
   source.kind === 'paper' || source.kind === 'experiment' ? source.kind : 'note';
 
+/** What the first screen of Ask has the Library do. */
+export type LibraryActions = { chooseFiles: () => void; addDemo: () => void };
+
 type LibraryViewProps = {
   onSourceRemoved: (sourceId: string) => void;
+  actions?: Ref<LibraryActions>;
 };
 
-export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
+export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
   const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [kind, setKind] = useState<SourceKind>('paper');
   const [filter, setFilter] = useState('');
@@ -73,13 +79,67 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
   // A new action starts with a clean page, unless files still being added have something to say.
   const clearProblems = () => setProblems((others) => (uploadController ? others : []));
 
-  const addFiles = async (files: File[]) => {
-    if (files.length === 0) {
+  /** Whether something is being added already; then it says to wait. */
+  const isAdding = () => {
+    const wait = 'Wait until the files being added are done, then add these.';
+    if (uploadController) {
+      setProblems((others) => [...others.filter((other) => other !== wait), wait]);
+    }
+    return uploadController !== null;
+  };
+
+  /** Adds things one at a time, with the progress and Stop in the status line. */
+  const addAll = async <Item extends { name: string }>(
+    items: Item[],
+    add: (item: Item, controller: AbortController) => Promise<ApiIngestResult>,
+    one: string,
+    total = items.length,
+  ) => {
+    setFilter(''); // or it could hide them
+    const controller = new AbortController();
+    setUploadController(controller);
+    try {
+      const outcome = await uploadOneByOne(items, (item) => add(item, controller), {
+        signal: controller.signal,
+        onProgress: (index, count, name) => {
+          uploadingName.current = name;
+          setProgress(`Adding ${index} of ${count}: ${name}`);
+        },
+      });
+      const summary = uploadSummary({ ...outcome, total }, one);
+      setMessage(summary.message);
+      setProblems((others) => [...others, ...summary.problems]);
+    } finally {
+      setUploadController(null);
+      setProgress('');
+      reload();
+    }
+  };
+
+  const addDemo = async () => {
+    if (isAdding()) {
       return;
     }
-    if (uploadController) {
-      const wait = 'Wait until the files being added are done, then add these.';
-      setProblems((others) => [...others.filter((other) => other !== wait), wait]);
+    setMessage('');
+    setProblems([]);
+    setKind('paper');
+    const add = async ({ arxiv }: { arxiv: string }, controller: AbortController) => {
+      try {
+        const result = await fetchPaper(arxiv);
+        reload(); // it can be asked about while the next one is on its way
+        return result;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) {
+          controller.abort(); // downloads are turned off: the others would say the same
+        }
+        throw error;
+      }
+    };
+    await addAll(DEMO_PAPERS, add, 'paper');
+  };
+
+  const addFiles = async (files: File[]) => {
+    if (files.length === 0 || isAdding()) {
       return;
     }
     const known = files.filter((file) => kindOfFile(file.name));
@@ -96,32 +156,23 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
     if (kinds.size === 1 && only) {
       setKind(only); // where the new files will be listed
     }
-    setFilter(''); // or it could hide them
-    const controller = new AbortController();
-    setUploadController(controller);
-    try {
-      const lost = new Set(sources.filter((source) => source.file_missing).map(({ id }) => id));
-      const add = async (file: File) => {
-        const result = await ingestFile(file);
-        const isBack = result.ingest_status === 'unchanged' && lost.has(result.source_id);
-        return isBack ? { ...result, ingest_status: 'restored' } : result;
-      };
-      const outcome = await uploadOneByOne(known, add, {
-        signal: controller.signal,
-        onProgress: (index, total, name) => {
-          uploadingName.current = name;
-          setProgress(`Adding ${index} of ${total}: ${name}`);
-        },
-      });
-      const summary = uploadSummary({ ...outcome, total: files.length });
-      setMessage(summary.message);
-      setProblems((others) => [...others, ...summary.problems]);
-    } finally {
-      setUploadController(null);
-      setProgress('');
-      reload();
-    }
+    const lost = new Set(sources.filter((source) => source.file_missing).map(({ id }) => id));
+    const add = async (file: File) => {
+      const result = await ingestFile(file);
+      const isBack = result.ingest_status === 'unchanged' && lost.has(result.source_id);
+      return isBack ? { ...result, ingest_status: 'restored' } : result;
+    };
+    await addAll(known, add, 'file', files.length);
   };
+
+  useImperativeHandle(actions, () => ({
+    chooseFiles: () => fileInput.current?.click(),
+    addDemo: () => {
+      void addDemo();
+      // The button that was pressed is on the page just left; this one is not shown yet.
+      requestAnimationFrame(() => status.current?.focus());
+    },
+  }));
 
   const fetchMutation = useMutation({
     mutationFn: fetchPaper,

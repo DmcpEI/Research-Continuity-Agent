@@ -19,9 +19,12 @@ type ChatViewProps = {
   chats: Conversations;
   // The length set in Settings (from /status), shown until this conversation has one of its own.
   defaultAnswerLength?: AnswerLength;
+  /** The two ways to start an empty library. */
+  onAddFiles?: () => void;
+  onAddDemo?: () => void;
 };
 
-export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
+export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: ChatViewProps) {
   const { active, pendingConversationId, openSource, openSourceId } = chats;
   const { data: sources, isSuccess: sourcesLoaded } = useSources();
 
@@ -132,6 +135,8 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
         // The pending block and Stop belong to the conversation that is waiting.
         isLoading={isWaiting}
         messages={messages ?? []}
+        onAddDemo={onAddDemo}
+        onAddFiles={onAddFiles}
         onCitationClick={openCited}
         onShowPassages={isWide ? showPassages : undefined}
         answerInPanel={hasPanel ? answer?.id : undefined}

@@ -83,8 +83,8 @@ export async function uploadOneByOne<Item extends { name: string }>(
   return outcome;
 }
 
-export function uploadSummary(outcome: UploadOutcome): { message: string; problems: string[] } {
-  const files = `${outcome.total} file${outcome.total === 1 ? '' : 's'}`;
+export function uploadSummary(outcome: UploadOutcome, one = 'file'): { message: string; problems: string[] } {
+  const files = `${outcome.total} ${one}${outcome.total === 1 ? '' : 's'}`;
   let message = outcome.cancelled
     ? `Stopped after adding ${outcome.added} of ${files}.`
     : `Added ${outcome.added} of ${files}.`;

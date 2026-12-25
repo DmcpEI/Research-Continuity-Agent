@@ -132,10 +132,12 @@ describe('ChatView on first run', () => {
     );
   });
 
-  it('points an empty library to Library instead of suggesting questions', async () => {
+  it('offers to add papers to an empty library instead of suggesting questions', async () => {
     renderChat();
     const empty = await screen.findByText(/Your library is empty/);
-    expect(within(empty.closest('.thread-empty-state') as HTMLElement).queryAllByRole('button')).toHaveLength(0);
+    const buttons = within(empty.closest('.thread-empty-state') as HTMLElement).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['Add papers', 'Try it with five demo papers']);
+    expect(buttons[1]).toHaveAccessibleDescription(/downloads them from arXiv/);
   });
 
   it('shows the pending block and Stop only in the conversation that is waiting', async () => {

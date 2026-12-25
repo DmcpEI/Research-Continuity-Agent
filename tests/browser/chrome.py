@@ -76,6 +76,7 @@ class Page:
         self.errors: list[str] = []
         self.requested: list[str] = []
         self.dialogs: list[str] = []
+        self.choosers = 0  # file choosers opened, once Page.setInterceptFileChooserDialog is on
         for domain in ("Page", "Runtime", "Network", "Log", "DOM"):
             self.call(f"{domain}.enable")
 
@@ -103,6 +104,8 @@ class Page:
             case "Page.javascriptDialogOpening":
                 self.dialogs.append(params["message"])
                 self._send("Page.handleJavaScriptDialog", {"accept": True})
+            case "Page.fileChooserOpened":
+                self.choosers += 1
             case "Runtime.exceptionThrown":
                 self.errors.append(json.dumps(params["exceptionDetails"])[:600])
             case "Log.entryAdded" if params["entry"]["level"] == "error":

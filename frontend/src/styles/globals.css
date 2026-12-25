@@ -908,6 +908,19 @@ button.note-number {
   line-height: 1.5;
 }
 
+.thread-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.thread-start-note {
+  margin: var(--s-3) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
 .examples {
   margin: 0;
   padding: 0;

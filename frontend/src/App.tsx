@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from './components/shell/Sidebar';
 import { ChatView } from './components/chat/ChatView';
-import { LibraryView } from './components/library/LibraryView';
+import { type LibraryActions, LibraryView } from './components/library/LibraryView';
 import { SettingsView } from './components/settings/SettingsView';
 import { AgentView } from './components/agent/AgentView';
 import { useConversations } from './hooks/useConversations';
@@ -19,6 +19,8 @@ export default function App() {
   const { pathname } = useLocation();
   const { data: status } = useStatus();
   const chats = useConversations();
+  const navigate = useNavigate();
+  const library = useRef<LibraryActions>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   // A task can be refused after the user has gone to another page: that page's list stays shut.
   const onTasks = useRef(false);
@@ -53,10 +55,22 @@ export default function App() {
       <Sidebar chats={chats} onPickerOpenChange={setPickerOpen} pickerOpen={pickerOpen} />
       <main id="main" tabIndex={-1}>
         <div className="page" hidden={pathname !== '/'}>
-          <ChatView chats={chats} defaultAnswerLength={status?.answer_length} />
+          <ChatView
+            chats={chats}
+            defaultAnswerLength={status?.answer_length}
+            // The file chooser opens only within the press itself, so not from the page shown next.
+            onAddDemo={() => {
+              library.current?.addDemo();
+              navigate('/library');
+            }}
+            onAddFiles={() => {
+              library.current?.chooseFiles();
+              navigate('/library');
+            }}
+          />
         </div>
         <div className="page" hidden={pathname !== '/library'}>
-          <Library onSourceRemoved={chats.forgetSource} />
+          <Library actions={library} onSourceRemoved={chats.forgetSource} />
         </div>
         <div className="page" hidden={pathname !== '/agent'}>
           <Tasks onModelRefused={openPicker} />

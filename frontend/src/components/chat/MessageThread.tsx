@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
 import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
 import { Markdown } from '../text/Markdown';
@@ -25,6 +24,8 @@ type MessageThreadProps = {
   // Questions about papers in this library (see suggestions.ts); none while it is loading.
   suggestions?: string[];
   libraryEmpty?: boolean;
+  onAddFiles?: () => void;
+  onAddDemo?: () => void;
   // How many sources a question searches; not shown while unknown.
   sourceCount?: number;
   // A problem the reader should know about, shown above the question box.
@@ -103,6 +104,8 @@ export function MessageThread({
   inputDisabledReason = null,
   suggestions = [],
   libraryEmpty = false,
+  onAddFiles,
+  onAddDemo,
   sourceCount = 0,
   notice = null,
   stage = null,
@@ -170,9 +173,21 @@ export function MessageThread({
           <div className="thread-empty-state">
             <h2 className="question">What do you want to know from your papers?</h2>
             {libraryEmpty ? (
-              <p className="thread-empty-hint">
-                Your library is empty. Add PDFs in <Link to="/library">Library</Link>, then ask about them.
-              </p>
+              <>
+                <p className="thread-empty-hint">Your library is empty. Add papers, then ask about them here.</p>
+                <div className="thread-start">
+                  <button className="main-button" onClick={onAddFiles} type="button">
+                    Add papers
+                  </button>
+                  <button aria-describedby="demo-papers" className="plain-button" onClick={onAddDemo} type="button">
+                    Try it with five demo papers
+                  </button>
+                </div>
+                <p className="thread-start-note" id="demo-papers">
+                  The demo papers are open access, on robot planning and structured output. RCA downloads them from
+                  arXiv; you can remove them in the Library.
+                </p>
+              </>
             ) : (
               <p className="thread-empty-hint">
                 RCA answers from your library, shows the passage behind each statement, and says when the library

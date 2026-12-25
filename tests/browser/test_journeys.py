@@ -39,6 +39,12 @@ def ask(page: Page, question: str) -> None:
 
 def test_a_first_paper_is_added_asked_about_and_read(page: Page, app: App, tmp_path: Path) -> None:
     page.sees("Your library is empty.")
+    # One press opens the file chooser; a browser refuses that when it is not part of the press.
+    page.call("Page.setInterceptFileChooserDialog", enabled=True)
+    page.click("button", "Add papers")
+    page.until("location.pathname === '/library'")
+    assert page.choosers == 1
+    page.call("Page.setInterceptFileChooserDialog", enabled=False)
     add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
     page.sees("Added 1 of 1 file.")
 
