@@ -213,9 +213,9 @@ export function LibraryView() {
           <table className="library-table">
             <thead>
               <tr>
-                <th scope="col">SOURCE</th>
-                <th scope="col">CHUNKS</th>
-                <th scope="col">UPDATED</th>
+                <th scope="col">Source</th>
+                <th scope="col">Chunks</th>
+                <th scope="col">Updated</th>
               </tr>
             </thead>
             <tbody>

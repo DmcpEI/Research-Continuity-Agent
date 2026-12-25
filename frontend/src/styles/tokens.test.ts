@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
+import indexHtml from '../../index.html?raw';
 import globalsCss from './globals.css?raw';
+import tokensCss from './tokens.css?raw';
 
 const sources = import.meta.glob(['../**/*.ts', '../**/*.tsx', '!../**/*.test.*'], {
   query: '?raw',
@@ -57,7 +59,8 @@ function offScale(css: string): string[] {
   return describeAll(
     declarations(css)
       .filter(({ property }) => SCALED_PROPERTIES.test(property))
-      .filter(({ value }) => RAW_LENGTH.test(value) || RAW_DURATION.test(value) || /'IBM Plex/.test(value)),
+      // A quoted string in one of these properties is a font name.
+      .filter(({ value }) => RAW_LENGTH.test(value) || RAW_DURATION.test(value) || /['"]/.test(value)),
   );
 }
 
@@ -120,5 +123,114 @@ describe('design tokens', () => {
     ].join('\n');
     expect(rawColours(css)).toEqual([]);
     expect(offScale(css)).toEqual([]);
+  });
+});
+
+// Each colour token is written once as light-dark(light, dark).
+const PAIRS = [...tokensCss.matchAll(/--([\w-]+):\s*light-dark\(([^,]+),\s*(.+?)\);/g)];
+type Rgba = [number, number, number, number];
+
+function parseColour(text: string): Rgba {
+  const hex = text.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (hex) {
+    return [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16), 1];
+  }
+  const rgb = text.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/);
+  if (!rgb) {
+    throw new Error(`not a colour this test can read: ${text}`);
+  }
+  return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4])];
+}
+
+const over = ([r, g, b, alpha]: Rgba, under: Rgba): Rgba => [
+  r * alpha + under[0] * (1 - alpha),
+  g * alpha + under[1] * (1 - alpha),
+  b * alpha + under[2] * (1 - alpha),
+  1,
+];
+
+/** WCAG 2 contrast ratio of two opaque colours. */
+function contrast(one: Rgba, other: Rgba): number {
+  const luminance = (colour: Rgba) => {
+    const [r, g, b] = colour.slice(0, 3).map((channel) => {
+      const c = channel / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+describe.each([
+  ['light', 2],
+  ['dark', 3],
+] as const)('%s theme', (_, group) => {
+  const colours = Object.fromEntries(PAIRS.map((pair) => [pair[1], parseColour(pair[group].trim())]));
+  const surfaces = ['bg', 'surface', 'raised'];
+  const below = (minimum: number, pairs: [string, string, Rgba][]) =>
+    pairs
+      .map(([text, where, ground]) => ({ text, where, ratio: contrast(colours[text], ground) }))
+      .filter(({ ratio }) => !(ratio >= minimum))
+      .map(({ text, where, ratio }) => `${text} on ${where}: ${ratio.toFixed(2)}`);
+
+  it('keeps text readable on every surface', () => {
+    const inks = ['text', 'text-2', 'text-3', 'accent', 'ok', 'warn', 'danger'];
+    expect(
+      below(4.5, inks.flatMap((ink) => surfaces.map((s): [string, string, Rgba] => [ink, s, colours[s]]))),
+    ).toEqual([]);
+  });
+
+  it('keeps text readable on tinted rows, badges and buttons', () => {
+    const tinted = [
+      ...['text', 'text-2', 'text-3', 'accent'].map((ink) => [ink, 'accent-soft']),
+      ...['ok', 'warn', 'danger'].map((ink) => [ink, `${ink}-soft`]),
+    ].flatMap(([ink, tint]) =>
+      ['bg', 'surface'].map((s): [string, string, Rgba] => [
+        ink,
+        `${tint} over ${s}`,
+        over(colours[tint], colours[s]),
+      ]),
+    );
+    expect(below(4.5, [...tinted, ['btn-text', 'btn', colours.btn]])).toEqual([]);
+  });
+
+  it('keeps the edges of inputs and the focus ring visible', () => {
+    const edges = ['border-strong', 'accent'];
+    expect(
+      below(3, edges.flatMap((edge) => surfaces.map((s): [string, string, Rgba] => [edge, s, colours[s]]))),
+    ).toEqual([]);
+  });
+});
+
+describe('theme and type rules', () => {
+  it('gives every colour token a light and a dark value', () => {
+    const single = declarations(tokensCss)
+      .filter(({ value }) => RAW_COLOUR.test(value) && !/light-dark\(/.test(value))
+      .map(({ property }) => property);
+    expect(PAIRS.length).toBeGreaterThan(15);
+    expect(single).toEqual([]);
+    expect(tokensCss).toMatch(/color-scheme:\s*light dark;/);
+  });
+
+  it('loads nothing from another host', () => {
+    expect(`${globalsCss}${tokensCss}${indexHtml}`).not.toMatch(/@import|https?:\/\/(?!www\.w3\.org)/);
+  });
+
+  it('uses monospace only for code, IDs and raw tool data', () => {
+    const users = [...globalsCss.matchAll(/([^{}]+)\{[^{}]*var\(--font-mono\)[^{}]*\}/g)].map((rule) =>
+      rule[1].trim(),
+    );
+    expect(users.sort()).toEqual([
+      '.agent-tool-block pre',
+      '.answer-prose code',
+      '.citation-chip',
+      '.library-source-id',
+    ]);
+  });
+
+  it('writes labels as words, not in spaced capitals', () => {
+    expect(globalsCss).not.toMatch(/text-transform|small-caps/);
+    expect(tokensCss).not.toMatch(/--tracking/);
   });
 });

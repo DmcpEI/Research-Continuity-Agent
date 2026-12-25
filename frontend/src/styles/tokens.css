@@ -1,49 +1,53 @@
 /*
  * The only place in the frontend where raw colours, sizes and durations live.
- * Components use these through var(); tokens.test.ts fails on any raw value elsewhere.
- * Rules and reasons: docs/DESIGN.md, section 3.
+ * Components use these through var(); tokens.test.ts fails on any raw value elsewhere and on any
+ * text colour under 4.5:1. Rules and reasons: docs/DESIGN.md, section 3.
  */
 :root {
-  color-scheme: dark;
+  /* Follows the system. To force a theme, set this property to `light` or `dark`. */
+  color-scheme: light dark;
 
-  /* Surfaces */
-  --bg: #0b0c10;
-  --surface: #13151b;
-  --raised: #1b1e27;
-  --border: #272b36;
-  --border-strong: #3a4050;
+  /* Surfaces: light-dark(light, dark) */
+  --bg: light-dark(#ffffff, #191c1c);
+  --surface: light-dark(#f1f3f2, #121414);
+  --raised: light-dark(#e6eae8, #242928);
+  --border: light-dark(#d9dddb, #323837);
+  --border-strong: light-dark(#7b8683, #6f7a77); /* edges of inputs */
 
   /* Text. Each is at least 4.5:1 on bg, surface and raised. */
-  --text: #e6e8ee;
-  --text-2: #a7adbb;
-  --text-3: #868d9e;
+  --text: light-dark(#16191a, #e9ecea);
+  --text-2: light-dark(#4c5553, #b3bcb9);
+  --text-3: light-dark(#5c6663, #919b98);
 
-  /* Accent: interactive and selected only */
-  --accent: #9d91ff;
-  --accent-solid: #6657e8;
-  --accent-soft: rgb(157 145 255 / 0.12);
-  --accent-line: rgb(157 145 255 / 0.4);
+  /* Accent: links, focus and what is selected */
+  --accent: light-dark(#0b5a6b, #7cc4d4);
+  --accent-soft: light-dark(rgb(11 90 107 / 0.1), rgb(124 196 212 / 0.1));
+  --accent-line: light-dark(rgb(11 90 107 / 0.4), rgb(124 196 212 / 0.4));
+
+  /* The one main button of a screen */
+  --btn: light-dark(#16191a, #e9ecea);
+  --btn-text: light-dark(#ffffff, #121414);
 
   /* Outcomes and health only */
-  --ok: #4cc38a;
-  --ok-soft: rgb(76 195 138 / 0.12);
-  --ok-line: rgb(76 195 138 / 0.4);
-  --warn: #e5a83b;
-  --warn-soft: rgb(229 168 59 / 0.12);
-  --warn-line: rgb(229 168 59 / 0.4);
-  --danger: #f47c74;
-  --danger-soft: rgb(244 124 116 / 0.12);
-  --danger-line: rgb(244 124 116 / 0.4);
+  --ok: light-dark(#1f6b43, #86c9a1);
+  --ok-soft: light-dark(rgb(31 107 67 / 0.1), rgb(134 201 161 / 0.1));
+  --ok-line: light-dark(rgb(31 107 67 / 0.4), rgb(134 201 161 / 0.4));
+  --warn: light-dark(#7a5000, #e0b25c);
+  --warn-soft: light-dark(rgb(122 80 0 / 0.1), rgb(224 178 92 / 0.1));
+  --warn-line: light-dark(rgb(122 80 0 / 0.4), rgb(224 178 92 / 0.4));
+  --danger: light-dark(#a8321f, #f0907f);
+  --danger-soft: light-dark(rgb(168 50 31 / 0.1), rgb(240 144 127 / 0.1));
+  --danger-line: light-dark(rgb(168 50 31 / 0.4), rgb(240 144 127 / 0.4));
 
-  /* Type */
-  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* Type: fonts that are already on the machine, nothing is downloaded */
+  --font-sans: 'Helvetica Neue', 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-quote: Charter, 'Iowan Old Style', Cambria, Georgia, serif; /* words from a source */
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; /* code, IDs, raw data */
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 14px;
   --fs-read: 16px;
   --fs-lg: 20px;
-  --tracking-caps: 0.06em;
 
   /* Space (4px base) */
   --s-half: 2px;
@@ -59,7 +63,7 @@
   --r-sm: 4px;
   --r-md: 8px;
   --r-full: 999px;
-  --shadow-float: 0 12px 32px rgb(0 0 0 / 0.4);
+  --shadow-float: 0 8px 24px light-dark(rgb(22 25 26 / 0.16), rgb(0 0 0 / 0.5));
 
   /* Motion */
   --t-fast: 120ms ease-out;

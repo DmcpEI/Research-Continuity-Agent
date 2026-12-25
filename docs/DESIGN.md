@@ -35,7 +35,7 @@ global stylesheet, `src/styles/globals.css`, 1,554 lines.
 
 What already works and should stay: the three-zone shell (rail, work area, side panel), the status
 bar as an instrument strip, IBM Plex as the typeface, the dark neutral base, the query trace idea,
-the outcome badge.
+the outcome badge. (Dated: the design agreed on 2026-12-25, section 3, replaces the first four.)
 
 ### Product problems seen while using it
 
@@ -64,69 +64,60 @@ the outcome badge.
 
 ## 3. Design system
 
+Rewritten 2026-12-25 for the direction agreed on the mock-up of every screen
+([docs/mockups/redesign.html](mockups/redesign.html), example data): **an annotated paper.** The
+page is white, the ink is near black, and the evidence sits next to the sentence it supports.
+
+- **Two voices, two typefaces.** RCA's words are sans serif; words quoted from a source are serif,
+  always. The reader can tell who is speaking without a label.
+- **One link colour, one marker.** The only strong colour on a page is the yellow marker, and it
+  only ever covers the passage that supports an answer.
+- **Text before boxes.** Questions are headings and answers are text. Space and a thin line separate
+  things; cards inside cards, pills and letter tiles are being removed (steps 58 to 61).
+- **Labels are words.** No spaced capitals, no monospace labels, no icon without a name.
+
 One file, `src/styles/tokens.css`, holds every value. Components use tokens only: a raw hex, a raw
 pixel size or a new radius in a component rule is a review failure. Plain CSS custom properties;
 no CSS framework.
 
 ### Colour
 
-Neutral surfaces carry the app. **One accent**, used only for things you can act on or that are
-selected. **Four outcome colours**, used only for outcomes and health, always with a label or icon
-so colour is never the only signal. Every text colour is at least 4.5:1 on every surface it sits on
-(ratios below are on background / surface / raised).
+Light and dark follow the system. Each colour is written once with both values,
+`--bg: light-dark(#ffffff, #191c1c)`, so a theme can never miss one. This needs Chrome 123,
+Safari 17.5 or Firefox 120 (all from the first half of 2024).
 
-```css
-:root {
-  /* surfaces */
-  --bg: #0b0c10;            /* app background */
-  --surface: #13151b;       /* panels, cards, inputs */
-  --raised: #1b1e27;        /* hover, selected row, menus */
-  --border: #272b36;        /* dividers */
-  --border-strong: #3a4050; /* inputs, focusable outlines at rest */
+| Token | For |
+|---|---|
+| `--bg` / `--surface` / `--raised` | the page / sidebar, panels, inputs / hover, menus |
+| `--border` / `--border-strong` | dividers / edges of inputs, at least 3:1 |
+| `--text` / `--text-2` / `--text-3` | main / secondary / captions |
+| `--accent`, `-soft`, `-line` | links, focus ring, what is selected |
+| `--btn` / `--btn-text` | the one main button of a screen |
+| `--ok`, `--warn`, `--danger`, each with `-soft`, `-line` | outcomes and health only, always with words |
 
-  /* text */
-  --text: #e6e8ee;          /* 16.0 / 14.9 / 13.6 */
-  --text-2: #a7adbb;        /* 8.7 / 8.1 / 7.4   secondary */
-  --text-3: #868d9e;        /* 5.9 / 5.5 / 5.0   captions, never below 12 px */
-
-  /* accent: interactive and selected only */
-  --accent: #9d91ff;        /* 7.4 / 6.9 / 6.3   links, citation markers, focus ring */
-  --accent-solid: #6657e8;  /* button fill; white text on it is 5.1:1 */
-  --accent-soft: rgb(157 145 255 / 0.12);
-
-  /* outcomes and health: nothing else may use these */
-  --ok: #4cc38a;            /* answered, connected */
-  --warn: #e5a83b;          /* unverified, degraded */
-  --danger: #f47c74;        /* request failed, destructive */
-  --neutral: var(--text-2); /* not found: a correct refusal is not a warning */
-  --ok-soft: rgb(76 195 138 / 0.12);
-  --warn-soft: rgb(229 168 59 / 0.12);
-  --danger-soft: rgb(244 124 116 / 0.12);
-}
-```
-
-Light theme is the same token names under `@media (prefers-color-scheme: light)`:
-`--bg #fbfbfc`, `--surface #ffffff`, `--raised #f2f3f6`, `--border #dfe2e8`, `--text #16181d`,
-`--text-2 #4d5361`, `--text-3 #636a79`, `--accent #5546d6`, `--ok #1a7f4e`, `--warn #8f5a00`,
-`--danger #c0352d` (all at least 4.5:1). It costs about 15 lines once components use tokens, and a
-paper reader next to a white PDF is the case for it. Do it last.
+Every text colour is at least 4.5:1 on every surface and tint it sits on, in both themes.
+`tokens.test.ts` computes it from the file, so a new value that is too pale fails the build.
 
 ### Type
 
-Keep IBM Plex Sans and IBM Plex Mono, served from `frontend/public/fonts` as `woff2` (weights 400
-and 600 for Sans, 400 and 500 for Mono) with a system-font fallback. No network request.
+Fonts that are already on the machine; nothing is downloaded and the page makes no request to
+another host. A computer without the first font uses the next one.
+
+| Token | Font | For |
+|---|---|---|
+| `--font-sans` | Helvetica Neue, Segoe UI, Roboto, Arial | RCA's own words |
+| `--font-quote` | Charter, Iowan Old Style, Cambria, Georgia | words quoted from a source |
+| `--font-mono` | the system's monospace | code, IDs, raw tool data |
 
 | Token | Size / line | Use |
 |---|---|---|
-| `--fs-xs` | 12 / 16 | captions, table headers, badges. The minimum. |
-| `--fs-sm` | 13 / 20 | controls, rows, chips, status bar |
+| `--fs-xs` | 12 / 16 | captions, table headers. The minimum. |
+| `--fs-sm` | 13 / 20 | controls, rows |
 | `--fs-md` | 14 / 20 | default UI text |
 | `--fs-read` | 16 / 26 | answers and questions; column capped at `68ch` |
 | `--fs-lg` | 20 / 28 | page titles |
 
-Weights: 400 and 600 only. **Mono is for data**: IDs, numbers, timings, model names, code. Labels,
-buttons and suggestions are Sans. Uppercase with letter-spacing is for section headers only
-(12 px, `0.06em`); today there are eight different letter-spacings.
+Weights: 400 and 600 only. Numbers that change or line up use `tabular-nums`, not monospace.
 
 ### Space, shape, depth
 
@@ -225,7 +216,7 @@ shape, so the pending block shows stages instead.
     trace in the same side-panel slot as Evidence. One layout learned once.
 12. **Replace window events with one small React context** for the active model and the pending
     flag. Removes four syncing effects in `StatusBar`.
-13. **Fonts served locally.** See Type.
+13. ~~Fonts served locally.~~ Done in step 57 with fonts already on the machine.
 
 ## 5. Anti-recommendations
 
@@ -266,7 +257,7 @@ browser at 1280×800, in both colour schemes once the light theme exists.
 | F7 | Library: titles, header "Add sources", drop target, skeleton rows, no meaningless dot | vitest; live upload of one PDF into a temp data directory |
 | F8 | Remove Settings link, new suggestions, textarea, title and favicon, "API unreachable" | vitest; live with the server stopped |
 | F9 | Agent screen on the shared parts; model/pending context replaces window events | Existing tests unchanged; live |
-| F10 | Light theme | Contrast script over both token sets |
+| F10 | **Done** in step 57. Light theme | Contrast test over both token sets |
 
 F3 and F4 come before plan step 6 in value: they are the difference between "cites" and "shows".
 Backend work these need: store uploaded PDFs under the data directory, not a
@@ -277,7 +268,6 @@ events (plan step 11, upgrades F5).
 
 1. ~~The graph: keep as a Library view, or delete with d3?~~ Deleted with d3 in step 56 (2026-12-25). The empty Settings
    page went too; a real one is planned.
-2. **Dark and light, or dark only?** I recommend both, following the system, as the last step.
-3. **Plex served from the repo** (four `woff2` files, about 100 kB, OFL licence), or drop Plex for
-   the system font and add no files?
+2. ~~Dark and light, or dark only?~~ Both, following the system (step 57).
+3. ~~Plex served from the repo, or system fonts?~~ System fonts, no files added (step 57).
 4. **May I add a frontend linter** (one dev dependency)? Not required for any step above.
