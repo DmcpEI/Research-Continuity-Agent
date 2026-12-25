@@ -60,18 +60,21 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 
 | Test split | Result | 95% interval |
 |---|---|---|
-| Answerable: answered, citing the expected paper | `26/28` (93%) | 77% to 98% |
+| Answerable: answered, citing the expected paper | `28/28` (100%) | 88% to 100% |
 | Answerable: cited answer whose reply says part is missing | `1/28` (4%) | 1% to 18% |
-| Answerable: refused | `1/28` (4%) | 1% to 18% |
+| Answerable: answered correctly (expected paper and an expected keyword) | `28/28` (100%) | 88% to 100% |
+| Answerable: refused | `0/28` (0%) | 0% to 12% |
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
-| When it answers: cites every expected paper | `26/27` (96%) | 82% to 99% |
+| When it answers: cites every expected paper | `28/28` (100%) | 88% to 100% |
+| Single-paper questions: answered, citing the expected paper | `26/26` (100%) | 87% to 100% |
+| Multi-paper questions: answered, citing every expected paper | `2/2` (100%) | 34% to 100% |
 | Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
-| Answer keyword hit rate (answerable, mean) | `0.644` | |
-| Time per question | mean `10.6 s`, median `9.6 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.774` | |
+| Time per question | mean `8.2 s`, median `7.9 s` | |
 
-Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none. Cited answers whose reply says part is missing: `cross-008`.
+Misses. Answerable refused: none. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: none. Cited without an expected keyword: none. Cited answers whose reply says part is missing: `para-001`.
 
-Run `20261216T110021Z`, commit `6196296`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261225T133406Z`, commit `2d5dae5`, corpus `2bb634275402380a`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Reading it:
@@ -81,26 +84,26 @@ Reading it:
   outcomes: there `jampacker-001` was refused and `review-002` and `autobag-004` were answered,
   and `pic2-009` was answered instead of `unverified`. So "answerable refused" is 2/28 or 3/28
   depending on the run, and a single-question change between runs is not evidence by itself.
-- **What changed since the previous scorecard** (run `20261215T181654Z`, commit `6ae39dc`): a
-  cited answer whose reply says part of what was asked is not in the papers now has its own
-  outcome, `partial`, and the row "cited answer whose reply says part is missing" (step 22, "A
-  reply that says part is missing" below). It is a subset of "answered, citing the expected
-  paper", which keeps its meaning. Nothing is refused or kept differently; 26/28 is back at the
-  value six of eight step 20 and step 21 runs gave (the previous run's `review-002` miss was a
-  reply without its citation marker, cited here).
-- **The misses:** `autobag-004` gets a reply that hedges, the facts check finds nothing in it that
-  answers, and RCA declines. `cross-004` uses the survey, from its own passages, but cites the
-  language-grounded dynamic scene graph paper and the survey, not SGVL, as in seven of the eight
-  step 20 and 21 runs. `cross-008` (not a miss; shown as "gap noted") gives the grocery bagging
-  paper's YOLO and VLM inputs and says the context does not detail AutoBag's inputs or how the
-  two papers' object identification differs.
+- **What changed since the previous scorecard** (run `20261216T110021Z`, commit `6196296`,
+  26/28): everything in release 1.6.0, chiefly how PDFs are read, which paper a question is
+  about, and when a hedged reply is kept. The same code on the library as it was read before
+  (corpus `51b6785c3405cb16`, run `20261225T133939Z`) gives 27/28: `moma-002` is refused there.
+  Which of the two runs to publish was decided before either: the library as this version reads
+  the PDFs, since that is what a new user gets.
+- **28/28 does not mean it is always right.** It is one run on 28 questions, and this split has been
+  run after most steps, so it is no longer unseen. "Correctly" here means that the expected paper
+  is cited and an expected keyword is in the reply. Papers and questions from others are harder:
+  85% on QASPER, and a number from a table is right in about half the cases (see
+  [All measurements](#all-measurements)).
+- **Partial:** `para-001` answers, cites the right paper, and says that part of what was asked is
+  not in it.
 - **Retrieval hit@5** comes from the same run (the top 5 of the final bundle), not from a
   separate ablation run; 33 of the 40 questions skip the rewrite as proper-noun queries.
 - **Not recorded as a fallback:** an empty model reply leaves no trace warning, so the scorecard
   cannot refuse a run that had one. This run had no empty reply. A reply cut off at the token
   limit is recorded since step 31 (`cut_off` per question) and the scorecard refuses a run with
-  one, or a run older than the field; this run predates it, so the next published card needs a
-  new run.
+  one, or a run older than the
+  field. This run had none.
 
 ---
 

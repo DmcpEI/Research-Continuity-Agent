@@ -19,21 +19,24 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 
 | Test split | Result | 95% interval |
 |---|---|---|
-| Answerable: answered, citing the expected paper | `26/28` (93%) | 77% to 98% |
+| Answerable: answered, citing the expected paper | `28/28` (100%) | 88% to 100% |
 | Answerable: cited answer whose reply says part is missing | `1/28` (4%) | 1% to 18% |
-| Answerable: refused | `1/28` (4%) | 1% to 18% |
+| Answerable: answered correctly (expected paper and an expected keyword) | `28/28` (100%) | 88% to 100% |
+| Answerable: refused | `0/28` (0%) | 0% to 12% |
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
-| When it answers: cites every expected paper | `26/27` (96%) | 82% to 99% |
+| When it answers: cites every expected paper | `28/28` (100%) | 88% to 100% |
+| Single-paper questions: answered, citing the expected paper | `26/26` (100%) | 87% to 100% |
+| Multi-paper questions: answered, citing every expected paper | `2/2` (100%) | 34% to 100% |
 | Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
-| Answer keyword hit rate (answerable, mean) | `0.644` | |
-| Time per question | mean `10.6 s`, median `9.6 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.774` | |
+| Time per question | mean `8.2 s`, median `7.9 s` | |
 
-Misses. Answerable refused: `autobag-004`. Answered without the expected citation: `cross-004`. Unanswerable answered: none. Expected paper not in the top 5: none. Cited answers whose reply says part is missing: `cross-008`.
+Misses. Answerable refused: none. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: none. Cited without an expected keyword: none. Cited answers whose reply says part is missing: `para-001`.
 
-Run `20261216T110021Z`, commit `6196296`, corpus `51b6785c3405cb16`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261225T133406Z`, commit `2d5dae5`, corpus `2bb634275402380a`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
-Beyond the scorecard:
+One run, on questions used throughout development, so read 28/28 as "rarely fails here", not as "always right". Harder tests, beyond the scorecard:
 
 | What | Result | Details |
 |---|---|---|
