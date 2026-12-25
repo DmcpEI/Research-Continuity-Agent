@@ -66,7 +66,7 @@ def test_the_turns_before_are_asked_once_and_kept_without_markers() -> None:
         )
 
     case = {"first_question": "First?", "between": ["Second?"]}
-    turns: dict[str, str] = {}
+    turns: dict[str, dict[str, str]] = {}
     history = conversation(case, turns, ask)
     assert [turn["content"] for turn in history] == ["First?", "Yes.", "Second?", "Yes."]
     assert conversation(case, turns, ask) == history

@@ -5,7 +5,7 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
-- Follow-up questions are understood (step 63c). "What are its limits?" searched for those words only, so many follow-ups were refused. The question is now written out from the conversation before the search ("What are the limits of SayPlan?"), and the answer shows it as "Read as: ...". If that loses a name, a number or a "not" you typed, or adds a name nobody mentioned, your own words are used instead. After a chat moves to another paper, "it" is the latest one. It takes about a second more, and only when there is a conversation. API: `trace.read_as` holds the written-out question, and `trace.stages` a stage `follow_up`. No migration.
+- Follow-up questions are understood (step 63c). "What are its limits?" searched for those words only, so many follow-ups were refused. The question is now written out from the conversation before the search ("What are the limits of SayPlan?"), and the answer shows it as "Read as: ...". If that loses a name, a number or a "not" you typed, or adds a name nobody mentioned, your own words are used instead, searched with your last question when they name nothing. After a chat moves to another paper, "it" is the latest one. It takes about a second more, and only when there is a conversation. API: `trace.read_as` holds the written-out question, and `trace.stages` a stage `follow_up`; a user turn in `messages` can carry `read_as`, which the app sends. No migration.
 - `eval/followups.json` and `eval/run_followups.py` measure follow-ups; results in docs/EVAL.md.
 
 ## [1.6.0] - 2026-12-25

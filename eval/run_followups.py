@@ -54,7 +54,7 @@ def load_cases(split: str) -> list[dict[str, Any]]:
 
 
 def conversation(
-    case: dict[str, Any], turns: dict[str, str], ask: Callable[..., GeneratedAnswer]
+    case: dict[str, Any], turns: dict[str, dict[str, str]], ask: Callable[..., GeneratedAnswer]
 ) -> list[dict[str, str]]:
     """The turns before the follow-up, without citation markers, as the app sends them. An answer
     is made once and kept in turns, under the questions that led to it."""
@@ -64,10 +64,13 @@ def conversation(
         asked = f"{asked}\n{question}".strip()
         if asked not in turns:
             reply = ask(question, conversation_messages=list(history))
-            turns[asked] = GenerateFlow._strip_citation_markers(reply.answer)
+            turns[asked] = {
+                "answer": GenerateFlow._strip_citation_markers(reply.answer),
+                "read_as": (reply.trace.read_as if reply.trace else None) or "",
+            }
         history += [
-            {"role": "user", "content": question},
-            {"role": "assistant", "content": turns[asked]},
+            {"role": "user", "content": question, "read_as": turns[asked]["read_as"]},
+            {"role": "assistant", "content": turns[asked]["answer"]},
         ]
     return history
 
@@ -114,8 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cases = load_cases(args.split)
-    if args.ceiling:  # these two have no golden question of their own
-        cases = [case for case in cases if case["kind"] not in ("other", "moved")]
+    if args.ceiling:  # the others have no golden question of their own
+        cases = [case for case in cases if case["stands_for"]]
     flow = GenerateFlow(settings=Settings())
     turns_path = args.turns or args.output.with_name(f"followup_turns_{args.split}.json")
     turns = json.loads(turns_path.read_text("utf-8")) if turns_path.exists() else {}

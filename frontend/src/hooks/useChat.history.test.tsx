@@ -36,6 +36,22 @@ describe('toApiHistory', () => {
     ]);
   });
 
+  it('says how a question was read, when its answer holds that', () => {
+    const answered = (id: string, trace: Message['trace']): Message => ({ ...reply(id, 'It fails.', 'answered'), trace });
+
+    expect(
+      toApiHistory([
+        user('u1', 'Shorter please'),
+        { id: 's1', role: 'system', content: 'Switched to qwen3.5:4b', timestamp: at },
+        answered('a1', { read_as: 'What are the limits of SayPlan?' }),
+        user('u2', 'What is SayPlan?'),
+        answered('a2', null),
+        user('u3', 'Why?'),
+        answered('a3', { read_as: ['damaged'] }),
+      ]).map((turn) => turn.read_as),
+    ).toEqual(['What are the limits of SayPlan?', undefined, undefined, undefined, undefined, undefined]);
+  });
+
   it('keeps messages saved before outcomes existed', () => {
     const old: Message = { id: 'a0', role: 'assistant', content: 'Old answer.', grounded: true, timestamp: at };
 

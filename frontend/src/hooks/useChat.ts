@@ -54,7 +54,15 @@ export function toApiHistory(messages: Message[]): ApiChatMessage[] {
       return !(message.role === 'user' && next !== undefined && isFailedRequest(next));
     })
     // Without passage ids: the model would copy them for passages it is not shown this time.
-    .map(({ role, content }) => ({ role: role as 'user' | 'assistant', content: stripCitationMarkers(content) }));
+    // With how a question was read: "Shorter please" alone does not say what "it" is next.
+    .map(({ role, content }, index, turns) => {
+      const readAs = role === 'user' ? turns[index + 1]?.trace?.read_as : undefined;
+      return {
+        role: role as 'user' | 'assistant',
+        content: stripCitationMarkers(content),
+        ...(typeof readAs === 'string' && readAs.trim() ? { read_as: readAs } : {}),
+      };
+    });
 }
 
 type UseChatArgs = {

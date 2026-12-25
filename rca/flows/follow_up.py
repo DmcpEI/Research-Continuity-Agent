@@ -37,41 +37,60 @@ FOLLOW_UP_SCHEMA = {
 # Seen: "And how does ViLaIn do it?" written out as "How does ViLaIn find thin ice?".
 EXAMPLE_WORDS = {"frostnet", "icepilot", "ice", "snow", "glacier", "thin"}
 
+_KINDS = "(papers?|methods?|systems?|models?|approach(es)?)"
+# Questions about more than one paper; not "compare with X", "both a camera and an arm".
 _SEVERAL = re.compile(
-    r"\b(both|former|latter|compared?|(the|these|those) (first|second|two|others?)\b(?! \w+s\b)"
-    r"|of (them|the(se)? (two )?(papers|methods|systems|models)))\b",
+    r"\b(either|neither|former|latter|in common|both(?!( \w+){1,4} and\b)|compared?(?! (with|to)\b)"
+    r"|differ(s|ent|ences?)?(?! from\b)|(between|of) (them|these|those|the two)"
+    rf"|of the {_KINDS}|the (first|second|other) (one|{_KINDS})"
+    rf"|(the|these|those) two(?= {_KINDS}\b|\W*$)"
+    rf"|which (one |{_KINDS} )?(is|was|works|performs|does) (\w+er|best|more|less))\b",
     re.IGNORECASE,
 )
 # "what about moo?", "how does sgvl do it?": what is asked about, however it is typed.
 _ASKED_ABOUT = re.compile(
     r"\b(?:about|does|did)\s+(?!(?:the|a|an|it|its|they|their|them|he|she|his|her|this|that|these"
-    r"|those|there|one|you|we|i|my|your|our|any|each|both|all|some|such|same)\b)([^\W\d_]\w+)",
+    r"|those|there|one|you|we|i|my|your|our|each|both|all|such|same|either|neither|not|no|using"
+    r"|how|why|when|if|others?|any\w*|every\w*|some\w*)\b)([^\W\d_][^\W_]+)",
     re.IGNORECASE,
 )
 _TURN_CHARS = 800
 _LONG_QUESTION = 12  # words
-_LEANS = re.compile(
+_POINTS_BACK = re.compile(
     r"\b(it|its|they|their|theirs|them|this|that|these|those|there|he|his|she|her|one|ones|same"
     r"|above|former|latter|both|two|first|second|other|others"
-    r"|the (author|paper|survey|study|work|method|approach|system|model)s?)\b"
-    r"|^\W*(and|but|so|or|also|then|(what|how) about)\b",
+    r"|the (author|paper|survey|study|work|method|approach|system|model)s?)\b",
     re.IGNORECASE,
 )
+_GOES_ON = re.compile(r"^\W*(and|but|so|or|also|then|(what|how) about)\b", re.IGNORECASE)
 _WORD = re.compile(r"\d+(?:\.\d+)+|[^\W_]+")  # "4.5" is one number
 _SENTENCE_END = re.compile(r"[.!?:]\s")
-_NEGATION = re.compile(r"\b(not|no|never|without|cannot)\b|n['’]t\b", re.IGNORECASE)
+_NEGATION = re.compile(
+    r"\b(not|no|never|without|cannot|(ca|wo|do|does|did|is|are|was|were|could|should|has|have)nt)\b"
+    r"|n['’]t\b",
+    re.IGNORECASE,
+)
+# "No, what are its limits?", "I don't get it": no "not" that the question needs.
+_NO_NEGATION = re.compile(
+    r"^\W*no\b(?=\W*[,.!;])|\bi (don['’]?t|do not) (get|understand)\b", re.IGNORECASE
+)
 _NUMBERS = "zero one two three four five six seven eight nine ten".split()
-_NO_NAMES = {"i", "ok", "tldr"}
+_NO_NAMES = {"i", "ok", "tldr", "tl", "dr", "eli5", "pdf"}
 
 Turn = tuple[str, str]  # "user" or "assistant", and what was said
 
 
-def conversation_turns(messages: Sequence[dict[str, str]] | None) -> list[Turn]:
-    """The turns a client sent, without empty ones and unknown roles."""
+def conversation_turns(
+    messages: Sequence[dict[str, str]] | None, written_out: bool = False
+) -> list[Turn]:
+    """The turns a client sent, without empty ones and unknown roles. Written out: a question the
+    app showed as "Read as: ..." is that one, so "Shorter please" says what it was about."""
     turns = []
     for item in messages or []:
         role = str(item.get("role", "")).strip().lower()
         content = str(item.get("content", "")).strip()
+        if written_out and role == "user" and content:
+            content = str(item.get("read_as") or "").strip() or content
         if role in {"user", "assistant"} and content:
             turns.append((role, content))
     return turns
@@ -80,7 +99,9 @@ def conversation_turns(messages: Sequence[dict[str, str]] | None) -> list[Turn]:
 def may_lean_on_conversation(question: str) -> bool:
     """False only for a long question without a word that points back: it is clear on its own, and
     sending it could only change it."""
-    return len(question.split()) < _LONG_QUESTION or _LEANS.search(question) is not None
+    return len(question.split()) < _LONG_QUESTION or bool(
+        _POINTS_BACK.search(question) or _GOES_ON.search(question)
+    )
 
 
 def recent_turns(question: str, turns: list[Turn]) -> list[Turn]:
@@ -91,7 +112,9 @@ def recent_turns(question: str, turns: list[Turn]) -> list[Turn]:
     if not asked:
         return turns[-1:]
     last = turns[asked[-1]][1]
-    clear_alone = _names_something(last, turns) or not may_lean_on_conversation(last)
+    clear_alone = _names_something(last, turns) or not (
+        len(last.split()) <= 4 or _POINTS_BACK.search(last)
+    )
     if len(asked) > 1 and (not clear_alone or _SEVERAL.search(question)):
         return turns[asked[-2] :]
     return turns[asked[-1] :]
@@ -121,7 +144,8 @@ def _plain(word: str) -> str:
     word = word.casefold()
     if word in _NUMBERS:
         return str(_NUMBERS.index(word))
-    return word.removesuffix("s")  # "VLMs" is no other name than "VLM"
+    # "VLMs" is no other name than "VLM"; the "S" of ViT-S stays.
+    return word.removesuffix("s") or word
 
 
 def _is_coded(word: str) -> bool:
@@ -171,7 +195,9 @@ def _coded_in_small_letters(question: str, turns: list[Turn]) -> set[str]:
         for _, content in turns
         if not _is_shouted(content)
         for word in _WORD.findall(content)
-        if _is_coded(word) and (len(word) > 3 or not word.isupper() or _plain(word) in asked_about)
+        if word[0].isalpha()  # "2" in an answer makes no number of "the two"
+        and _is_coded(word)
+        and (len(word) > 3 or not word.isupper() or _plain(word) in asked_about)
     }
     return _words(question) & coded
 
@@ -185,9 +211,11 @@ def keeps_meaning(question: str, clear: str, turns: list[Turn]) -> bool:
     """Whether every name and number the user typed is still there, and a "not" if there was one.
     ponytail: a name in small letters is known when the conversation writes it like one, or by its
     place in the question ("what about moo?"); in another place it can get lost."""
-    typed = _names(question) | _coded_in_small_letters(question, turns) | _asked_about(question)
-    negated = bool(_NEGATION.search(question))
-    return typed <= _words(clear) and (not negated or bool(_NEGATION.search(clear)))
+    typed, words = _names(question) | _coded_in_small_letters(question, turns), _words(clear)
+    # "What about testing?" is kept by "How was it tested?".
+    asked_about = all(any(w.startswith(a[:4]) for w in words) for a in _asked_about(question))
+    negated = _NEGATION.search(_NO_NEGATION.sub("", question))
+    return typed <= words and asked_about and (not negated or bool(_NEGATION.search(clear)))
 
 
 def invents(question: str, clear: str, turns: list[Turn]) -> bool:

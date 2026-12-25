@@ -207,6 +207,7 @@ def test_a_question_about_the_chat_stays_one_and_no_other_becomes_one() -> None:
             "Which heuristic keeps a pile flat and compact from the loading direction of a robot arm?",
             False,
         ),
+        ("And how is the scene graph of a robot kept up to date on long trips?", True),
         ("How do both handle cases where the gripper drops a porous box while packing?", True),
         ("Which of the papers reports better results on real robots with many boxes?", True),
     ],
@@ -230,6 +231,16 @@ def test_only_a_long_question_without_a_pointer_back_is_left_alone(question, sen
         ("Is LLMPack used?", "Does BoxBot use LLM-Pack?", True),
         ("And what about moo?", "How does BoxBot pack?", False),
         ("And what about moo?", "How does Moo pack?", True),
+        ("What about testing?", "How was BoxBot tested?", True),
+        ("What about using two arms?", "Can BoxBot use two arms?", True),
+        ("Does anything go wrong?", "What goes wrong with BoxBot?", True),
+        ("How do the two compare?", "How do CrateNet and BoxBot compare?", True),
+        ("How does box bot fail?", "How does BoxBot fail?", True),
+        ("Does it use ViT-S?", "Does BoxBot use ViT-B?", False),
+        ("TL;DR?", "What is BoxBot in short?", True),
+        ("which boxes cant it pack?", "Which boxes can BoxBot pack?", False),
+        ("No, what are its limits?", "What are the limits of BoxBot?", True),
+        ("I don't get it", "How does BoxBot pack, explained?", True),
         ("What about the results?", "How well does BoxBot pack?", True),
         ("How does it do that?", "How does BoxBot pack porous boxes?", True),
         ("WHAT ARE ITS LIMITS?", "What are the limits of BoxBot?", True),
@@ -243,7 +254,10 @@ def test_only_a_long_question_without_a_pointer_back_is_left_alone(question, sen
     ],
 )
 def test_names_numbers_and_a_not_of_the_user_are_kept(question, clear, kept) -> None:
-    turns = [("user", "How does CrateNet pack?"), ("assistant", "BoxBot is like CrateNet.")]
+    turns = [
+        ("user", "How does CrateNet pack?"),
+        ("assistant", "BoxBot is like it: 1. in 2 steps."),
+    ]
     assert keeps_meaning(question, clear, turns) is kept
 
 
@@ -361,6 +375,69 @@ BOXBOT = [("user", "How does BoxBot pack?"), ("assistant", "BoxBot stacks.")]
 )
 def test_the_model_sees_what_the_question_can_lean_on_and_no_more(before, question, seen) -> None:
     assert recent_turns(question, before) == (before if seen is None else seen)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How do the two compare?",
+        "How do they differ?",
+        "How do the two papers differ?",
+        "What do these two methods have in common?",
+        "What is the difference between them?",
+        "What's the difference?",
+        "Which one is better?",
+        "Which is faster?",
+        "Which of those needs a camera?",
+        "Does either handle failures?",
+    ],
+)
+def test_a_comparison_sees_both_papers(question) -> None:
+    turns = [*SAYPLAN, *BOXBOT]
+    assert recent_turns(question, turns) == turns
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How does it compare with EP-FFD?",
+        "Why does it need both a camera and a gripper?",
+        "What is the first step?",
+        "What is the other arm for?",
+        "How does it differ from ViLaIn?",
+    ],
+)
+def test_a_question_about_one_paper_sees_only_the_last(question) -> None:
+    assert recent_turns(question, [*SAYPLAN, *BOXBOT]) == BOXBOT
+
+
+def test_a_paper_named_in_plain_words_is_the_latest_one() -> None:
+    last = [("user", "What about the stable bin packing paper?"), ("assistant", "It stacks.")]
+    assert recent_turns("What are its limits?", [*SAYPLAN, *last]) == last
+
+
+def test_how_the_app_read_a_question_stands_for_it_in_the_conversation() -> None:
+    messages = [
+        *ABOUT_BOXBOT,
+        {"role": "user", "content": "Does it use GPT-4?", "read_as": "Does BoxBot use GPT-4?"},
+        {"role": "assistant", "content": "Yes, for planning.", "read_as": "ignored"},
+    ]
+    model = Model("What are the limits of BoxBot?")
+    ask("What are its limits?", model, messages)
+    seen = model.asked_out[0][-1].content
+    assert "User: Does BoxBot use GPT-4?" in seen and "porous" not in seen
+    assert "ignored" not in seen
+    # The answer prompt keeps what was typed.
+    assert "- User: Does it use GPT-4?" in model.prompts[-1]
+
+
+def test_a_single_capital_s_does_not_break_the_chat() -> None:
+    # Was an IndexError for this question and every later one.
+    messages = [*ABOUT_BOXBOT, {"role": "user", "content": "Does it use ViT-S?"}]
+    messages.append({"role": "assistant", "content": "Yes."})
+    result, _ = ask("What are its limits?", Model("What are the limits of BoxBot?"), messages)
+    assert result.trace.read_as == "What are the limits of BoxBot?"
+    ask("Does it use ViT-S?", Model("Does BoxBot use a ViT?"))
 
 
 def test_a_name_typed_in_small_letters_is_searched_alone_when_the_model_loses_it() -> None:

@@ -2800,8 +2800,9 @@ be refused. Before and after get the same conversation. qwen3.5:4b, 25 golden pa
 Single runs: an earlier version of the same prompts got 44 of the first 49 dev questions, this one 42, and two of the questions that
 differ were written out word for word the same, so a difference of two says nothing.
 
-The test half was run once, when the design seemed settled. The checks were made stricter afterwards (below). That changes how two test
-questions are read, one wrong before and right on asking again; the three third questions were asked again too, with the same result.
+The test half was run once, when the design seemed settled. The checks were made stricter afterwards (below). That changes how three test
+questions are read. Asked again with the third questions of a chat, one more is right ("Can you explain that more simply?") and one less
+("What happens when that planner returns an error?", read right, answered without a citation), so 25 stands.
 One test question got worse: "How does it turn different product descriptions into one label?" was answered and is now refused. Of the
 first 42 dev questions, the golden questions they stand for get 35 right when asked in full. The extra call takes 1.0 s (median). The median
 answer takes about 2.5 s longer, also because more questions get an answer, and a refusal at the rerank gate takes under a second.
@@ -2809,8 +2810,10 @@ answer takes about 2.5 s longer, also because more questions get an answer, and 
 What the model writes is checked, because each of these was seen: the paper asked about swapped for the last one, also when typed in small
 letters ("how does sgvl do it?"); a name or the subject of the prompt's own examples copied into the question. Found in the running app
 after the test run: with the last two exchanges in the prompt, "it" was read as the earlier paper in 20 of 24 chats that had moved on to
-another. The model now sees the last exchange only, and the one before it when the last question does not say what it is about: 24 of 24.
-Still wrong: "it" after a question the library did not answer goes back to the paper before.
+another. The model now sees the last exchange only, with its question as it was read, and the one before it for a comparison or when the last
+question does not say what it is about: 24 of 24. Tried on three papers each, 36 of 36 short follow-ups ("What about testing?", "TL;DR?")
+and 10 of 12 comparisons ("How do they differ?") hold the right names.
+Still wrong: "Which one is better?" is sometimes left as it is, one question the papers do not answer now gets a reply that says so, and "it" after a question the library did not answer goes back to the paper before.
 
 Which question the answer prompt gets was chosen on the first 49 dev questions: the user's own words 39, the written-out question 42, both
 44. With the written-out question alone, "Shorter please" lost its "shorter".

@@ -897,7 +897,7 @@ Rules:
     ) -> tuple[str, str]:
         """The question as it is clear without the conversation, and what to search with. Both are
         the user's words when there is no conversation or the question does not lean on it."""
-        turns = conversation_turns(messages)
+        turns = conversation_turns(messages, written_out=True)
         if not turns or not may_lean_on_conversation(query):
             return query, query
         started = perf_counter()

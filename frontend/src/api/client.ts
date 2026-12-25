@@ -45,6 +45,7 @@ export type ApiChatResponse = {
 export type ApiChatMessage = {
   role: 'user' | 'assistant';
   content: string;
+  read_as?: string; // how the server read this question (trace.read_as of its answer)
 };
 
 export type ApiAgentToolCall = {
