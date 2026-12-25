@@ -121,7 +121,9 @@ class IngestFlow:
         self.git_extractor = git_extractor or GitExtractor()
         self.experiment_extractor = experiment_extractor or ExperimentExtractor()
 
-    def ingest_path(self, path: str | Path) -> IngestResult:
+    def ingest_path(self, path: str | Path, source_id: str | None = None) -> IngestResult:
+        """Add a file, or the newer version of one. `source_id` says which source it belongs to
+        when the caller knows; otherwise its path, name and text tell."""
         source_path = Path(path)
         payload = self._extract(source_path)
         payload = _valid_unicode(payload)
@@ -141,6 +143,7 @@ class IngestFlow:
             # Step 41t (6c051f6) stored the hash of the text with its headers rebuilt.
             text_hashes=(content_sha256, self._content_sha256(payload["content"])),
             text_extractor=payload["metadata"].get("text_extractor"),
+            known_id=source_id,
         )
         if (
             resolution.ingest_status is IngestStatus.unchanged
@@ -349,13 +352,18 @@ class IngestFlow:
         file_sha256: str | None,
         text_hashes: tuple[str, ...],
         text_extractor: str | None = None,
+        known_id: str | None = None,
     ) -> ResolvedSource:
         source_path_str = str(source_path)
-        own, matched_by = self._own_revision(source_path, ingest_name, kind)
+        if known_id is not None:
+            history = self.graph_store.list_source_revisions(known_id)
+            own, matched_by = history[-1] if history else None, "source_id"
+        else:
+            own, matched_by = self._own_revision(source_path, ingest_name, kind)
 
         # The same bytes or text. A file with a source of its own is only compared with that
         # one: another note may have said the same, and this file's text still belongs here.
-        source_id = own.source_id if own is not None else None
+        source_id = own.source_id if own is not None else known_id
         file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, source_id)
         if file_match is not None:
             should_record = (
@@ -386,9 +394,9 @@ class IngestFlow:
                     True,
                 )
 
-        if own is not None:
+        if source_id is not None:
             return ResolvedSource(
-                source_id=own.source_id,
+                source_id=source_id,
                 ingest_status=IngestStatus.updated,
                 matched_by=matched_by,
                 matched_revision=own,

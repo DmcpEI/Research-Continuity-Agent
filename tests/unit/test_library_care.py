@@ -211,3 +211,26 @@ def test_a_database_in_use_is_copied_whole(library: Library, tmp_path: Path) -> 
 def test_an_empty_library_can_be_backed_up(library: Library, tmp_path: Path) -> None:
     again = restore(library, library.client.get("/library/backup").content, tmp_path)
     assert again.client.get("/sources").json() == []
+
+
+@pytest.mark.parametrize("has_history", [True, False])
+def test_reading_again_never_adds_a_second_paper(library: Library, has_history: bool) -> None:
+    """Papers added long ago have no history, or a file name that is not the one of their id. Read
+    again they were taken for new papers, so the library held them twice."""
+    paper = library.add("bags.pdf", BAGS)
+    moved = library.data / "uploads" / "another name.pdf"
+    next(library.data.glob("uploads/*.pdf")).rename(moved)
+    library.store.set_metadata_field(paper, "latest_path", str(moved))
+    with sqlite3.connect(library.settings.graph_db_path) as db:
+        if has_history:  # with the text as an older reader gave it
+            db.execute("UPDATE source_revisions SET file_sha256 = 'x', content_sha256 = 'y'")
+        else:
+            db.execute("DELETE FROM source_revisions")
+    library.forget_reader(paper)
+
+    answer = library.reread(paper)
+
+    assert (answer.json()["source_id"], answer.json()["ingest_status"]) == (paper, "updated")
+    assert [row["id"] for row in library.client.get("/sources").json()] == [paper]
+    assert not library.source(paper)["outdated"]
+    assert library.reread(paper).json()["ingest_status"] == "unchanged"

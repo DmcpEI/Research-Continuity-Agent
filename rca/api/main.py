@@ -864,7 +864,9 @@ def create_app(
         path = source_pdf(payload.source_id)
         try:
             with ingest_turn():
-                return ingester.ingest_path(path).model_dump(mode="json")
+                # Told which paper it is: one added long ago has no history to find it by.
+                result = ingester.ingest_path(path, source_id=payload.source_id)
+                return result.model_dump(mode="json")
         except (EmptyDocumentError, UnreadablePDFError) as exc:
             raise HTTPException(status_code=422, detail=exc.for_file(path.name)) from exc
 
