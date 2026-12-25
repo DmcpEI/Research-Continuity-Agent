@@ -18,7 +18,7 @@ export function OpenPdfInNewTabButton({ sourceId }: OpenPdfInNewTabButtonProps) 
   return (
     <button
       type="button"
-      className="right-panel-open-tab-btn"
+      className="source-panel-open-tab-btn"
       onClick={() => window.open(url, '_blank')}
       title="Open PDF in new tab"
       aria-label="Open PDF in new tab"

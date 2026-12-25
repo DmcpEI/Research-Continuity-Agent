@@ -38,7 +38,6 @@ export type ApiChatResponse = {
   cut_off?: boolean; // the model stopped at the token limit (absent from older servers)
   named_paper?: NamedPaper | null; // how a description in the question was read (step 54)
   missing_papers?: string[]; // papers the question names that no stored title matches (step 55)
-  active_source_ids?: string[];
   model?: string;
   trace: Record<string, unknown> | null;
 };

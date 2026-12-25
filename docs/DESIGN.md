@@ -199,7 +199,7 @@ shape, so the pending block shows stages instead.
    the API already sends. Clicking a number scrolls to and flashes that passage in the side panel
    (`--t-slow`). This is the product claim made visible, and it is the screenshot for the README.
 2. **Side panel becomes Evidence, not Graph.** Default tab: the passages behind the selected
-   answer, then "Open PDF". Remove "Concepts". Decide the graph separately (question 1 below).
+   answer, then "Open PDF". The graph and "Concepts" are gone (step 56).
 3. **An honest pending state.** Now: elapsed seconds and the typical time for this model, plus
    Stop. With plan step 11 (stage events from the server): the real stage list, each with its
    time as it finishes. Never a timer-driven fake.
@@ -257,10 +257,10 @@ browser at 1280×800, in both colour schemes once the light theme exists.
 
 | # | Step | Proof |
 |---|---|---|
-| F1 | **Done.** `tokens.css`; snap `globals.css` to it; delete Tailwind; one `:focus-visible` rule; reduced motion. Local fonts moved to after question 3; graph labels (SVG, 9 px) and graph colours wait for question 1. | `tokens.test.ts` (colours, scaled properties incl. `font`, `animation*` and `transition*`, colour literals in components; fails on the old files). Browser audit of Chat, Library and Agent: every HTML text element at least 4.5:1, smallest 12 px, focus ring present. Before: 34 text elements under 4.5:1 on Agent, smallest 9.9 px |
+| F1 | **Done.** `tokens.css`; snap `globals.css` to it; delete Tailwind; one `:focus-visible` rule; reduced motion. Local fonts moved to after question 3; the graph was removed in step 56. | `tokens.test.ts` (colours, scaled properties incl. `font`, `animation*` and `transition*`, colour literals in components; fails on the old files). Browser audit of Chat, Library and Agent: every HTML text element at least 4.5:1, smallest 12 px, focus ring present. Before: 34 text elements under 4.5:1 on Agent, smallest 9.9 px |
 | F2 | Reading column, 16 px answers, alignment rules, answer without nested cards | Screenshot; measured line length ≤ 75 characters |
 | F3 | Numbered inline citations, source list with title and excerpt | vitest: marker `[[chk:..]]` renders link "1" and the excerpt; no " ." left behind |
-| F4 | Evidence tab in the side panel; missing-PDF message; remove Concepts | vitest for empty, loaded and missing-file states; live check with the affected source |
+| F4 | Evidence tab in the side panel; missing-PDF message | vitest for empty, loaded and missing-file states; live check with the affected source |
 | F5 | Pending block with elapsed time and Stop (client side; aborts the fetch) | vitest with fake timers; live |
 | F6 | Trace as timing bars | vitest: bar widths sum to 100% |
 | F7 | Library: titles, header "Add sources", drop target, skeleton rows, no meaningless dot | vitest; live upload of one PDF into a temp data directory |
@@ -275,8 +275,8 @@ events (plan step 11, upgrades F5).
 
 ## 7. Questions for you
 
-1. **The graph: keep as a Library view, or delete with d3?** I would delete it. It is 283 lines and
-   the whole of d3 for a picture that answers nothing. Keep it only if you use it.
+1. ~~The graph: keep as a Library view, or delete with d3?~~ Deleted with d3 in step 56 (2026-12-25). The empty Settings
+   page went too; a real one is planned.
 2. **Dark and light, or dark only?** I recommend both, following the system, as the last step.
 3. **Plex served from the repo** (four `woff2` files, about 100 kB, OFL licence), or drop Plex for
    the system font and add no files?

@@ -439,13 +439,13 @@ Pass criteria notation:
 - Input: very long IDs
 - Expected: chip layout wraps/scrolls without overlapping input bar or truncating entire row
 
-7. `CIT-007` (P0) Citation click drives right-panel source state
+7. `CIT-007` (P0) Citation click opens the source panel
 - Input: click a citation chip in assistant message
-- Expected: right panel switches to Source tab and loads corresponding PDF endpoint
+- Expected: the source panel opens with the corresponding PDF endpoint, also on a second click and after closing it
 
 8. `CIT-008` (P0) Unknown source returns graceful empty/error state
 - Input: valid-format but non-existent source ID
-- Expected: right panel shows controlled "not found / unavailable" state; app remains interactive
+- Expected: the source panel shows controlled "not found / unavailable" state; app remains interactive
 
 9. `CIT-009` (P1) Keyboard accessibility for citation chips
 - Input: tab to chip, press Enter/Space

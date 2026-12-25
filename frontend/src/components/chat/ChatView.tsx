@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ConversationList } from './ConversationList';
 import { MessageThread } from './MessageThread';
+import { SourcePanel } from '../viewer/SourcePanel';
 import { ANSWER_LENGTHS } from './answerLength';
 import { type Message, type MessagesByConversation, useChat } from '../../hooks/useChat';
 import { useSources } from '../../hooks/useSources';
@@ -23,8 +24,6 @@ export type Conversation = {
 };
 
 type ChatViewProps = {
-  onCitationClick?: (sourceId: string | null) => void;
-  onGraphFocusChange?: (sourceIds: string[]) => void;
   // The server's RCA_ANSWER_LENGTH (from /status), shown until the reader picks a length.
   defaultAnswerLength?: AnswerLength;
 };
@@ -108,7 +107,7 @@ export function dropLegacySeeds(
   );
 }
 
-export function ChatView({ onCitationClick, onGraphFocusChange, defaultAnswerLength }: ChatViewProps) {
+export function ChatView({ defaultAnswerLength }: ChatViewProps) {
   const [conversations, setConversations] = useState<Conversation[]>(() => [makeConversation()]);
   // Set when the last save of the chat history failed (browser storage full or blocked).
   const [storageFull, setStorageFull] = useState(false);
@@ -165,6 +164,13 @@ export function ChatView({ onCitationClick, onGraphFocusChange, defaultAnswerLen
     setActiveConversationId(nextConversation.id);
   };
 
+  const forgetSelectedSource = (conversationId: string) =>
+    setSelectedSourceByConversation((previous) => {
+      const next = { ...previous };
+      delete next[conversationId];
+      return next;
+    });
+
   const handleDeleteConversation = (conversationId: string) => {
     setConversations((previous) => previous.filter((conversation) => conversation.id !== conversationId));
     setMessagesByConversation((previous) => {
@@ -172,11 +178,7 @@ export function ChatView({ onCitationClick, onGraphFocusChange, defaultAnswerLen
       delete next[conversationId];
       return next;
     });
-    setSelectedSourceByConversation((previous) => {
-      const next = { ...previous };
-      delete next[conversationId];
-      return next;
-    });
+    forgetSelectedSource(conversationId);
 
     const remaining = computedConversations.filter((conversation) => conversation.id !== conversationId);
     if (remaining.length === 0) {
@@ -296,40 +298,27 @@ export function ChatView({ onCitationClick, onGraphFocusChange, defaultAnswerLen
     );
   }, [activeConversationId, computedConversations]);
 
+  // A source removed in the Library closes in every conversation that had it open.
   useEffect(() => {
-    onCitationClick?.(activeSelectedSourceId);
-  }, [activeSelectedSourceId, onCitationClick]);
-
-  useEffect(() => {
-    const citedSourceIds = activeMessages
-      .filter((message) => message.role === 'assistant')
-      .flatMap((message) => [
-        ...(message.activeSourceIds ?? []),
-        ...(message.citations?.map((citation) => citation.source_id) ?? []),
-      ]);
-
-    const focusSourceIds = Array.from(
-      new Set(
-        [activeSelectedSourceId, ...citedSourceIds].filter(
-          (sourceId): sourceId is string => Boolean(sourceId),
-        ),
-      ),
-    );
-
-    onGraphFocusChange?.(focusSourceIds);
-  }, [activeMessages, activeSelectedSourceId, onGraphFocusChange]);
+    const handler = (event: Event) => {
+      const removed = (event as CustomEvent<string>).detail;
+      setSelectedSourceByConversation((previous) =>
+        Object.fromEntries(Object.entries(previous).filter(([, sourceId]) => sourceId !== removed)),
+      );
+    };
+    window.addEventListener('rca-source-removed', handler);
+    return () => window.removeEventListener('rca-source-removed', handler);
+  }, []);
 
   // Stable between renders, so the memoised answers do not re-render for every draft token.
   const handleCitationClick = useCallback(
     (sourceId: string) => {
-      const normalizedSourceId = toPaperSourceId(sourceId);
       setSelectedSourceByConversation((previous) => ({
         ...previous,
-        [activeConversationId]: normalizedSourceId,
+        [activeConversationId]: toPaperSourceId(sourceId),
       }));
-      onCitationClick?.(normalizedSourceId);
     },
-    [activeConversationId, onCitationClick],
+    [activeConversationId],
   );
 
   const handleSend = async (query: string) => {
@@ -513,6 +502,12 @@ export function ChatView({ onCitationClick, onGraphFocusChange, defaultAnswerLen
             : null
         }
       />
+      {activeSelectedSourceId ? (
+        <SourcePanel
+          onClose={() => forgetSelectedSource(activeConversationId)}
+          sourceId={activeSelectedSourceId}
+        />
+      ) : null}
     </section>
   );
 }

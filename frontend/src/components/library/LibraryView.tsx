@@ -10,15 +10,12 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiFetchResult, deleteSource, fetchPaper, ingestFile } from '../../api/client';
 import { useSources } from '../../hooks/useSources';
+import { SourcePanel } from '../viewer/SourcePanel';
 import { SourceRow } from './SourceRow';
 import { uploadOneByOne, uploadSummary } from './uploadQueue';
 
-type LibraryViewProps = {
-  onSourceOpen?: (sourceId: string) => void;
-  selectedSourceId?: string | null;
-};
-
-export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryViewProps) {
+export function LibraryView() {
+  const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -87,7 +84,9 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
 
   const deleteMutation = useMutation({
     mutationFn: async (sourceId: string) => deleteSource(sourceId),
-    onSuccess: () => {
+    onSuccess: (_result, sourceId) => {
+      setOpenSourceId((open) => (open === sourceId ? null : open));
+      window.dispatchEvent(new CustomEvent<string>('rca-source-removed', { detail: sourceId }));
       void queryClient.invalidateQueries({ queryKey: ['sources'] });
       void queryClient.invalidateQueries({ queryKey: ['status'] });
     },
@@ -188,145 +187,150 @@ export function LibraryView({ onSourceOpen, selectedSourceId = null }: LibraryVi
   }, [contextMenu]);
 
   return (
-    <section className="library-view">
-      <header className="library-header">
-        <div>
-          <h1 className="library-title">Library</h1>
-          <p className="library-subtitle">
-            {sources.length} sources · {totalChunks} chunks
-          </p>
-        </div>
-        <label className="library-filter-label" htmlFor="library-filter-input">
-          <span>Filter</span>
-          <input
-            id="library-filter-input"
-            className="library-filter-input"
-            type="search"
-            placeholder="Filter sources"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </label>
-      </header>
+    <div className="library-layout">
+      <section className="library-view">
+        <header className="library-header">
+          <div>
+            <h1 className="library-title">Library</h1>
+            <p className="library-subtitle">
+              {sources.length} sources · {totalChunks} chunks
+            </p>
+          </div>
+          <label className="library-filter-label" htmlFor="library-filter-input">
+            <span>Filter</span>
+            <input
+              id="library-filter-input"
+              className="library-filter-input"
+              type="search"
+              placeholder="Filter sources"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          </label>
+        </header>
 
-      <div className="library-table-wrap">
-        <table className="library-table">
-          <thead>
-            <tr>
-              <th scope="col">SOURCE</th>
-              <th scope="col">CHUNKS</th>
-              <th scope="col">UPDATED</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr className="library-empty-row">
-                <td colSpan={3}>Loading sources...</td>
+        <div className="library-table-wrap">
+          <table className="library-table">
+            <thead>
+              <tr>
+                <th scope="col">SOURCE</th>
+                <th scope="col">CHUNKS</th>
+                <th scope="col">UPDATED</th>
               </tr>
-            ) : null}
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr className="library-empty-row">
+                  <td colSpan={3}>Loading sources...</td>
+                </tr>
+              ) : null}
 
-            {isError ? (
-              <tr className="library-empty-row">
-                <td colSpan={3}>Unable to load sources right now.</td>
-              </tr>
-            ) : null}
+              {isError ? (
+                <tr className="library-empty-row">
+                  <td colSpan={3}>Unable to load sources right now.</td>
+                </tr>
+              ) : null}
 
-            {!isLoading && !isError && filteredSources.length === 0 ? (
-              <tr className="library-empty-row">
-                <td colSpan={3}>No sources match the current filter.</td>
-              </tr>
-            ) : null}
+              {!isLoading && !isError && filteredSources.length === 0 ? (
+                <tr className="library-empty-row">
+                  <td colSpan={3}>No sources match the current filter.</td>
+                </tr>
+              ) : null}
 
-            {!isLoading && !isError
-              ? filteredSources.map((source) => (
-                  <SourceRow
-                    key={source.id}
-                    source={source}
-                    onOpen={onSourceOpen}
-                    selected={source.id === selectedSourceId}
-                    onContextMenu={handleContextMenu}
-                  />
-                ))
-              : null}
+              {!isLoading && !isError
+                ? filteredSources.map((source) => (
+                    <SourceRow
+                      key={source.id}
+                      source={source}
+                      onOpen={setOpenSourceId}
+                      selected={source.id === openSourceId}
+                      onContextMenu={handleContextMenu}
+                    />
+                  ))
+                : null}
 
-            <tr className="library-add-row">
-              <td colSpan={3}>
-                <button
-                  className="library-add-button"
-                  type="button"
-                  onClick={handleAddSourcesClick}
-                  disabled={uploadController !== null}
-                >
-                  + Add sources
-                </button>
-                {uploadMessage ? (
-                  <div className="library-upload-status" role="status">
-                    {uploadMessage}
-                    {uploadController && !uploadController.signal.aborted ? (
-                      <button
-                        className="library-upload-cancel"
-                        type="button"
-                        onClick={() => {
-                          uploadController.abort();
-                          setUploadMessage(`Finishing ${uploadingNameRef.current}, then stopping.`);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {uploadError ? (
-                  <div className="library-upload-status is-error">{uploadError}</div>
-                ) : null}
-                <form className="library-fetch-form" onSubmit={handleFetch}>
-                  <input
-                    aria-label="arXiv ID or DOI"
-                    className="library-filter-input library-fetch-input"
-                    disabled={fetchMutation.isPending}
-                    onChange={(event) => setIdentifier(event.target.value)}
-                    placeholder="arXiv ID or DOI"
-                    type="text"
-                    value={identifier}
-                  />
-                  <button className="library-fetch-button" disabled={fetchMutation.isPending} type="submit">
-                    Fetch
+              <tr className="library-add-row">
+                <td colSpan={3}>
+                  <button
+                    className="library-add-button"
+                    type="button"
+                    onClick={handleAddSourcesClick}
+                    disabled={uploadController !== null}
+                  >
+                    + Add sources
                   </button>
-                </form>
-                {fetchMessage ? <div className="library-upload-status">{fetchMessage}</div> : null}
-                {fetchError ? <div className="library-upload-status is-error">{fetchError}</div> : null}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,application/pdf"
-                  multiple
-                  onChange={handleFileChange}
-                  style={{ display: 'none' }}
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {contextMenu ? (
-        <div
-          ref={menuRef}
-          className="library-context-menu"
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          role="menu"
-        >
-          <button
-            type="button"
-            className="library-context-item is-danger"
-            role="menuitem"
-            onClick={handleDeleteSource}
-            disabled={deleteMutation.isPending}
-          >
-            Remove from library
-          </button>
+                  {uploadMessage ? (
+                    <div className="library-upload-status" role="status">
+                      {uploadMessage}
+                      {uploadController && !uploadController.signal.aborted ? (
+                        <button
+                          className="library-upload-cancel"
+                          type="button"
+                          onClick={() => {
+                            uploadController.abort();
+                            setUploadMessage(`Finishing ${uploadingNameRef.current}, then stopping.`);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {uploadError ? (
+                    <div className="library-upload-status is-error">{uploadError}</div>
+                  ) : null}
+                  <form className="library-fetch-form" onSubmit={handleFetch}>
+                    <input
+                      aria-label="arXiv ID or DOI"
+                      className="library-filter-input library-fetch-input"
+                      disabled={fetchMutation.isPending}
+                      onChange={(event) => setIdentifier(event.target.value)}
+                      placeholder="arXiv ID or DOI"
+                      type="text"
+                      value={identifier}
+                    />
+                    <button className="library-fetch-button" disabled={fetchMutation.isPending} type="submit">
+                      Fetch
+                    </button>
+                  </form>
+                  {fetchMessage ? <div className="library-upload-status">{fetchMessage}</div> : null}
+                  {fetchError ? <div className="library-upload-status is-error">{fetchError}</div> : null}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    multiple
+                    onChange={handleFileChange}
+                    style={{ display: 'none' }}
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
+        {contextMenu ? (
+          <div
+            ref={menuRef}
+            className="library-context-menu"
+            style={{ top: contextMenu.y, left: contextMenu.x }}
+            role="menu"
+          >
+            <button
+              type="button"
+              className="library-context-item is-danger"
+              role="menuitem"
+              onClick={handleDeleteSource}
+              disabled={deleteMutation.isPending}
+            >
+              Remove from library
+            </button>
+          </div>
+        ) : null}
+      </section>
+      {openSourceId ? (
+        <SourcePanel onClose={() => setOpenSourceId(null)} sourceId={openSourceId} />
       ) : null}
-    </section>
+    </div>
   );
 }
 

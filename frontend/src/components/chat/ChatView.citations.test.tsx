@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChatView } from './ChatView';
 
@@ -36,6 +36,9 @@ vi.mock('../../hooks/useChat', async () => {
   };
 });
 
+/** The document the side panel shows. */
+const openSource = () => screen.getByTitle('PDF viewer').getAttribute('src');
+
 describe('Conversation-scoped citation state', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -43,7 +46,6 @@ describe('Conversation-scoped citation state', () => {
 
   it('CIT-010: keeps selected source linkage scoped by conversation', async () => {
     const user = userEvent.setup();
-    const onCitationClick = vi.fn();
     // Two saved conversations (the build used to seed conv-1..conv-3 itself).
     const stamp = new Date().toISOString();
     window.localStorage.setItem(
@@ -55,57 +57,65 @@ describe('Conversation-scoped citation state', () => {
       }),
     );
 
-    render(<ChatView onCitationClick={onCitationClick} />);
+    render(<ChatView />);
 
     await user.click(screen.getByRole('button', { name: 'cite-conv-a' }));
-    expect(onCitationClick).toHaveBeenLastCalledWith('src:conv-a');
+    expect(openSource()).toContain('/src:conv-a/pdf');
 
     await user.click(screen.getByRole('button', { name: 'conv-b' }));
-    expect(onCitationClick).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'cite-conv-b' }));
-    expect(onCitationClick).toHaveBeenLastCalledWith('src:conv-b');
+    expect(openSource()).toContain('/src:conv-b/pdf');
 
     await user.click(screen.getByRole('button', { name: 'conv-a' }));
-    expect(onCitationClick).toHaveBeenLastCalledWith('src:conv-a');
+    expect(openSource()).toContain('/src:conv-a/pdf');
   });
 
-  it('CIT-011: restores graph focus from assistant active source IDs', async () => {
-    const onGraphFocusChange = vi.fn();
+  it('keeps a closed source closed, and the same citation opens it again', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ChatView />);
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+
+    const citation = screen.getByRole('button', { name: /^cite-/ });
+    await user.click(citation);
+    await user.click(citation);
+    expect(openSource()).toContain('/src:conv-');
+
+    await user.click(screen.getByRole('button', { name: 'Close source' }));
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    await user.click(citation);
+    expect(openSource()).toContain('/src:conv-');
+
+    await user.click(screen.getByRole('button', { name: 'Close source' }));
+    unmount();
+    render(<ChatView />); // a reload
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+  });
+
+  it('closes a source removed in the Library in every conversation, and only that one', async () => {
+    const user = userEvent.setup();
+    const stamp = new Date().toISOString();
     window.localStorage.setItem(
       'rca-conversations',
       JSON.stringify({
-        conversations: [
-          {
-            id: 'conv-active',
-            title: 'Active',
-            timestamp: new Date().toISOString(),
-            messageCount: 1,
-            model: 'llama3.1:8b',
-          },
-        ],
-        messagesByConversation: {
-          'conv-active': [
-            {
-              id: 'msg-assistant',
-              role: 'assistant',
-              content: 'Answer',
-              citations: [],
-              activeSourceIds: ['src:pdf/paper_a'],
-              grounded: true,
-              timestamp: new Date().toISOString(),
-            },
-          ],
-        },
-        selectedSourceByConversation: {},
-        activeConversationId: 'conv-active',
+        conversations: ['a', 'b', 'c'].map((id) => ({ id, title: id, timestamp: stamp, messageCount: 0 })),
+        messagesByConversation: {},
+        selectedSourceByConversation: { a: 'src:pdf/gone', b: 'src:pdf/kept', c: 'src:pdf/gone' },
+        activeConversationId: 'a',
       }),
     );
+    render(<ChatView />);
+    expect(openSource()).toContain('/src:pdf/gone/pdf');
 
-    render(<ChatView onGraphFocusChange={onGraphFocusChange} />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rca-source-removed', { detail: 'src:pdf/gone' }));
+    });
 
-    await waitFor(() =>
-      expect(onGraphFocusChange).toHaveBeenLastCalledWith(['src:pdf/paper_a']),
-    );
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'c' }));
+    expect(screen.queryByTitle('PDF viewer')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'b' }));
+    expect(openSource()).toContain('/src:pdf/kept/pdf');
   });
 });

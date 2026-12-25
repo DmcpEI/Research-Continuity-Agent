@@ -15,7 +15,6 @@ export type Message = {
   role: 'user' | 'assistant' | 'system';
   content: string;
   citations?: ApiCitation[];
-  activeSourceIds?: string[];
   // Client-only: 'error' (the request failed) and 'stopped' (the user stopped it) carry no answer.
   outcome?: AnswerOutcome | 'error' | 'stopped';
   grounded?: boolean;
@@ -147,7 +146,6 @@ export function useChat({
         role: 'assistant',
         content: response.answer,
         citations: response.citations,
-        activeSourceIds: response.active_source_ids ?? [],
         outcome: response.outcome,
         grounded: response.grounded,
         cutOff: response.cut_off === true,
@@ -173,7 +171,6 @@ export function useChat({
         outcome: stopped ? 'stopped' : 'error',
         grounded: false,
         citations: [],
-        activeSourceIds: [],
         model,
         trace: null,
         timestamp: new Date(),

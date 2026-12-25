@@ -47,22 +47,6 @@ export function LeftRail() {
             <path d="M12 4v2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
           </svg>
         </Link>
-        <Link
-          aria-label="Settings"
-          className={location.pathname === '/settings' ? 'active' : ''}
-          to="/settings"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M9.2 4.2h5.6l.5 2a6.8 6.8 0 0 1 1.6.9l1.9-.8 2.8 2.8-.8 1.9c.4.5.7 1 .9 1.6l2 .5v5.6l-2 .5a6.8 6.8 0 0 1-.9 1.6l.8 1.9-2.8 2.8-1.9-.8c-.5.4-1 .7-1.6.9l-.5 2H9.2l-.5-2a6.8 6.8 0 0 1-1.6-.9l-1.9.8-2.8-2.8.8-1.9a6.8 6.8 0 0 1-.9-1.6l-2-.5v-5.6l2-.5c.2-.6.5-1.1.9-1.6l-.8-1.9 2.8-2.8 1.9.8c.5-.4 1-.7 1.6-.9l.5-2Z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-            <circle cx="12" cy="12" r="2.3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-          </svg>
-        </Link>
       </nav>
       <div className="status-pill">{papers} papers · {chunks} chunks</div>
     </aside>
