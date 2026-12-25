@@ -197,6 +197,26 @@ def test_one_name_spelled_in_two_ways_is_one_note(library) -> None:
     assert len(library.listed()) == len(list(library.uploads.iterdir())) == 1
 
 
+def test_an_upload_and_a_file_on_disk_of_one_name(library, tmp_path: Path) -> None:
+    """A browser does not say which folder a file is from. A note of that name is a newer version
+    of it, either way round; two papers of one name can be two papers."""
+    on_disk = tmp_path / "notes"
+    on_disk.mkdir()
+    (on_disk / "log.md").write_text("The plan.")
+    library.flow.ingest_path(on_disk / "log.md")
+    assert library.add("log.md", b"The new plan.").json()["ingest_status"] == "updated"
+    (on_disk / "log.md").write_text("The newest plan.")
+    assert library.flow.ingest_path(on_disk / "log.md").ingest_status == "updated"
+    assert library.texts() == {"log": "The newest plan."}
+
+    (on_disk / "paper.pdf").write_bytes(make_pdf(["Bags seal boxes."]))
+    library.flow.ingest_path(on_disk / "paper.pdf")
+    added = library.add("paper.pdf", make_pdf(["Belts move crates."])).json()
+    assert added["ingest_status"] == "created"
+    assert library.text("src:pdf/paper") == "Bags seal boxes."
+    assert library.listed()[added["source_id"]]["title"] == "paper"  # not "uploads/paper"
+
+
 def test_a_note_can_take_the_text_another_note_has_or_had(library) -> None:
     library.add("a.md", b"Version one.")
     library.add("b.md", b"Something else.")

@@ -1674,7 +1674,7 @@ def test_removing_an_uploaded_pdf_deletes_rca_s_stored_copy(tmp_path: Path) -> N
 
 
 def test_removing_a_source_deletes_every_upload_its_revisions_stored(tmp_path: Path) -> None:
-    # Upload paper.pdf, then add a paper.pdf from disk: the source's latest file is the disk one,
+    # Upload paper.pdf, then add another copy of it from disk: the source's latest file is the disk one,
     # and checking only it left RCA's uploaded copy behind for good.
     from tests.pdf_fixtures import make_pdf
 
@@ -1684,7 +1684,7 @@ def test_removing_a_source_deletes_every_upload_its_revisions_stored(tmp_path: P
     ).json()["source_id"]
     disk = tmp_path / "papers" / "paper.pdf"
     disk.parent.mkdir()
-    disk.write_bytes(make_pdf(["Second version."]))
+    disk.write_bytes(make_pdf(["First."]) + b"\n% downloaded again\n")
     assert flow.ingest_path(disk).source_id == source_id
 
     response = client.delete(f"/sources/{source_id}")

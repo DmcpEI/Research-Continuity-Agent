@@ -14,6 +14,9 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 - The source under a passage is named shortly (step 63e): "AffordGrasp, p. 6" instead of up to four lines of title. The full title is in the tooltip, at the head of the open paper and in "Copy with references"; two sources of one answer that would read the same keep their titles.
 - `eval/followups.json` and `eval/run_followups.py` measure follow-ups; results in docs/EVAL.md.
 
+### Fixed
+- Files of one name in different folders no longer replace each other (step 63f). `rca-ingest run1/metrics.json` and then `run2/metrics.json` left only the second in the library; the same held for notes and PDFs. While the first file is still there, the second is now its own entry, listed as "run2/metrics" when it gives no title. A moved file is still the same entry, an upload still replaces a note or an experiment of its name, and a second download of a paper is still that paper. If an earlier version lost a file this way, add both files again.
+
 ## [1.6.0] - 2026-12-25
 
 In short:
