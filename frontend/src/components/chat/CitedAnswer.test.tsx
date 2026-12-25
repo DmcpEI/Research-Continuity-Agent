@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ApiCitation } from '../../api/client';
 import { AnswerBubble } from './AnswerBubble';
@@ -81,6 +81,11 @@ describe('Passages beside an answer (step 59)', () => {
     show(text, { citations: [paper('a', `AffordGrasp: ${long}`), paper('b', 'AffordGrasp: A second look at grasping in clutter')] });
     expect(within(note(1)).getByRole('button', { name: `Open AffordGrasp: ${long}, p. 6` })).toBeInTheDocument();
     expect(within(note(2)).getByRole('button', { name: /A second look/ })).toBeInTheDocument();
+    cleanup();
+
+    // Two copies of one paper: the title would not tell them apart either.
+    show(text, { citations: [paper('a', `AffordGrasp: ${long}`), paper('b', `AffordGrasp: ${long}`)] });
+    expect(within(note(2)).getByRole('button', { name: 'Open AffordGrasp, p. 6' })).toBeInTheDocument();
   });
 
   it('shows a number at each marker, and none of them as Markdown or in code', () => {

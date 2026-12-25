@@ -76,11 +76,11 @@ function Quote({ passage: { node_id, text: stored }, claim, whole }: QuoteProps)
  * same answer would read the same. */
 function labelsOf(notes: Note[]): Map<string, string> {
   const titles = new Map(notes.map(({ sourceId, title }) => [sourceId, title]));
-  const short = [...titles.values()].map(shortTitle);
   return new Map(
     [...titles].map(([sourceId, title]) => {
       const label = shortTitle(title);
-      return [sourceId, short.filter((other) => other === label).length > 1 ? title : label];
+      const isShared = [...titles.values()].some((other) => other !== title && shortTitle(other) === label);
+      return [sourceId, isShared ? title : label];
     }),
   );
 }

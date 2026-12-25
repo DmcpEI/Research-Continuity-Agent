@@ -5,7 +5,7 @@ export function displayTitle(title: string): string {
   return title.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-const LONGEST_LABEL = 40;
+const LONGEST_LABEL = 36; // with the page, one line of the panel at 380 px
 
 /** A title short enough for one line: the name before its colon ("AffordGrasp"), else its first words. */
 export function shortTitle(title: string): string {

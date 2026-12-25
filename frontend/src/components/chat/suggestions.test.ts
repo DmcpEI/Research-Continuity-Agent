@@ -18,12 +18,12 @@ describe('shortTitle', () => {
     ['AffordGrasp: In-Context Affordance Reasoning for Open-Vocabulary Task-Oriented Grasping', 'AffordGrasp'],
     ['Grammar-Aligned Decoding', 'Grammar-Aligned Decoding'],
     ['Notes: short', 'Notes: short'],
-    ['Optimal Scene Graph Planning with Large Language Model Guidance', 'Optimal Scene Graph Planning with Large…'],
+    ['Optimal Scene Graph Planning with Large Language Model Guidance', 'Optimal Scene Graph Planning with…'],
     // The part before the colon is too long itself.
-    ['Multimodal Fusion and Vision-Language Models: A Survey for Robot Vision', 'Multimodal Fusion and Vision-Language…'],
+    ['Multimodal Fusion and Vision-Language Models: A Survey for Robot Vision', 'Multimodal Fusion and…'],
     ['A ratio of 3:1 in packing, measured again and again over years', 'A ratio of 3:1 in packing, measured…'],
-    [': a title that begins with its colon, which nobody would write', ': a title that begins with its colon…'],
-    ['x'.repeat(60), `${'x'.repeat(40)}…`],
+    [': a title that begins with its colon, which nobody would write', ': a title that begins with its…'],
+    ['x'.repeat(60), `${'x'.repeat(36)}…`],
   ])('%s', (title, short) => {
     expect(shortTitle(title)).toBe(short);
   });
