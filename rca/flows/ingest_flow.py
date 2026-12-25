@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import itertools
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -80,10 +81,13 @@ def _file_name(path: str | Path) -> str:
     return unicodedata.normalize("NFC", Path(path).name).casefold()
 
 
-def _is_there(path: str) -> bool:
+def _is_gone(path: str) -> bool:
+    """Whether a file was removed or renamed. Not when that cannot be told: a path relative to a
+    folder nobody noted, or one whose own folder is not there (a drive that is not connected)."""
+    file = Path(path)
     try:
-        return Path(path).expanduser().exists()
-    except (OSError, RuntimeError, ValueError):
+        return file.is_absolute() and file.parent.is_dir() and not file.exists()
+    except (OSError, ValueError):
         return False
 
 
@@ -124,7 +128,7 @@ class IngestFlow:
     def ingest_path(self, path: str | Path, source_id: str | None = None) -> IngestResult:
         """Add a file, or the newer version of one. `source_id` says which source it belongs to
         when the caller knows; otherwise its path, name and text tell."""
-        source_path = Path(path)
+        source_path = Path(path).absolute()  # to be found again from any folder
         payload = self._extract(source_path)
         payload = _valid_unicode(payload)
         if not any(char.isalnum() for char in payload["content"]):
@@ -364,10 +368,14 @@ class IngestFlow:
         # The same bytes or text. A file with a source of its own is only compared with that
         # one: another note may have said the same, and this file's text still belongs here.
         source_id = own.source_id if own is not None else known_id
-        file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, source_id)
-        if file_match is not None and (
-            source_id is not None or self._is_same_document(file_match, source_path, kind)
-        ):
+
+        def is_this(match: SourceRevision) -> bool:
+            if source_id is not None:
+                return match.source_id == source_id
+            return self._is_same_document(match, kind)
+
+        file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, is_this)
+        if file_match is not None:
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
             )
@@ -383,10 +391,8 @@ class IngestFlow:
             )
 
         for text_hash in text_hashes:
-            content_match = self.graph_store.find_revision_by_content_hash(text_hash, source_id)
-            if content_match is not None and (
-                source_id is not None or self._is_same_document(content_match, source_path, kind)
-            ):
+            content_match = self.graph_store.find_revision_by_content_hash(text_hash, is_this)
+            if content_match is not None:
                 return self._resolve_known_text(
                     content_match,
                     "content_hash",
@@ -407,36 +413,40 @@ class IngestFlow:
                 record_revision=True,
             )
 
-        candidate_source_id = make_source_id(kind, ingest_name)
-        existing = self.graph_store.get_node(candidate_source_id)
-        if existing is not None:
-            read_from = existing.metadata.get("latest_path") or existing.metadata.get("path")
-            if not isinstance(read_from, str) or _file_name(read_from) == _file_name(source_path):
+        # The id its name gives, unless another file has it ("C++ notes" and "C# notes").
+        digest = hashlib.sha256(_file_name(source_path).encode("utf-8")).hexdigest()[:8]
+        names = itertools.chain(
+            [ingest_name, f"{ingest_name}-{digest}"],
+            (f"{ingest_name}-{digest}-{number}" for number in itertools.count(2)),
+        )
+        for name in names:
+            candidate = make_source_id(kind, name)
+            existing = self.graph_store.get_node(candidate)
+            if existing is None:
                 return ResolvedSource(
-                    source_id=candidate_source_id,
+                    source_id=candidate,
+                    ingest_status=IngestStatus.created,
+                    matched_by="new_source",
+                    record_revision=True,
+                )
+            seen_at = self._seen_at(candidate) or existing.metadata.get("path")
+            if not isinstance(seen_at, str) or _file_name(seen_at) == _file_name(source_path):
+                return ResolvedSource(
+                    source_id=candidate,
                     ingest_status=IngestStatus.updated,
                     matched_by="legacy_source_id",
                     record_revision=True,
                 )
-            # Another file whose name gives the same id ("C++ notes" and "C# notes").
-            digest = hashlib.sha256(_file_name(source_path).encode("utf-8")).hexdigest()[:8]
-            candidate_source_id = make_source_id(kind, f"{ingest_name}-{digest}")
-
-        return ResolvedSource(
-            source_id=candidate_source_id,
-            ingest_status=IngestStatus.created,
-            matched_by="new_source",
-            record_revision=True,
-        )
+        raise AssertionError("unreachable: the numbers do not end")
 
     def _own_revision(
         self, source_path: Path, ingest_name: str, kind: str
     ) -> tuple[SourceRevision | None, str]:
         """The latest revision read from this file, or from one of its name and kind elsewhere.
 
-        A note or a run has none when the source now holds the text of another file that is still
-        there: libraries made before names were told apart ("C++ notes", "C# notes"), or before
-        two notes with one text were two notes."""
+        A note or a run has none when that source has since become another file's: this one was
+        renamed and a new one took its name, or an older version merged two whose names look alike.
+        """
         name = _file_name(source_path)
         own, matched_by = self.graph_store.find_revision_by_path(str(source_path)), "path"
         if own is None:
@@ -445,20 +455,20 @@ class IngestFlow:
                 ingest_name, kind, lambda path: _file_name(path) == name
             )
         if own is not None and kind != "pdf":
-            writer = self._writer(own.source_id)
-            if writer and _file_name(writer.path) != name and _is_there(writer.path):
+            seen_at = self._seen_at(own.source_id)
+            if seen_at and _file_name(seen_at) != name and not _is_gone(seen_at):
                 return None, matched_by
         return own, matched_by
 
-    def _writer(self, source_id: str) -> SourceRevision | None:
-        """The revision a source's text comes from: an "unchanged" one is a second file with the
-        same text, and wrote nothing."""
+    def _seen_at(self, source_id: str) -> str | None:
+        """The file a source was last read from, also when that changed nothing (a renamed one)."""
         revisions = self.graph_store.list_source_revisions(source_id)
-        return next(
-            (r for r in reversed(revisions) if r.ingest_status is not IngestStatus.unchanged), None
-        )
+        if revisions:
+            return revisions[-1].path
+        node = self.graph_store.get_node(source_id)
+        return node.metadata.get("latest_path") if node else None
 
-    def _is_same_document(self, match: SourceRevision, source_path: Path, kind: str) -> bool:
+    def _is_same_document(self, match: SourceRevision, kind: str) -> bool:
         """Whether a file with no source of its own is the one its text was found in.
 
         A second download of a paper is that paper. A note or a run under another name is another
@@ -469,9 +479,9 @@ class IngestFlow:
             return False
         if kind == "pdf":
             return True
-        writer = self._writer(match.source_id)
-        return writer is None or (
-            writer.content_sha256 == match.content_sha256 and not _is_there(writer.path)
+        latest = self.graph_store.find_latest_revision_for_source(match.source_id)
+        return latest is None or (
+            latest.content_sha256 == match.content_sha256 and _is_gone(latest.path)
         )
 
     def _resolve_known_text(
@@ -510,7 +520,10 @@ class IngestFlow:
             record = read_again or record_unchanged
         else:
             read_again = record = (
-                source is None or ingest_name == latest.ingest_name or source_path == writer.path
+                source is None
+                or kind != "pdf"  # matched in its own source only, so never a copy
+                or ingest_name == latest.ingest_name
+                or source_path == writer.path
             )
             if not read_again:
                 match = latest

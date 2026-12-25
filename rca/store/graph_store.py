@@ -313,17 +313,24 @@ class GraphStore:
         return self._row_to_revision(row)
 
     def find_revision_by_file_hash(
-        self, file_sha256: str | None, kind: str | None = None, source_id: str | None = None
+        self,
+        file_sha256: str | None,
+        kind: str | None = None,
+        accept: Callable[[SourceRevision], bool] = lambda _revision: True,
     ) -> SourceRevision | None:
+        """The latest revision with these bytes that `accept` takes; several sources can hold them."""
         if not file_sha256:
             return None
-        return next(self._find_revisions("file_sha256", file_sha256, kind, source_id), None)
+        return next(filter(accept, self._find_revisions("file_sha256", file_sha256, kind)), None)
 
     def find_revision_by_content_hash(
-        self, content_sha256: str, source_id: str | None = None
+        self,
+        content_sha256: str,
+        accept: Callable[[SourceRevision], bool] = lambda _revision: True,
     ) -> SourceRevision | None:
-        found = self._find_revisions("content_sha256", content_sha256, source_id=source_id)
-        return next(found, None)
+        """As by file hash, for the text."""
+        found = self._find_revisions("content_sha256", content_sha256)
+        return next(filter(accept, found), None)
 
     def find_revision_by_path(self, path: str) -> SourceRevision | None:
         return next(self._find_revisions("path", path), None)
@@ -337,17 +344,14 @@ class GraphStore:
         return next((revision for revision in found if same_file(revision.path)), None)
 
     def _find_revisions(
-        self, column: str, value: str, kind: str | None = None, source_id: str | None = None
+        self, column: str, value: str, kind: str | None = None
     ) -> Iterator[SourceRevision]:
-        """Revisions with this value, latest first; `kind` and `source_id` narrow them."""
+        """Revisions with this value, latest first; `kind` narrows them."""
         query = f"SELECT * FROM source_revisions WHERE {column} = ?"  # noqa: S608 (own names)
         values = [value]
         if kind is not None:
             query += " AND source_id GLOB 'src:' || ? || '/*'"
             values.append(kind)
-        if source_id is not None:
-            query += " AND source_id = ?"
-            values.append(source_id)
         with self.connect() as connection:
             # By time: revision numbers of two sources do not say which came later.
             rows = connection.execute(

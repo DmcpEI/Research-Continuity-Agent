@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import pytest
@@ -900,3 +901,118 @@ def test_a_passage_records_when_it_comes_from_the_references(tmp_path) -> None:
     for chunk in chunks:
         if chunk.metadata.get("section") == "references":
             assert chunk.text.count("Proc. ICRA") > chunk.text.count("Body sentence")
+
+
+class _NoIndex:
+    """These tests are about the library, not the search index."""
+
+    def __getattr__(self, _name):
+        return lambda *_args, **_kwargs: []
+
+
+def _library(tmp_path: Path) -> IngestFlow:
+    return IngestFlow(settings=_settings_for(tmp_path), vector_store=_NoIndex())
+
+
+def _texts(flow: IngestFlow) -> list[str]:
+    ids = [row["id"] for row in flow.graph_store.list_source_summaries()]
+    return sorted(flow.graph_store.get_node(id_).text for id_ in ids)
+
+
+def test_a_renamed_note_keeps_its_text_when_another_takes_its_old_name(tmp_path) -> None:
+    flow = _library(tmp_path)
+    draft, final = tmp_path / "draft.md", tmp_path / "final.md"
+    draft.write_text("Template.")
+    first = flow.ingest_path(draft).source_id
+    draft.rename(final)
+    assert flow.ingest_path(final).source_id == first
+    draft.write_text("A new draft.")
+    assert flow.ingest_path(draft).ingest_status == "created"
+    assert _texts(flow) == ["A new draft.", "Template."]
+    # Nor does one with the same text take it over: the renamed file is there.
+    other = tmp_path / "other.md"
+    other.write_text("Template.")
+    assert flow.ingest_path(other).ingest_status == "created"
+    other.write_text("Other.")
+    flow.ingest_path(other)
+    assert _texts(flow) == ["A new draft.", "Other.", "Template."]
+
+
+def test_a_file_named_from_another_folder_is_not_taken_for_gone(tmp_path, monkeypatch) -> None:
+    flow = _library(tmp_path)
+    for folder, name in (("p", "a.md"), ("q", "b.md")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / name).write_text("Template.")
+        monkeypatch.chdir(tmp_path / folder)
+        assert flow.ingest_path(name).ingest_status == "created"
+    # Nor one on a drive that is not connected.
+    (tmp_path / "p").rename(tmp_path / "unplugged")
+    (tmp_path / "q" / "c.md").write_text("Template.")
+    flow.graph_store.delete_source("src:note/b")
+    assert flow.ingest_path("c.md").source_id == "src:note/c"
+
+
+def test_a_second_download_is_the_paper_also_beside_a_note_with_its_text(tmp_path) -> None:
+    flow = _library(tmp_path)
+    paper = _write_paper(tmp_path / "paper.pdf")
+    created = flow.ingest_path(paper)
+    note = tmp_path / "copied text.txt"
+    note.write_text(PDFExtractor().extract(paper)["identity_text"], encoding="utf-8")
+    flow.ingest_path(note)
+    again = tmp_path / "paper (1).pdf"
+    again.write_bytes(paper.read_bytes() + b"\n% downloaded again\n")
+    result = flow.ingest_path(again)
+    assert (result.source_id, result.ingest_status) == (created.source_id, "unchanged")
+
+
+def test_a_rename_is_recognised_beside_another_note_with_the_same_text(tmp_path) -> None:
+    flow = _library(tmp_path)
+    for name in ("a.md", "c.md"):
+        (tmp_path / name).write_text("Template.")
+        flow.ingest_path(tmp_path / name)
+    (tmp_path / "a.md").rename(tmp_path / "b.md")
+    result = flow.ingest_path(tmp_path / "b.md")
+    assert (result.source_id, result.ingest_status) == ("src:note/a", "unchanged")
+
+
+def _shuffle_notes(folder: Path, seed: int, steps: int = 9) -> list[str]:
+    """Write, rename and remove notes at random, adding each file that changed."""
+    pick = random.Random(seed)
+    flow = _library(folder)
+    done: list[str] = []
+    for _ in range(steps):
+        here = sorted(folder.glob("*.md"))
+        what = pick.choice(["write", "write", "rename", "remove"]) if here else "write"
+        file = folder / pick.choice(["a.md", "b.md", "c.md", "d.md"])
+        if what == "write":
+            file.write_text(pick.choice(["One.", "Two."]))
+            done.append(f"{file.name} = {file.read_text()}")
+        else:
+            old = pick.choice(here)
+            done.append(f"{what} {old.name} {file.name}")
+            if what == "remove":
+                old.unlink()
+                continue
+            old.replace(file)
+        flow.ingest_path(file)
+        for note in folder.glob("*.md"):
+            texts = [
+                flow.graph_store.get_node(row["id"]).text
+                for row in flow.graph_store.list_source_summaries()
+                if row["metadata"]["latest_path"] == str(note)
+                or flow.graph_store.list_source_revisions(row["id"])[-1].path == str(note)
+            ]
+            if note.read_text() not in texts:
+                done.append(f"LOST {note.name}: {texts}")
+                return done
+        sources = len(flow.graph_store.list_source_summaries())
+        if sources < len(list(folder.glob("*.md"))):
+            done.append("LOST: two files in one source")
+            return done
+    return done
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_no_order_of_writing_renaming_and_removing_loses_a_note(tmp_path, seed) -> None:
+    done = _shuffle_notes(tmp_path, seed)
+    assert not [step for step in done if step.startswith("LOST")], done
