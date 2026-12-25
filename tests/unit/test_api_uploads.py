@@ -386,3 +386,14 @@ def test_a_long_run_written_without_spaces_is_not_taken_for_an_endless_one(libra
         value = {name: value}
     data = json.dumps(value, separators=(",", ":")).encode()
     assert library.add("long.json", data).status_code == 200
+
+
+def test_a_small_run_that_stands_for_a_huge_one_is_refused(library) -> None:
+    data = "a: &a " + "word " * 800 + "\nb: [" + ", ".join(["*a"] * 495) + "]"
+    assert library.add("huge.yaml", data.encode()).status_code == 422
+
+
+def test_a_yaml_number_too_large_to_read_says_so(library) -> None:
+    response = library.add("n.yaml", ("x: 1" + ":1" * 200 + ".5").encode())
+    assert response.status_code == 422
+    assert "not valid YAML" in response.json()["detail"]
