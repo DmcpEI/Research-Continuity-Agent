@@ -74,6 +74,14 @@ describe('Draft while the answer is written', () => {
     expect(draft.textContent).not.toContain('src:');
   });
 
+  it('fetches no image a draft names', () => {
+    render(
+      <MessageThread conversationId="c1" messages={[]} isLoading onSend={vi.fn()} startedAt={0} draft="See ![a plot](https://example.test/p.png)" />,
+    );
+    expect(screen.getByTestId('thread-draft')).toHaveTextContent('See a plot');
+    expect(screen.getByTestId('thread-draft').querySelector('img')).toBeNull();
+  });
+
   it('shows no draft block before the first piece arrives', () => {
     render(<MessageThread conversationId="c1" messages={[]} isLoading onSend={vi.fn()} stage="generating" startedAt={Date.now()} draft="" />);
     expect(screen.queryByTestId('thread-draft')).not.toBeInTheDocument();

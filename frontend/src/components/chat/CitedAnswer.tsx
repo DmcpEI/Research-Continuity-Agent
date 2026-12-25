@@ -46,6 +46,12 @@ function remarkMarkers() {
   return visit;
 }
 
+/**
+ * An image in an answer, as its description only. The model repeats what it reads, so a document
+ * could make it write an image whose address carries what was asked to someone else's server.
+ */
+export const noImages = { img: ({ alt }: ComponentProps<'img'>) => <>{alt}</> };
+
 /** An answer with its citations as numbers, and beside it the passage behind each number. */
 export function CitedAnswer({ cited, onOpenSource, children, footer }: CitedAnswerProps) {
   const { text, markers, notes } = cited;
@@ -81,7 +87,7 @@ export function CitedAnswer({ cited, onOpenSource, children, footer }: CitedAnsw
       </a>
     );
     return (
-      <ReactMarkdown components={{ a: Link, cite: Marker }} remarkPlugins={[remarkGfm, remarkMarkers]}>
+      <ReactMarkdown components={{ ...noImages, a: Link, cite: Marker }} remarkPlugins={[remarkGfm, remarkMarkers]}>
         {text}
       </ReactMarkdown>
     );

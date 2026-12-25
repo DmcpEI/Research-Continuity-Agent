@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
 import { AnswerBubble } from './AnswerBubble';
+import { noImages } from './CitedAnswer';
 import { stripCitationMarkers } from './citations';
 import { QuestionBox } from './QuestionBox';
 import { ANSWER_LENGTHS } from './answerLength';
@@ -68,7 +69,7 @@ function PendingBlock({ stage, startedAt, draft }: { stage: ChatStage | null; st
       </p>
       {shown ? (
         <div className="answer-prose thread-draft" data-testid="thread-draft">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{shown}</ReactMarkdown>
+          <ReactMarkdown components={noImages} remarkPlugins={[remarkGfm]}>{shown}</ReactMarkdown>
         </div>
       ) : null}
     </>

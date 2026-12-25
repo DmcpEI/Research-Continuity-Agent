@@ -75,6 +75,12 @@ describe('Passages beside an answer (step 59)', () => {
     expect(prose.querySelector('strong')).toHaveTextContent('Fig. 3.');
   });
 
+  it('fetches no image an answer names', () => {
+    const { container } = show('See ![the plot](https://example.test/p.png?q=secret) here [[chk:pdf/grippers:0001]].');
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('.answer-prose')).toHaveTextContent('See the plot here');
+  });
+
   it('gives no number to a link the model wrote itself', () => {
     show('Made up [x](#marker-0) and [Smith 2020](#marker-), real [[chk:pdf/grippers:0001]].');
     expect(screen.getAllByRole('button', { name: /^Show passage/ })).toHaveLength(1);
