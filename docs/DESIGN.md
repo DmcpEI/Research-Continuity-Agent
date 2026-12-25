@@ -171,7 +171,7 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - A paper opens over the passages, in the same panel; "Back to passages" returns to what was pressed.
   With a paper open, another number goes to that passage's page.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
-  whole paper opens in the same reader, without marks; notes open as text. "Open PDF" gives the file to
+  whole paper opens in the same reader, without marks; a Markdown note opens formatted, a `.txt` note as typed, an experiment as a table over its file. "Open PDF" gives the file to
   the browser, which can search it and copy from it.
 - Over the pages: the page in view, which can be typed, and the zoom (100 to 300%, kept for the next
   paper). At 100% a page fits the panel and is at most 960 px wide. What is read stays in the middle when

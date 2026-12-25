@@ -463,9 +463,10 @@ export async function getPages(sourceId: string): Promise<PassagePlace> {
 }
 
 /** A source as RCA read it: a note, an experiment, or a paper whose file is gone. */
-export async function getSourceText(sourceId: string): Promise<string> {
-  const response = await fetch(`/api/source-text/${sourceId}`);
-  return (await parseJson<{ text: string }>(response)).text;
+export type ApiSourceText = { text: string; is_markdown?: boolean };
+
+export async function getSourceText(sourceId: string): Promise<ApiSourceText> {
+  return parseJson<ApiSourceText>(await fetch(`/api/source-text/${sourceId}`));
 }
 
 /** A page as a picture; the scale (2 to 4) is its picture points per point of the paper. */

@@ -975,6 +975,39 @@ button.note-number {
   padding: 0 var(--s-1);
 }
 
+.answer-prose pre {
+  margin: var(--s-2) 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.answer-prose pre code {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.answer-prose blockquote {
+  margin: var(--s-2) 0;
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--border-strong);
+}
+
+.answer-prose a {
+  color: var(--accent);
+}
+
+.answer-prose .task-list-item {
+  list-style: none;
+}
+
+.answer-prose .task-list-item input {
+  margin: 0 var(--s-2) 0 calc(-1 * var(--s-4));
+}
+
 math[display='block'] {
   margin: var(--s-2) 0;
   overflow-x: auto;
@@ -1133,6 +1166,10 @@ math[display='block'] {
   margin: 0;
   padding: var(--s-1) var(--text-side);
   overflow: auto;
+}
+
+.source-file {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-quote);
@@ -1140,9 +1177,55 @@ math[display='block'] {
   line-height: 1.6;
 }
 
-.source-text.is-data {
+.source-file.is-data {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
+}
+
+/* A note's own line ends are shown: "Date: …" and "People: …" stand on two lines. */
+.note-text {
+  white-space: pre-line;
+}
+
+.note-text h1 {
+  font-size: var(--fs-lg);
+}
+
+.note-text h2 {
+  font-size: var(--fs-read);
+}
+
+.source-file-label {
+  margin: var(--s-6) 0 var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.experiment-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.experiment-table th,
+.experiment-table td {
+  padding: var(--s-1) var(--s-2) var(--s-1) 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+}
+
+.experiment-table th {
+  width: 45%;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.experiment-table td {
+  font-variant-numeric: tabular-nums;
 }
 
 .source-text mark {

@@ -264,5 +264,8 @@ def test_the_text_of_a_note_is_given_once_without_the_overlaps(library) -> None:
         "title": "A",
         "kind": "note",
         "text": text,
+        "is_markdown": True,
     }
+    _add(store, "src:note/plain", NodeKind.note, root / "plain.txt", ["# Not a heading"])
+    assert client.get("/source-text/src:note/plain").json()["is_markdown"] is False
     assert client.get("/source-text/src:note/none").status_code == 404

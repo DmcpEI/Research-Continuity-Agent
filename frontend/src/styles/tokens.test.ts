@@ -246,7 +246,7 @@ describe('theme and type rules', () => {
     expect(users.sort()).toEqual([
       '.agent-tool-block pre',
       '.answer-prose code',
-      '.source-text.is-data', // an experiment's JSON
+      '.source-file.is-data', // an experiment's JSON
     ]);
   });
 

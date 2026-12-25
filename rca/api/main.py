@@ -343,7 +343,7 @@ def create_app(
             return {"pages": page_sizes(path), "found": []}
 
     @router.get("/source-text/{source_id:path}")
-    def get_source_text(source_id: str) -> dict[str, str]:
+    def get_source_text(source_id: str) -> dict[str, Any]:
         """The text of a source as RCA read it, put together from its passages."""
         node = store.get_node(source_id)
         if node is None or node.kind == NodeKind.chunk:
@@ -352,7 +352,14 @@ def create_app(
         for chunk_id in store.list_source_chunk_ids(node.id):
             chunk = store.get_node(chunk_id)
             text = _joined(text, chunk.text or "", cfg.chunk_overlap) if chunk else text
-        return {"id": node.id, "title": node.title, "kind": node.kind.value, "text": text}
+        path = str(node.metadata.get("latest_path") or "").lower()
+        return {
+            "id": node.id,
+            "title": node.title,
+            "kind": node.kind.value,
+            "text": text,
+            "is_markdown": node.kind == NodeKind.note and path.endswith(".md"),
+        }
 
     @router.get("/sources/{source_id:path}")
     def get_source(source_id: str) -> dict[str, Any]:

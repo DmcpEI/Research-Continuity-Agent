@@ -101,6 +101,31 @@ describe('A passage in its source (step 60)', () => {
     expect(screen.queryByRole('link', { name: 'Open PDF' })).not.toBeInTheDocument();
   });
 
+  it('formats a Markdown note, with the passage marked and in sight', async () => {
+    serve({ '/source-text/src:note/m': () => json({ text: `# Meeting\n\n- ${PASSAGE.text}`, is_markdown: true }) });
+    const { container } = open('src:note/m');
+    expect(await screen.findByRole('heading', { name: 'Meeting' })).toBeInTheDocument();
+    expect(container.querySelector('li mark')).toHaveTextContent(/^Foam seals them\.$/);
+    expect(scrolled[0]).toHaveTextContent(/^Foam seals them\.$/);
+  });
+
+  it('shows an experiment as a table over its file, and marks the cited value in both', async () => {
+    const text = JSON.stringify({ metrics: { accuracy: 0.81, latency_s: 2.4 }, name: 'Pipeline A' }, null, 2);
+    serve({ '/source-text/src:experiment/a': () => json({ text, is_markdown: false }) });
+    const { container } = render(
+      <SourcePanel
+        onClose={vi.fn()}
+        passage={{ text, quote: '"latency_s": 2.4', page: null }}
+        sourceId="src:experiment/a"
+        title="Pipeline A"
+      />,
+    );
+    const table = await screen.findByRole('table', { name: 'Values' });
+    expect(within(table).getByRole('row', { name: 'metrics.accuracy 0.81' })).toBeInTheDocument();
+    expect([...container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['2.4', '"latency_s": 2.4']);
+    expect(container.querySelector('pre')?.textContent).toBe(text);
+  });
+
   it('says when a note cannot be loaded', async () => {
     serve({ '/source-text/src:note/m': () => json({ detail: 'x' }, 500) });
     open('src:note/m');

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { ApiError, getSourceText } from '../../api/client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, type ApiSourceText, getSourceText } from '../../api/client';
+import { experimentRows } from './experimentRows';
+import { MarkedNote, type Range } from './MarkedNote';
 import type { OpenPassage } from './openPassage';
 
 /** Where the words stand in a text, whatever the spaces and line ends between them. */
@@ -23,6 +25,44 @@ export function findPassage(text: string, { text: passage, quote }: OpenPassage)
   return part ? [whole[0] + part[0], whole[0] + part[1]] : whole;
 }
 
+/** Formatting this much takes 0.3 s before the page is drawn; a longer note stays as typed. */
+const LONGEST_NOTE = 300_000;
+
+/** The text as it stands in the file, with the range marked. */
+function PlainText({ text, range, isData }: { text: string; range: Range | null; isData: boolean }) {
+  const [start, end] = range ?? [text.length, text.length];
+  return (
+    <pre className={isData ? 'source-file is-data' : 'source-file'}>
+      {text.slice(0, start)}
+      {range ? <mark>{text.slice(start, end)}</mark> : null}
+      {text.slice(end)}
+    </pre>
+  );
+}
+
+/** An experiment's values as a table, or nothing when its text is not the JSON that RCA writes. */
+function ExperimentTable({ text, range }: { text: string; range: Range | null }) {
+  const rows = useMemo(() => experimentRows(text), [text]);
+  return rows ? (
+    <>
+      <table aria-label="Values" className="experiment-table">
+        <tbody>
+          {rows.map(({ name, value, range: [start, end] }) => {
+            const isMarked = range !== null && start < range[1] && end > range[0];
+            return (
+              <tr key={start}>
+                <th scope="row">{name}</th>
+                <td>{isMarked ? <mark>{value}</mark> : value}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <h3 className="source-file-label">The file, as RCA read it</h3>
+    </>
+  ) : null;
+}
+
 type SourceTextProps = {
   sourceId: string;
   passage?: OpenPassage;
@@ -32,16 +72,16 @@ type SourceTextProps = {
 
 /** A source as the text RCA read, with the passage marked. */
 export function SourceText({ sourceId, passage, note }: SourceTextProps) {
-  const [text, setText] = useState<string | null>(null);
+  const [source, setSource] = useState<ApiSourceText | null>(null);
   const [failed, setFailed] = useState<'gone' | 'error' | null>(null);
-  const mark = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let current = true;
-    setText(null);
+    setSource(null);
     setFailed(null);
     getSourceText(sourceId)
-      .then((loaded) => current && setText(loaded))
+      .then((loaded) => current && setSource(loaded))
       .catch(
         (reason: unknown) =>
           current && setFailed(reason instanceof ApiError && reason.status === 404 ? 'gone' : 'error'),
@@ -52,8 +92,8 @@ export function SourceText({ sourceId, passage, note }: SourceTextProps) {
   }, [sourceId]);
 
   useEffect(() => {
-    mark.current?.scrollIntoView({ block: 'center' });
-  }, [text, passage]);
+    body.current?.querySelector('mark')?.scrollIntoView({ block: 'center' });
+  }, [source, passage]);
 
   if (failed) {
     return (
@@ -62,13 +102,14 @@ export function SourceText({ sourceId, passage, note }: SourceTextProps) {
       </p>
     );
   }
-  if (text === null) {
+  if (source === null) {
     return <p className="source-note">Loading…</p>;
   }
+  const { text } = source;
   const place = passage ? findPassage(text, passage) : null;
   const lost = passage && !place ? 'This passage was not found in the text, so nothing is marked.' : '';
+  const isExperiment = sourceId.startsWith('src:experiment/');
   const said = [note, lost].filter(Boolean).join(' ');
-  const [start, end] = place ?? [text.length, text.length];
   return (
     <>
       {said ? (
@@ -76,11 +117,16 @@ export function SourceText({ sourceId, passage, note }: SourceTextProps) {
           {said}
         </p>
       ) : null}
-      <pre className={sourceId.startsWith('src:experiment/') ? 'source-text is-data' : 'source-text'} tabIndex={0}>
-        {text.slice(0, start)}
-        {place ? <mark ref={mark}>{text.slice(start, end)}</mark> : null}
-        {text.slice(end)}
-      </pre>
+      <div aria-label="Text of the source" className="source-text" ref={body} role="region" tabIndex={0}>
+        {isExperiment ? <ExperimentTable range={place} text={text} /> : null}
+        {source.is_markdown && text.length <= LONGEST_NOTE ? (
+          <div className="answer-prose note-text">
+            <MarkedNote range={place} text={text} />
+          </div>
+        ) : (
+          <PlainText isData={isExperiment} range={place} text={text} />
+        )}
+      </div>
     </>
   );
 }

@@ -40,7 +40,7 @@ function remarkFormulas({ formulas }: { formulas: Formula[] }) {
  */
 const NoImage = ({ alt }: ComponentProps<'img'>) => <>{alt}</>;
 
-const Link = ({ href, children }: ComponentProps<'a'>) => (
+export const Link = ({ href, children }: ComponentProps<'a'>) => (
   <a href={href} rel="noreferrer" target="_blank">
     {children}
   </a>
