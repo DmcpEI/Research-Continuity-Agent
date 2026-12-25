@@ -38,7 +38,9 @@ describe('Agent stop reasons', () => {
     } as never);
     const user = userEvent.setup();
     render(<AgentView onModelRefused={() => undefined} />);
+    expect(screen.queryByRole('heading', { name: 'Trace' })).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Describe a task' }), 'Do a long thing.{Enter}');
     expect(await screen.findAllByText(stopReasonText('max_iterations'))).not.toHaveLength(0);
+    expect(screen.getByRole('heading', { name: 'Trace' })).toBeInTheDocument();
   });
 });

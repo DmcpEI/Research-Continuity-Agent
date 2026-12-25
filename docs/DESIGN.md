@@ -157,7 +157,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - The passages stand in a panel at the right edge (380 px, drag to change), full height, with its own
   scroll and Close. It shows the last answer, or the one a number was pressed in; closed, it stays
   closed until it is asked for. It opens when a question is asked, so the text never moves while it
-  is read, and is not shown when there is nothing to put in it. Below 1,100 px the passages stand
+  is read, and stays with one line when that answer cites nothing. Otherwise it is not shown when there
+  is nothing to put in it. Below 1,100 px the passages stand
   under the answer.
 - Each passage shows the sentence closest to the statement it is cited for: the sentence or table
   rows with its exact numbers first, then the one that shares most words. That is a reading aid, not proof: the whole passage is one press away.
@@ -217,6 +218,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 |---|---|---|---|
 | Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
 | Answer | n/a | n/a | The line above the answer is the state |
+| Passages panel | Not shown; after a question that cites nothing, "No passages are cited here." until the next question or conversation | "The passages this answer cites will stand here." | "Could not check whether these passages changed." |
 | Source panel | not shown | "Looking for the passage…" | The kept text, passage marked, and why the PDF is not shown |
 | Library | Each tab says what goes in it and which files it takes | "Loading your library…"; "Adding 2 of 5: name" with Stop | One line per file that was refused, with the reason; "Try again" when the list cannot be loaded |
 | Settings | "Nothing needs your attention." | "Checking…", "Reading 2 of 24: title" with Stop, "Making it…" | The control goes back to what holds, with the reason under its label |
@@ -232,7 +234,7 @@ shape, so the pending block shows stages instead.
    place in the sentence. Under the answer, a numbered source list: paper title, then the excerpt
    the API already sends. Clicking a number scrolls to and flashes that passage in the side panel
    (`--t-slow`). This is the product claim made visible, and it is the screenshot for the README.
-2. **Done in step 59, beside the text instead of in a panel.** **Side panel becomes Evidence, not Graph.** Default tab: the passages behind the selected
+2. **Done in step 59; in a panel since step 63g.** **Side panel becomes Evidence, not Graph.** Default tab: the passages behind the selected
    answer, then "Open PDF". The graph and "Concepts" are gone (step 56).
 3. **An honest pending state.** Now: elapsed seconds and the typical time for this model, plus
    Stop. With plan step 11 (stage events from the server): the real stage list, each with its

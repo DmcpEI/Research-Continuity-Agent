@@ -605,7 +605,8 @@ input {
 
 .source-panel .notes {
   min-height: 0;
-  padding: 0 var(--s-2);
+  margin-top: calc(-1 * var(--s-2)); /* room for the focus ring of the first passage */
+  padding: var(--s-2);
   overflow-y: auto;
 }
 
@@ -625,6 +626,7 @@ input {
   padding: var(--s-2) 0 var(--s-4);
   border-top: 1px solid var(--border);
   outline-offset: 4px;
+  scroll-margin: var(--s-2);
 }
 
 .note-number {
@@ -688,9 +690,17 @@ button.note-number {
   color: var(--warn);
 }
 
+/* Keeps the room for a scrollbar that the text above keeps, so both have the same middle. */
+.question-box-place {
+  flex: none;
+  overflow: hidden;
+  padding-top: var(--s-half); /* the focus ring */
+  scrollbar-gutter: stable both-edges;
+}
+
 /* On the column with its text, so its edges stand outside it. */
 .question-box {
-  width: min(594px, 100% - 2 * var(--s-4)); /* the column, its padding and its border */
+  width: min(594px, 100% - 2 * var(--s-4) + 2px); /* the column, its padding and its border */
   margin: 0 auto var(--s-6);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);

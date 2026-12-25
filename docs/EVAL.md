@@ -444,8 +444,9 @@ Minimum acceptance checks for a model profile:
 
 ### UI acceptance tests: citations
 
-Since step 59 a marker is shown as a number where it stands, and the passage behind it beside the
-answer. Tests: `citations.test.ts`, `CitedAnswer.test.tsx` (component) and `ChatView.citations.test.tsx`.
+Since step 59 a marker is shown as a number where it stands, and the passage behind it in the
+panel at the right, or under the answer in a narrow window. Tests: `citations.test.ts`,
+`CitedAnswer.test.tsx` (component), `ChatView.citations.test.tsx` and `ChatView.panel.test.tsx`.
 
 | ID | Must hold |
 |---|---|

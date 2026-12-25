@@ -24,14 +24,23 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
   const place = usePlace(sourceId, isPaper ? passage : undefined);
   const page = (place instanceof Error ? undefined : place?.found[0]?.page) ?? passage?.page;
   const openedFrom = useRef<Element | null>(null);
-  const back = useRef<HTMLButtonElement | null>(null);
+  const close = useRef<HTMLButtonElement | null>(null);
+  const wasOverPassages = useRef(isOverPassages);
 
   useEffect(() => {
     openedFrom.current = document.activeElement;
     if (openedFrom.current?.closest('[hidden]')) {
-      back.current?.focus(); // the passages it was pressed in are behind this panel now
+      close.current?.focus(); // the passages it was pressed in are behind this panel now
     }
   }, [sourceId, passage]);
+
+  // On a resize "Back to passages" becomes "Close", or the other way round: the focus follows.
+  useEffect(() => {
+    if (wasOverPassages.current !== isOverPassages && document.activeElement === document.body) {
+      close.current?.focus({ preventScroll: true });
+    }
+    wasOverPassages.current = isOverPassages;
+  }, [isOverPassages]);
 
   const handleClose = () => {
     flushSync(onClose); // what opened it may be hidden until then
@@ -48,7 +57,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
       header={
         <>
           {isOverPassages ? (
-            <button className="source-panel-close-btn" onClick={handleClose} ref={back} type="button">
+            <button className="source-panel-close-btn" onClick={handleClose} ref={close} type="button">
               Back to passages
             </button>
           ) : null}
@@ -70,6 +79,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
               aria-label="Close source"
               className="source-panel-close-btn"
               onClick={handleClose}
+              ref={close}
               type="button"
             >
               Close

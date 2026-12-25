@@ -16,6 +16,10 @@ const STATUS_TEXT: Partial<Record<PassageStatus, string>> = {
   removed: 'This passage is no longer in your library.',
 };
 
+// The presses that have had the focus: the notes are drawn again on a resize or another
+// conversation, and an old press must not take the focus from what is being typed then.
+const focused = new WeakSet<object>();
+
 const SHORT = 400;
 
 /** PDF text without the line ends inside its sentences; rows of a table keep theirs. */
@@ -67,11 +71,15 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
   const [checkFailed, setCheckFailed] = useState(false);
   const check = useRef<'due' | 'running' | 'done'>('due');
   const items = useRef<Record<number, HTMLLIElement | null>>({});
-  const lit = shown ? markers[shown.marker]?.note.number : undefined;
+  // An older answer can have passages and no numbers: then the first one.
+  const lit = shown ? (markers[shown.marker]?.note ?? notes[0])?.number : undefined;
 
   useEffect(() => {
-    if (lit !== undefined) {
-      items.current[lit]?.focus({ preventScroll: true });
+    if (shown && lit !== undefined) {
+      if (!focused.has(shown)) {
+        focused.add(shown);
+        items.current[lit]?.focus({ preventScroll: true });
+      }
       items.current[lit]?.scrollIntoView({ block: 'nearest' });
     }
   }, [lit, shown]);
@@ -109,7 +117,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
       <ol>
         {notes.map(({ number, sourceId, title, passage }) => {
           const isLit = number === lit;
-          const marker = isLit && shown ? shown.marker : markers.findIndex(({ note }) => note.number === number);
+          const marker = isLit && shown && markers[shown.marker] ? shown.marker : markers.findIndex(({ note }) => note.number === number);
           const isWhole = whole.includes(number);
           const status = passage ? STATUS_TEXT[statuses[passage.node_id]] : undefined;
           const place = [title, pagesLabel(passage)].filter(Boolean).join(', ');

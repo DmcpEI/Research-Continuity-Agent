@@ -44,48 +44,50 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
   };
 
   return (
-    <form
-      className="question-box"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <textarea
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder={placeholder}
-        ref={box}
-        rows={2}
-        value={value}
-      />
-      <div className="question-box-row">
-        {children}
-        {/* While a question runs, Stop takes the button's place, so it stays put as the draft grows.
-            Separate keys: Stop never inherits the focus, so a second Enter does nothing, and the
-            second click of a double-click (detail 2) does not stop the question. */}
-        {isLoading && onStop ? (
-          <button
-            className="main-button"
-            key="stop"
-            onClick={(event) => {
-              if (event.detail <= 1) {
-                box.current?.focus();
-                onStop();
-              }
-            }}
-            type="button"
-          >
-            Stop
-          </button>
-        ) : (
-          <button className="main-button" disabled={isLoading || Boolean(blocked)} key="send" type="submit">
-            {submitLabel}
-          </button>
-        )}
-      </div>
-      {blocked ? <p className="question-box-blocked">{blocked}</p> : null}
-    </form>
+    <div className="question-box-place">
+      <form
+        className="question-box"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <textarea
+          aria-label={label}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          ref={box}
+          rows={2}
+          value={value}
+        />
+        <div className="question-box-row">
+          {children}
+          {/* While a question runs, Stop takes the button's place, so it stays put as the draft grows.
+              Separate keys: Stop never inherits the focus, so a second Enter does nothing, and the
+              second click of a double-click (detail 2) does not stop the question. */}
+          {isLoading && onStop ? (
+            <button
+              className="main-button"
+              key="stop"
+              onClick={(event) => {
+                if (event.detail <= 1) {
+                  box.current?.focus();
+                  onStop();
+                }
+              }}
+              type="button"
+            >
+              Stop
+            </button>
+          ) : (
+            <button className="main-button" disabled={isLoading || Boolean(blocked)} key="send" type="submit">
+              {submitLabel}
+            </button>
+          )}
+        </div>
+        {blocked ? <p className="question-box-blocked">{blocked}</p> : null}
+      </form>
+    </div>
   );
 });

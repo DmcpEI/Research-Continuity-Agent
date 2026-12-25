@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { citeText } from './citations';
 import { MessageThread } from './MessageThread';
 import { toOpenPassage } from './PassageNotes';
@@ -59,14 +59,21 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
   const pick = picked[active.id];
   const answers = messages?.filter(({ role }) => role === 'assistant') ?? [];
   const shownAnswer =
-    answers.find(({ id }) => id === pick?.answerId) ?? (isWaiting ? undefined : answers[answers.length - 1]);
+    (pick && answers.find(({ id }) => id === pick.answerId)) ?? (isWaiting ? undefined : answers[answers.length - 1]);
   const answer = useMemo(
     () => (shownAnswer ? { id: shownAnswer.id, cited: citeText(shownAnswer.content, shownAnswer.citations ?? []) } : null),
     [shownAnswer],
   );
-  const hasPanel = isWide && !isPanelClosed && (answer ? answer.cited.notes.length > 0 : isWaiting);
+  // Opened for a question, the panel stays when the answer cites nothing: without it the text would
+  // move under the reader's eyes. It goes with the conversation.
+  const [askedIn, setAskedIn] = useState<string | null>(null);
+  useEffect(() => {
+    setAskedIn((previous) => (isWaiting || previous === active.id ? active.id : null));
+  }, [active.id, isWaiting]);
+  const hasPassages = answer !== null && answer.cited.notes.length > 0;
+  const hasPanel = isWide && !isPanelClosed && (hasPassages || isWaiting || askedIn === active.id);
 
-  // Kept between renders: a new one would draw every answer again for each piece of a draft.
+  // Kept between renders, or every answer above would go through React for each piece of a draft.
   const showPassages = useCallback(
     (answerId: string, marker?: number) => {
       setPanel('open');
@@ -151,9 +158,10 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
         <PassagesPanel
           answer={answer}
           hidden={openSourceId !== null}
+          isWaiting={isWaiting}
           onClose={() => setPanel('closed')}
           onOpenSource={openCited}
-          shown={answer && answer.id === pick?.answerId ? pick.shown : null}
+          shown={pick && answer?.id === pick.answerId ? pick.shown : null}
         />
       ) : null}
       {openSourceId ? (
