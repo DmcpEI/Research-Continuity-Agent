@@ -256,6 +256,42 @@ def test_list_source_titles_returns_sources_only(tmp_path) -> None:
     assert store.list_source_titles() == {source_id: "A_Survey"}
 
 
+def test_is_introduced_finds_the_name_a_paper_gives_itself(tmp_path) -> None:
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    texts = {
+        "own": ["We present MoMa-LLM.", "x", "MoMa-LLM plans.", "MoMa-LLM's wins."],
+        "often": ["x", "x"] + ["RobLM plans"] * 15,  # named after its opening
+        "users": ["We use GPT-4", "GPT-4 again"] + ["x", "SayPlan"] * 14,
+        "users2": ["We use GPT-4", "GPT-4 again"],  # 4 mentions, but in two papers
+    }
+    for paper, chunks in texts.items():
+        for index, text in enumerate(chunks):
+            store.upsert_node(
+                Node(
+                    id=f"chk:pdf/{paper}:{index:04d}",
+                    kind=NodeKind.chunk,
+                    title="BERT",  # a title is not the text
+                    text=text,
+                    metadata={"source_id": f"src:pdf/{paper}", "chunk_index": index},
+                )
+            )
+
+    found = {
+        name: store.is_introduced(name)
+        for name in ("MoMa-LLM", "moma-llm", "RobLM", "SayPlan", "GPT-4", "BERT")
+    }
+    assert found == {
+        "MoMa-LLM": True,  # one mention ends a sentence and one has 's
+        "moma-llm": True,
+        "RobLM": True,
+        "SayPlan": False,  # 14 mentions, none in the opening
+        "GPT-4": False,
+        "BERT": False,
+    }
+    for odd in ('a"b', "NOT (", "zz*", "text:zz", "-", ""):  # never an FTS syntax error
+        assert store.is_introduced(odd) is False
+
+
 def test_count_sources_mentioning_counts_papers_not_chunks_up_to_a_cap(tmp_path) -> None:
     # Step 38a: a word many papers use is a term (LiDAR), not the short name of one paper.
     store = GraphStore(tmp_path / "graph.sqlite3")

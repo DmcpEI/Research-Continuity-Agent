@@ -74,6 +74,17 @@ describe('Paper a description was read as', () => {
     ).toHaveLength(2);
   });
 
+  it('says when no stored title matches a paper the question names', () => {
+    renderBubble({ outcome: 'answered', grounded: true, missingPapers: ['the BERT paper', 'the CLIP paper'] });
+    renderBubble({ outcome: 'answered', grounded: true, missingPapers: [] });
+    // a damaged saved message must not take the chat down
+    renderBubble({ outcome: 'answered', grounded: true, missingPapers: 'the SAM paper' as unknown as string[] });
+    expect(
+      screen.getAllByText('No paper title in your library matches “the BERT paper” or “the CLIP paper”.'),
+    ).toHaveLength(1);
+    expect(screen.queryAllByText(/No paper title/)).toHaveLength(1);
+  });
+
   it('says nothing when no description named a paper', () => {
     renderBubble({ outcome: 'answered', grounded: true });
     expect(screen.queryByText(/read as/)).not.toBeInTheDocument();

@@ -882,6 +882,7 @@ input {
   overflow-wrap: anywhere;
 }
 
+.answer-missing-paper,
 .answer-cut-off {
   margin: 0;
   color: var(--warn);

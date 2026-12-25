@@ -719,6 +719,26 @@ class GraphStore:
             ).fetchone()
         return int(row[0])
 
+    def is_introduced(self, name: str) -> bool:
+        """Whether name looks like some source's own: in 3 of its chunks with one of them among the
+        first two, or in 15. The paper that proposes MoMa-LLM may not say so in its title (step 55)."""
+        quoted = name.replace('"', '""')
+        # The tokenizer keeps "." in a word, so "MoMa-LLM." is another word.
+        forms = f'"{quoted}" OR "{quoted}."'
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT 1 FROM nodes_fts JOIN nodes AS n ON n.rowid = nodes_fts.rowid
+                WHERE nodes_fts MATCH ? AND n.kind = 'chunk'
+                GROUP BY json_extract(n.metadata, '$.source_id')
+                HAVING COUNT(*) >= 15
+                    OR (COUNT(*) >= 3 AND MIN(json_extract(n.metadata, '$.chunk_index')) < 2)
+                LIMIT 1
+                """,
+                (f"text:({forms})",),
+            ).fetchone()
+        return row is not None
+
     def search_nodes(self, query: str, limit: int = 10, source_id: str | None = None) -> list[Node]:
         """Nodes holding a word of the query, best BM25 score first; only the passages of one
         source with source_id (step 45)."""

@@ -2321,6 +2321,33 @@ A description can still name a paper the user did not mean. Since step 54 the an
 papers), 73 (225) and 92 (2,500); none of those quoted the paper's title. Passages were the same with and without it on 60 of 60
 questions run both ways.
 
+## A named paper that is not in the library (step 55)
+
+With the user's 25 papers, 16 questions about famous papers ("What does the BLIP-2 paper propose?"): one of them is stored
+(RoboFlamingo; its title does not say so). Of the other 15, RCA refused 11, answered 2 as plainly cited (one of them wrong: "the AI2-THOR
+paper" got the method of a paper that uses AI2-THOR) and 2 as cited with a gap noted.
+
+The answer now says when no stored title matches the name. How often it says so for papers that are not stored (163 names of well-known
+papers), and when it should not (names that stored papers use for themselves, found by `eval/attribution.py`; surnames and other names in
+their headers):
+
+| library | well-known names reported | false alarms: papers' own names | false alarms: names in the headers |
+|---|---:|---:|---:|
+| the user's 25 papers | 115 of 163 | 0 of 14 | 1 of 151 |
+| 225 papers | 82 of 163 | 2 of 151 | 4 of 651 |
+| 2,492 papers | 35 of 163 | 10 of 1,225 | 72 of 4,636 |
+
+- **The bar was missed on one side.** It was 90% of absent names and at most 1% false alarms. A first version reached 148 of 163 at 25
+  papers and seemed to have no false alarms, because our own questions never name a paper by its author. An independent review tried that:
+  6 of 16 author surnames of stored papers were reported as missing (a PDF glues the affiliation number to the name, "Honerkamp1").
+- So only names that look coined count now (GPT-4, BERT, SayCan). "The Llama paper", "the Geng paper" and "the bin picking paper" are not
+  checked. A missed name leaves things as they were; a wrong warning would make the reader doubt a right answer.
+- Larger libraries hold more papers that use a famous name in their opening or many times, and some hold the paper itself.
+- Of the 198 questions in our own sets one is reported, rightly: a trap about a made-up paper ("the CrateNet paper").
+- The ownership rule also looks at a paper's opening, so the third column says little about names that first appear later; two such names in
+  the user's library (SGVL, RobLM) were checked by hand and are not reported.
+- Passages were the same as before on 60 of 60 questions.
+
 ## Other ways of placing a question in a paper (step 53)
 
 Step 50 leaves other papers out when a question opens with the paper ("In the paper X: ..."). Table questions that hold a coined name

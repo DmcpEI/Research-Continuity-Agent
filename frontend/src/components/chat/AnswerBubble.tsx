@@ -37,6 +37,7 @@ type AnswerBubbleProps = {
   grounded: boolean;
   cutOff?: boolean;
   namedPaper?: NamedPaper | null;
+  missingPapers?: string[];
   trace: Record<string, unknown> | null;
   onCitationClick?: (sourceId: string) => void;
   onRetry?: () => void;
@@ -79,6 +80,7 @@ export const AnswerBubble = memo(function AnswerBubble({
   grounded,
   cutOff = false,
   namedPaper,
+  missingPapers,
   trace,
   onCitationClick,
   onRetry,
@@ -115,6 +117,12 @@ export const AnswerBubble = memo(function AnswerBubble({
       {namedPaper?.title ? (
         <p className="answer-named-paper">
           {`“${namedPaper.description}” read as: ${displayTitle(namedPaper.title)}`}
+        </p>
+      ) : null}
+
+      {Array.isArray(missingPapers) && missingPapers.length > 0 ? (
+        <p className="answer-missing-paper">
+          {`No paper title in your library matches ${missingPapers.map((name) => `“${name}”`).join(' or ')}.`}
         </p>
       ) : null}
 

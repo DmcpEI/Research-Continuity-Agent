@@ -270,6 +270,61 @@ def named_reference(
     return None
 
 
+# Capitals that say where a paper is from or what it is about, not what it is called.
+_NOT_A_PAPERS_NAME = frozenset(
+    "pdf arxiv ieee acm mdpi deepmind openai bytedance icra iros rss corl ral tro neurips nips icml "
+    "iclr cvpr iccv eccv acl emnlp naacl aaai ijcai kdd ai ml rl il nlp cv hri llm vlm vla mllm rag "
+    "cot sota pddl usa uk eu".split()
+)
+
+
+# GPT-4, BERT, SayCan, T5: a capital right after a letter, or a digit after a capital. Not an author
+# or an ordinary word: Geng, Pantoja-Benavides, D'Antoni, 2023, 1st, Bin.
+_LOOKS_COINED = re.compile(r"[^\W\d_][A-Z]|[A-Z][\w-]*\d")
+
+
+def _is_title_word(name: str, title_words: list[str]) -> bool:
+    """Whether the name is one or a few title words however it is spaced (GPT2, GPT-2; LLMPack)."""
+    joined = "".join(TITLE_WORD_PATTERN.findall(name.lower()))
+    return any(
+        "".join(title_words[i:j]) == joined
+        for i in range(len(title_words))
+        for j in range(i + 1, min(i + 4, len(title_words)) + 1)
+    )
+
+
+def missing_papers(
+    query: str, titles: dict[str, str], is_introduced: Callable[[str], bool]
+) -> list[str]:
+    """The papers a question names ("the GPT-4 paper") that no stored title matches (step 55).
+    Only coined names: an author or a paraphrase ("the Geng paper", "the bin picking paper") can be
+    right although the title says neither. A title need not hold the paper's own name either, so a
+    name that a stored paper introduces is left out."""
+    if query.isupper():  # every word looks coined
+        return []
+    title_words = {source_id: _content_words(title) for source_id, title in titles.items()}
+    missing: list[str] = []
+    for match in _descriptions(query):
+        names = [w for w in match.group(1).split() if w.lower() not in _NOT_A_NAME]
+        if (
+            not match.group(2).lower().startswith("paper")
+            or not names
+            or not all(_LOOKS_COINED.search(name) for name in names)
+            or any(name.lower().replace("-", "") in _NOT_A_PAPERS_NAME for name in names)
+        ):
+            continue
+        name, words = " ".join(names), _naming_words(match)
+        in_a_title = any(
+            (all(_names_word(word, held) for word in words) or _is_title_word(name, held))
+            and not _is_other_version(name, titles[source_id])
+            for source_id, held in title_words.items()
+        )
+        description = " ".join(match.group().split())
+        if not in_a_title and description not in missing and not is_introduced(name):
+            missing.append(description)
+    return missing
+
+
 # A coined name in camel case (AutoBag, JamPacker, RoboFlamingo): a lower-case letter followed by a
 # capital. Not hyphenated words (Open-World, AI-powered), which start ordinary titles too.
 _CAMEL_NAME = re.compile(r"(?<![\w-])[A-Za-z0-9]*[a-z][A-Z][A-Za-z0-9]*(?![\w-])")
@@ -497,6 +552,8 @@ class RetrievalBundle(BaseModel):
     about_named_paper: bool = False
     # Set when a description in the question named a paper and that paper is in the hits.
     named_paper: NamedPaper | None = None
+    # Papers the question names that no stored title matches ("the GPT-4 paper", step 55).
+    missing_papers: list[str] = Field(default_factory=list)
 
     def top_rerank_score(self) -> float | None:
         """What the rerank gate reads: the best score of the reranked pool and of the hits (a
@@ -663,6 +720,7 @@ class RetrieveFlow:
         named: list[tuple[str, str, bool]] = []
         titles: dict[str, str] = {}
         described: tuple[str, str] | None = None  # (paper, the description that named it)
+        missing: list[str] = []
         if list_titles is not None and (
             _DOCUMENT_REFERENCE.search(query)
             or _QUOTED_TITLE.search(query)
@@ -673,6 +731,9 @@ class RetrieveFlow:
             named = [(*reference, False)] if reference else []
             if reference and (description := _naming_description(query, reference)):
                 described = (reference[0], description)
+            is_introduced = getattr(self.graph_store, "is_introduced", None)
+            if titles and is_introduced is not None:
+                missing = missing_papers(query, titles, is_introduced)
             # A short name only brings a missing paper in: when the paper already has slots, its
             # ranked passages beat a search inside it (autobag-001: keywords 0.67 -> 0.17).
             count = getattr(self.graph_store, "count_sources_mentioning", None)
@@ -806,6 +867,7 @@ class RetrieveFlow:
             named_paper=NamedPaper(description=described[1], title=titles[described[0]])
             if described and any(_source_of(hit.node_id) == described[0] for hit in final_hits)
             else None,
+            missing_papers=missing,
         )
 
     def _fill_named_slots(

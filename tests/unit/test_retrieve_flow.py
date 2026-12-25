@@ -7,7 +7,7 @@ import pytest
 
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.contracts.trace import QueryTrace
-from rca.flows.retrieve_flow import RetrievalHit, RetrieveFlow
+from rca.flows.retrieve_flow import RetrievalHit, RetrieveFlow, missing_papers
 from rca.store.vector_store import VectorQueryResult
 
 
@@ -1344,6 +1344,69 @@ def test_the_bundle_says_which_paper_a_description_was_read_as() -> None:
     assert read_as("What sensors do packing robots use?") is None
     # matched, but nothing of it was found: the answer cannot have read it
     assert read_as("What does the freight packing review cover?", 1, pool[1:], []) is None
+
+
+NAME_TITLES = {
+    "src:pdf/robot": "Finetuning_GPT-2_into_a_Robot_Language_Model",
+    "src:pdf/pack": "LLM-Pack_Intuitive_Grocery_Handling",
+}
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("What does the BERT paper propose?", ["the BERT paper"]),
+        ("What does the GPT-4 paper report?", ["the GPT-4 paper"]),  # another version is stored
+        ("What does the GPT4 paper report?", ["the GPT4 paper"]),
+        ("What does the T5 paper report?", ["the T5 paper"]),
+        ("What does the original SayCan paper report?", ["the original SayCan paper"]),
+        ("How do the BERT paper and the  CLIP paper differ?", ["the BERT paper", "the CLIP paper"]),
+        ("Does the BERT paper say so? In the BERT paper, where?", ["the BERT paper"]),
+        # in a title, however it is spaced
+        ("What does the GPT-2 paper report?", []),
+        ("What does the GPT2 paper report?", []),
+        ("What does the LLMPack paper report?", []),
+        # its title does not hold the name, but the paper introduces it
+        ("What does the MoMa-LLM paper report?", []),
+        # authors, dates, places and topics
+        ("What does the Honerkamp paper report?", []),
+        ("What does the Pantoja-Benavides 2023 paper report?", []),
+        ("What does the L\u00f3pez-G\u00e1lvez paper report?", []),
+        ("What does the D'Antoni paper report?", []),
+        ("What does the Ken Goldberg paper report?", []),
+        ("What does the ICRA 2023 paper report?", []),
+        ("What does the T-RO paper report?", []),
+        ("What does the PDF paper report?", []),
+        # paraphrases, and words that only point
+        ("What does the bin picking paper report?", []),
+        ("What Does The Bin Picking Paper Say?", []),
+        ("WHAT DOES THE LONGEST PAPER REPORT?", []),
+        ("What does the scene graph planning with BERT paper report?", []),
+        ("What does the 1st paper you mentioned report?", []),
+        ("What does the 12-page paper report?", []),
+        ("What does the other paper report?", []),
+        ("What does this paper report about BERT?", []),
+        # not called a paper
+        ("What does the KITTI benchmark measure?", []),
+    ],
+)
+def test_missing_papers_are_the_coined_names_no_title_matches(question, expected) -> None:
+    # Step 55: such a question was answered from other papers without a word about it.
+    assert missing_papers(question, NAME_TITLES, lambda name: name == "MoMa-LLM") == expected
+
+
+def test_the_bundle_says_which_named_papers_are_missing() -> None:
+    def missing(question, introduced=False, titles=None):
+        flow = _flow_for_named_paper([f"{REVIEW}:0000"], {"src:pdf/review": REVIEW_PASSAGES})
+        flow.graph_store.is_introduced = lambda name: introduced
+        if titles is not None:
+            flow.graph_store.list_source_titles = lambda: titles
+        return flow.retrieve(question, limit=3).missing_papers
+
+    question = "How does the GPT-4 paper differ from the freight packing review?"
+    assert missing(question) == ["the GPT-4 paper"]
+    assert missing(question, introduced=True) == []
+    assert missing(question, titles={}) == []  # nothing stored yet: every name would be missing
 
 
 def test_the_bundle_says_when_the_question_is_about_one_named_paper_that_was_found() -> None:

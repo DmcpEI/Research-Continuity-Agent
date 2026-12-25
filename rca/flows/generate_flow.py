@@ -86,6 +86,7 @@ class GeneratedAnswer(BaseModel):
     cut_off: bool = False
     # How a description in the question was read (RetrievalBundle.named_paper).
     named_paper: NamedPaper | None = None
+    missing_papers: list[str] = Field(default_factory=list)  # RetrievalBundle.missing_papers
 
     # Derived from outcome so the two flags can never contradict it or each other.
     @computed_field
@@ -295,6 +296,7 @@ Rules:
                 failure_labels=["empty_retrieval", "low_retrieval_confidence"]
                 + self._rerank_labels(bundle),
                 trace=trace,
+                missing_papers=bundle.missing_papers,
             )
 
         # Step 2: build context block for prompt
@@ -325,6 +327,7 @@ Rules:
                 + self._rerank_labels(bundle),
                 trace=trace,
                 named_paper=bundle.named_paper,
+                missing_papers=bundle.missing_papers,
             )
 
         # Step 2c: retrieval gate — skip generation when the reranker finds no strong match. Not
@@ -342,6 +345,7 @@ Rules:
                 failure_labels=["low_rerank_score", "low_retrieval_confidence"],
                 trace=trace,
                 named_paper=bundle.named_paper,
+                missing_papers=bundle.missing_papers,
             )
 
         # Step 3: call LLM with strict grounding instructions
@@ -403,6 +407,7 @@ Rules:
                 # Only the model's own words can be cut off, not RCA's refusal text.
                 cut_off=cut_off and abstention.answer not in (None, self.UNSUPPORTED_ANSWER),
                 named_paper=bundle.named_paper,
+                missing_papers=bundle.missing_papers,
             )
 
         grounded = grounding.valid
@@ -454,6 +459,7 @@ Rules:
             trace=trace,
             cut_off=cut_off,
             named_paper=bundle.named_paper,
+            missing_papers=bundle.missing_papers,
         )
 
     @classmethod

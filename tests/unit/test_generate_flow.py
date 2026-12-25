@@ -546,12 +546,14 @@ def test_an_answer_and_a_refusal_say_which_paper_a_description_was_read_as() -> 
             bundle = super().retrieve(query, limit, trace, query_type)
             if not self.in_context:
                 bundle.hits[0].node_id, bundle.hits[0].score = "chk:pdf/jampacker:0001", 0.1
-            return bundle.model_copy(update={"named_paper": read_as})
+            update = {"named_paper": read_as, "missing_papers": ["the GPT-4 paper"]}
+            return bundle.model_copy(update=update | ({"hits": []} if self.no_hits else {}))
 
     read_as = NamedPaper(description="the Llama paper", title="Chapter-Llama")
 
-    def ask(reply, rerank_score=3.0, in_context=True):
+    def ask(reply, rerank_score=3.0, in_context=True, no_hits=False):
         ReadAsRetrieveFlow.in_context = in_context
+        ReadAsRetrieveFlow.no_hits = no_hits
         flow = GenerateFlow(
             settings=Settings(facts_check_enabled=False),
             retrieve_flow=ReadAsRetrieveFlow(rerank_score=rerank_score),
@@ -567,6 +569,10 @@ def test_an_answer_and_a_refusal_say_which_paper_a_description_was_read_as() -> 
     empty = ask("unused", in_context=False)
     assert "empty_context" in empty.failure_labels
     assert [r.named_paper for r in (answered, declined, gated, empty)] == [read_as] * 4
+    nothing = ask("unused", no_hits=True)
+    assert "empty_retrieval" in nothing.failure_labels
+    for result in (answered, declined, gated, empty, nothing):
+        assert result.missing_papers == ["the GPT-4 paper"]  # step 55
 
 
 def test_the_retry_with_the_raw_question_decides_whether_the_gate_applies() -> None:

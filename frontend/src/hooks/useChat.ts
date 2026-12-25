@@ -23,6 +23,8 @@ export type Message = {
   cutOff?: boolean;
   // The stored paper that a description in the question was read as.
   namedPaper?: NamedPaper | null;
+  // Papers the question names that no stored title matches ("the GPT-4 paper").
+  missingPapers?: string[];
   model?: string;
   trace?: Record<string, unknown> | null;
   timestamp: Date;
@@ -150,6 +152,7 @@ export function useChat({
         grounded: response.grounded,
         cutOff: response.cut_off === true,
         namedPaper: response.named_paper,
+        missingPapers: response.missing_papers,
         model: response.model ?? model,
         trace: response.trace,
         timestamp: new Date(),

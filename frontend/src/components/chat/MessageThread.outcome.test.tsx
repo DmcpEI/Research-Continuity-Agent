@@ -48,7 +48,10 @@ describe('MessageThread answer outcome', () => {
         conversationId="c1"
         isLoading={false}
         messages={[
-          stored('m1', { description: 'the Llama paper', title: 'Chapter-Llama' }),
+          {
+            ...stored('m1', { description: 'the Llama paper', title: 'Chapter-Llama' }),
+            missingPapers: ['the BERT paper'],
+          },
           stored('m2', null),
           stored('m3'),
         ]}
@@ -57,6 +60,7 @@ describe('MessageThread answer outcome', () => {
     );
 
     expect(screen.getAllByText(/ read as: /)).toHaveLength(1);
+    expect(screen.getAllByText(/No paper title in your library/)).toHaveLength(1);
   });
 
   it('shows the cut-off note for a stored answer only when the flag is true', () => {

@@ -68,6 +68,7 @@ describe('useChat answer outcome', () => {
       outcome: 'not_found',
       grounded: false,
       named_paper: namedPaper,
+      missing_papers: ['the BERT paper'],
       trace: null,
     });
     const { result } = renderChat();
@@ -76,7 +77,11 @@ describe('useChat answer outcome', () => {
       await result.current.send('What does the Llama paper say?');
     });
 
-    expect(result.current.messages.slice(-1)[0]).toMatchObject({ role: 'assistant', namedPaper });
+    expect(result.current.messages.slice(-1)[0]).toMatchObject({
+      role: 'assistant',
+      namedPaper,
+      missingPapers: ['the BERT paper'],
+    });
   });
 
   it('marks a failed request as an error, not as an answer', async () => {
