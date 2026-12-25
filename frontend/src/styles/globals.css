@@ -515,11 +515,19 @@ input {
   text-align: left;
 }
 
-/* Small to read past, with room around the number to hit it. */
+/* A line can break beside a button whatever stands there. Inside a span that does not wrap, word
+   joiners keep a number on the line of its word and before a full stop. Here and not in the text,
+   so they are not copied with it. */
 .cite-place {
   white-space: nowrap;
 }
 
+.cite-place::before,
+.cite-place::after {
+  content: '\2060';
+}
+
+/* Small to read past, with room around the number to hit it. */
 .cite {
   position: relative;
   top: -0.35em;
@@ -1300,7 +1308,9 @@ button.note-number {
   font-size: var(--fs-md);
 }
 
-/* The name of a file can be one long word. */
+/* A title or the name of a file can be one long word. */
+.examples button,
+.library-empty,
 .library-status,
 .setting-progress {
   overflow-wrap: anywhere;

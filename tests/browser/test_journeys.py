@@ -74,6 +74,14 @@ def test_a_first_paper_is_added_asked_about_and_read(page: Page, app: App, tmp_p
       return alone;
     })()""")
     assert alone == []
+    copied = page.run("""(() => {
+      getSelection().selectAllChildren(document.querySelector('.answer-prose'));
+      const text = getSelection().toString();
+      getSelection().removeAllRanges();
+      return text;
+    })()""")
+    assert "tries" in copied
+    assert "\u2060" not in copied
 
     # The number leads to the passage, and the passage to its page with the words marked.
     page.click("button.cite", "1")
@@ -190,6 +198,28 @@ def test_a_task_shows_what_it_did(page: Page, tmp_path: Path) -> None:
     page.sees("The passages speak of a bagger.")
     page.sees("search_knowledge_base · success")
     page.sees("Finished with an answer.")
+
+
+def test_a_name_without_spaces_stays_in_its_column(page: Page) -> None:
+    page.call(
+        "Emulation.setDeviceMetricsOverride",
+        width=1024,
+        height=768,
+        deviceScaleFactor=1,
+        mobile=False,
+    )
+    # The names come from files, so any of these lines can hold one.
+    for where, line in (
+        ("Settings", ".setting-progress"),
+        ("Tasks", ".examples button"),
+        ("Library", ".library-empty"),
+        ("Library", ".library-status"),
+    ):
+        page.click("nav a", where)
+        found = f"document.querySelector('.page:not([hidden]) {line}')"
+        page.until(f"{found} !== null")
+        page.run(f"{found}.textContent = 'Bagging_With_Two_Arms_'.repeat(10)")
+        assert page.run(f"{found}.scrollWidth <= {found}.clientWidth"), line
 
 
 def test_an_upload_can_be_stopped_whatever_its_file_is_called(page: Page, tmp_path: Path) -> None:

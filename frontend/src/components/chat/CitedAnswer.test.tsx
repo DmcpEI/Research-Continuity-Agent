@@ -98,17 +98,22 @@ describe('Passages beside an answer (step 59)', () => {
   });
 
   it.each([
-    ['chk:pdf/grippers:0001', 'ously suction grippers hold smooth boxes.', '… suction grippers hold smooth boxes.'],
-    ['chk:pdf/grippers:0001', 'Well then. all suction grippers hold smooth boxes.', 'Well then. all suction grippers hold smooth boxes.'],
+    // [the passage, its text, what is shown of it]
+    ['chk:pdf/grippers:0001', 'not every suction gripper holds smooth boxes.', '…not every suction gripper holds smooth boxes.'],
+    ['chk:pdf/grippers:0001', '83 suction grippers hold smooth boxes.', '…83 suction grippers hold smooth boxes.'],
+    ['chk:pdf/grippers:0001', 'Well then. All suction grippers hold smooth boxes.', 'All suction grippers hold smooth boxes.'],
+    ['chk:pdf/grippers:0001', 'no foam cups.', '…no foam cups.'], // nothing close, so unmarked
     ['chk:pdf/grippers:0000', 'all suction grippers hold smooth boxes.', 'all suction grippers hold smooth boxes.'],
-  ])('shows where a passage was cut in the middle of a word: %s, %s', async (id, text, shown) => {
-    show('Suction grippers hold smooth boxes [[chk:pdf/grippers:0001]].'.replace(/chk:[^\]]+/, id), {
+    ['chk:pdf/grippers:0000', 'no foam cups.', 'no foam cups.'],
+    ['src:pdf/grippers', 'all suction grippers hold smooth boxes.', 'all suction grippers hold smooth boxes.'],
+  ])('says where a passage starts inside its source, and leaves no word out: %s, %s', async (id, text, shown) => {
+    show(`Suction grippers hold smooth boxes [[${id}]].`, {
       citations: [{ ...citations[0], passages: [passage(id, text, null)] }],
     });
-    const mark = () => note(1).querySelector('mark')?.textContent;
-    expect(mark()).toBe(shown);
+    const quote = () => note(1).querySelector('blockquote')?.textContent;
+    expect(quote()).toBe(shown);
     await userEvent.setup().click(within(note(1)).getByRole('button', { name: 'Whole passage' }));
-    expect(mark()).toBe(text); // as it is stored
+    expect(quote()).toBe(text); // as it is stored
   });
 
   it('every number shows its own passage, again on a second press', async () => {
@@ -142,7 +147,7 @@ describe('Passages beside an answer (step 59)', () => {
     expect(note(1).querySelector('mark')).toHaveTextContent('Suction grippers hold smooth boxes.');
     expect(note(1)).not.toHaveTextContent('Unrelated opening.');
     expect(note(2).querySelector('mark')).toBeNull(); // nothing close: the start, unmarked
-    expect(note(2)).toHaveTextContent('… it. Try foam.');
+    expect(note(2)).toHaveTextContent('ried it. Try foam.');
     await user.click(within(note(1)).getByRole('button', { name: 'Whole passage' }));
     expect(note(1)).toHaveTextContent('Unrelated opening. Suction grippers hold smooth boxes. The end of it.');
   });

@@ -74,10 +74,8 @@ export function CitedAnswer({ cited, onOpenSource, onShowPassage, id: givenId, c
       const index = Number(place);
       const marker = markers[index];
       return marker ? (
-        // Word joiners keep a number on the line of its word and before a full stop. A line can
-        // break beside a button all the same, so they are in a span that does not wrap.
+        // The span keeps the number on the line of its word (see the stylesheet).
         <span className="cite-place">
-          {'\u2060'}
           <button
             aria-label={`Show passage ${marker.note.number}`}
             className="cite"
@@ -87,7 +85,6 @@ export function CitedAnswer({ cited, onOpenSource, onShowPassage, id: givenId, c
           >
             {marker.note.number}
           </button>
-          {'\u2060'}
         </span>
       ) : null;
     };

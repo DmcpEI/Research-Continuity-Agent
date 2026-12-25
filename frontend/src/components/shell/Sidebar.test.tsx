@@ -127,6 +127,15 @@ describe('Sidebar agent model picker', () => {
     expect(await screen.findByText(`gemma3:12b: ${NOT_CAPABLE}`)).toBeInTheDocument();
   });
 
+  it('closes when a new question takes the focus', async () => {
+    renderAgentRoute();
+    act(() => navigate('/'));
+    openPicker();
+    const picker = screen.getByRole('button', { expanded: true });
+    act(() => screen.getByRole('button', { name: 'New question' }).click()); // as the keyboard does it
+    expect(picker).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('forgets a refusal when the route changes', async () => {
     renderAgentRoute();
     await screen.findByText('qwen3.5:4b');

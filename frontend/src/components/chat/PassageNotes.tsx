@@ -26,8 +26,8 @@ const SHORT = 400;
 const joinLines = (text: string) =>
   text.replace(/(\p{L})-[^\S\n]*\n\s*(?=\p{Ll})/gu, '$1').replace(/[^\S\n]*\n(?=[\p{Ll}(])/gu, ' ');
 const asLine = (text: string) => text.replace(/\s+/g, ' ').trim();
-/** The start of a passage, which is often cut in the middle of a word. */
-const opening = (text: string) => asLine(text).replace(/^\p{Ll}\S*(?= )/u, '…');
+/** The start of a passage, which is often cut in a sentence or a word. No word goes: it can be "not". */
+const opening = (text: string) => `…${asLine(text)}`;
 
 const cut = (text: string) => (text.length > SHORT ? `${text.slice(0, text.lastIndexOf(' ', SHORT))} …` : text);
 
@@ -48,8 +48,8 @@ type QuoteProps = { passage: ApiCitedPassage; claim: string; whole: boolean };
 
 function Quote({ passage: { node_id, text: stored }, claim, whole }: QuoteProps) {
   const [before, closest, after] = useMemo(() => splitAtClosest(stored, claim), [claim, stored]);
-  // The first passage of a source starts where the source does.
-  const start = /:0+$/.test(node_id) ? asLine : opening;
+  // The first passage of a source, or one that is the source itself, starts where the source does.
+  const start = /^src:|:0+$/.test(node_id) ? asLine : opening;
   const mark = closest ? (
     <mark title="The sentence of this passage closest to the statement">
       {whole ? closest : cut(before.trim() ? asLine(closest) : start(closest))}

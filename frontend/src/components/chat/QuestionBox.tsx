@@ -55,7 +55,7 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
       >
         <textarea
           aria-label={label}
-        id={id}
+          id={id}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}

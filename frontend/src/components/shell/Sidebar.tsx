@@ -43,6 +43,7 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps)
           flushSync(() => {
             chats.startNew();
             goToAsk();
+            onPickerOpenChange(false); // the focus leaves it, so Escape would not close it
           });
           document.getElementById('question')?.focus();
         }}
