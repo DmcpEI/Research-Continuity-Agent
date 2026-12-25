@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import re
+import unicodedata
 from typing import Any
 
 # A file name says which printed line is the title; it often starts or ends with the arXiv number.
@@ -22,7 +23,8 @@ def printed_title(file_stem: str, text: str, text_page: Any) -> str | None:
     this from guessing: "LLM-Pack_Intuitive_Grocery" is the start of one large line, which is read
     to its end with its own punctuation. A file name that is not the title gives nothing.
     """
-    name = _ARXIV_NUMBER.sub("", file_stem)
+    # macOS can spell "é" as two characters; the page has one.
+    name = _ARXIV_NUMBER.sub("", unicodedata.normalize("NFC", file_stem))
     wanted = "".join(char.lower() for char in name if char.isalnum())
     places = [index for index, char in enumerate(text) if char.isalnum()]
     letters = "".join(text[index].lower()[:1] for index in places)

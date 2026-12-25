@@ -21,3 +21,12 @@ def test_cli_says_why_a_file_that_is_not_a_readable_pdf_is_refused(tmp_path, cap
 
     err = capsys.readouterr().err
     assert "broken.pdf could not be read as a PDF" in err and "Traceback" not in err
+
+
+def test_cli_says_why_a_broken_note_or_run_is_refused(tmp_path, capsys) -> None:
+    for name, data in (("run.json", b"{bad"), ("note.md", b"caf\xe9")):
+        path = tmp_path / name
+        path.write_bytes(data)
+        assert rca_ingest.main([str(path)]) == 1
+        err = capsys.readouterr().err
+        assert name in err and "Traceback" not in err

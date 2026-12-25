@@ -24,7 +24,11 @@ def read_text(path: Path) -> str:
     utf16 = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
     try:
         text = data.decode("utf-16" if utf16 else "utf-8-sig")
-    except UnicodeDecodeError as exc:
+        if "\0" in text and any(
+            char.isalnum() for char in text
+        ):  # UTF-16 or UTF-32 without its mark, or not text at all
+            raise ValueError("NUL character")
+    except ValueError as exc:
         raise UnreadableFileError(
             path.name, "is not plain text: save it as UTF-8 and add it again"
         ) from exc

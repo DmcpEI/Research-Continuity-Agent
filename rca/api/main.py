@@ -10,10 +10,12 @@ import itertools
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
@@ -196,7 +198,15 @@ def create_app(
     def file_missing(kind: str, metadata: dict[str, Any]) -> bool:
         """A paper whose PDF is not where RCA read it: its pages cannot be shown."""
         path = metadata.get("latest_path") or metadata.get("path")
-        return kind == "paper" and not (isinstance(path, str) and on_disk(path).is_file())
+        return kind == "paper" and not (isinstance(path, str) and is_file(path))
+
+    def is_file(raw_path: str) -> bool:
+        """False also for a path that cannot be looked at: a folder without permission, a link to
+        itself. One such paper must not take the whole list with it."""
+        try:
+            return on_disk(raw_path).is_file()
+        except (OSError, RuntimeError, ValueError):
+            return False
 
     def outdated(summary: dict[str, Any], missing: bool) -> bool:
         """A paper another version of the PDF reader read, which reading again would improve."""
@@ -262,7 +272,10 @@ def create_app(
         if not raw_path:
             raise HTTPException(status_code=404, detail="PDF path not available")
 
-        path = on_disk(raw_path)
+        try:
+            path = on_disk(raw_path)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="PDF file not found on disk") from exc
         if not is_legacy_path:
             root = cfg.filesystem_root.resolve()
             # A paper added from another folder is shown too: its revisions name the file RCA read.
@@ -270,7 +283,7 @@ def create_app(
             if not path.is_relative_to(root) and raw_path not in read:
                 raise HTTPException(status_code=403, detail="Path outside allowed root")
 
-        if path.suffix.lower() != ".pdf" or not path.exists() or not path.is_file():
+        if path.suffix.lower() != ".pdf" or not is_file(raw_path):
             raise HTTPException(status_code=404, detail="PDF file not found on disk")
         return path
 
@@ -338,6 +351,11 @@ def create_app(
 
     @router.delete("/sources/{source_id:path}")
     def delete_source(source_id: str) -> dict[str, Any]:
+        # Not while a file is being added: a newer version of this very note may be under way.
+        with scheduler.between_ingests():
+            return remove_source(source_id)
+
+    def remove_source(source_id: str) -> dict[str, Any]:
         node = store.get_node(source_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Source not found")
@@ -727,62 +745,70 @@ def create_app(
                 for block in iter(lambda: read(1024 * 1024), b""):
                     digest.update(block)
                     handle.write(block)
-            file_sha256 = digest.hexdigest()
+            with ingest_turn():
+                return replace_and_ingest(incoming, original_name, digest.hexdigest())
+        finally:
+            incoming.unlink(missing_ok=True)
 
+    def replace_and_ingest(incoming: Path, original_name: str, file_sha256: str) -> IngestResult:
+        """Give a stored file its name and ingest it. All in one turn: nothing else may read,
+        replace or remove the file between its move and the ingest, or its way back."""
+        suffix = incoming.suffix
+        restore: Path | None = None
+        if suffix == ".pdf":
             # Already stored (possibly by an ingest that failed half-way): ingest that file
             # again, which repairs an incomplete source and is a no-op otherwise. Only if it
             # still holds these bytes: a file edited on disk since must not replace the upload.
             existing = store.find_source_by_file_hash(file_sha256)
             stored = existing.metadata.get("latest_path") if existing else None
-            stored_path = Path(stored) if isinstance(stored, str) and stored else None
-            if stored_path is not None and stored_path.is_file():
-                if IngestFlow._file_sha256(stored_path) == file_sha256:
-                    with ingest_turn():
-                        return ingester.ingest_path(stored_path)
-                stored_path = None
-            # A stored upload that is gone gets these bytes back under its own name, so the
-            # source is repaired instead of a second one being created under the new name.
-            restore = stored_path is not None and stored_path.parent == upload_dir
+            if isinstance(stored, str) and stored:
+                stored_path = Path(stored)
+                if not is_file(stored):
+                    # A stored upload that is gone gets these bytes back under its own name, so
+                    # the source is repaired instead of a second one being created.
+                    restore = stored_path if stored_path.parent == upload_dir else None
+                elif IngestFlow._file_sha256(stored_path) == file_sha256:
+                    return ingester.ingest_path(stored_path)
 
-            stem = Path(original_name).stem
-            candidates = itertools.chain(
-                [stored_path] if restore else [],
-                [upload_dir / f"{stem}{suffix}"],
-                (upload_dir / f"{stem}-{n}{suffix}" for n in itertools.count(1)),
-            )
-            earlier: bytes | None = None
-            for candidate in candidates:
-                if suffix != ".pdf" and candidate.is_file() and not candidate.is_symlink():
-                    earlier = candidate.read_bytes()
-                    break
-                try:
-                    # Claim the name atomically, so two uploads never overwrite each other.
-                    os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-                    break
-                except FileExistsError:
-                    continue
+        stem = Path(original_name).stem
+        candidates = itertools.chain(
+            [restore] if restore else [],
+            [upload_dir / f"{stem}{suffix}"],
+            (upload_dir / f"{stem}-{n}{suffix}" for n in itertools.count(1)),
+        )
+        earlier: Path | None = None
+        for candidate in candidates:
+            if suffix != ".pdf" and candidate.is_file() and not candidate.is_symlink():
+                earlier = upload_dir / f".earlier-{uuid.uuid4().hex}{suffix}"
+                shutil.copyfile(candidate, earlier)
+                break
             try:
-                os.replace(incoming, candidate)
-            except OSError:
-                if earlier is None:
-                    candidate.unlink(missing_ok=True)  # not the empty claim, left behind
-                raise
-        finally:
-            incoming.unlink(missing_ok=True)
+                # Claim the name atomically, so nothing already there is overwritten.
+                os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except FileExistsError:
+                continue
+
+        def undo() -> None:
+            if earlier is None:
+                candidate.unlink(missing_ok=True)
+            else:
+                os.replace(earlier, candidate)
 
         try:
-            with ingest_turn():
+            try:
+                os.replace(incoming, candidate)
                 result = ingester.ingest_path(candidate)
-        except Exception:
-            # Keep the file only if the graph already points at it (a later step failed);
-            # uploading it again then repairs the source.
-            written = store.find_source_by_file_hash(file_sha256)
-            if written is None or written.metadata.get("latest_path") != str(candidate):
-                if earlier is None:
-                    candidate.unlink(missing_ok=True)
-                else:
-                    candidate.write_bytes(earlier)
-            raise
+            except Exception:
+                # Keep the file only if the graph already points at it (a later step failed);
+                # uploading it again then repairs the source.
+                written = store.find_source_by_file_hash(file_sha256)
+                if written is None or written.metadata.get("latest_path") != str(candidate):
+                    undo()
+                raise
+        finally:
+            if earlier is not None:
+                earlier.unlink(missing_ok=True)
         unchanged = result.ingest_status == IngestStatus.unchanged
         if unchanged and store.find_revision_by_path(str(candidate)) is None:
             # A copy of an older version records nothing: no source points at this file, so
@@ -795,7 +821,8 @@ def create_app(
         if not file.filename:
             raise HTTPException(status_code=400, detail="Uploaded file must include a filename")
 
-        original_name = Path(file.filename).name
+        # One spelling for an accented name: macOS and browsers send either.
+        original_name = unicodedata.normalize("NFC", Path(file.filename).name)
         if Path(original_name).suffix.lower() not in UPLOADS:
             raise HTTPException(
                 status_code=400,

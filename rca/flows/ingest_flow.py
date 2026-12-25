@@ -5,6 +5,7 @@ from __future__ import annotations
 import bisect
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,19 @@ class IngestResult(BaseModel):
     revision_id: str | None = None
     ingest_status: IngestStatus = IngestStatus.created
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+def _file_name(path: str | Path) -> str:
+    """A file's name as people compare names: macOS may spell "é" in two ways, and keeps one file
+    for "Log.md" and "log.md"."""
+    return unicodedata.normalize("NFC", Path(path).name).casefold()
+
+
+def _is_there(path: str) -> bool:
+    try:
+        return Path(path).expanduser().exists()
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 @dataclass(slots=True)
@@ -337,8 +351,12 @@ class IngestFlow:
         text_extractor: str | None = None,
     ) -> ResolvedSource:
         source_path_str = str(source_path)
+        own, matched_by = self._own_revision(source_path, ingest_name, kind)
 
-        file_match = self.graph_store.find_revision_by_file_hash(file_sha256)
+        # The same bytes or text. A file with a source of its own is only compared with that
+        # one: another note may have said the same, and this file's text still belongs here.
+        source_id = own.source_id if own is not None else None
+        file_match = self.graph_store.find_revision_by_file_hash(file_sha256, kind, source_id)
         if file_match is not None:
             should_record = (
                 file_match.path != source_path_str or file_match.ingest_name != ingest_name
@@ -355,7 +373,7 @@ class IngestFlow:
             )
 
         for text_hash in text_hashes:
-            content_match = self.graph_store.find_revision_by_content_hash(text_hash)
+            content_match = self.graph_store.find_revision_by_content_hash(text_hash, source_id)
             if content_match is not None:
                 return self._resolve_known_text(
                     content_match,
@@ -368,34 +386,29 @@ class IngestFlow:
                     True,
                 )
 
-        path_match = self.graph_store.find_revision_by_path(source_path_str)
-        if path_match is not None:
+        if own is not None:
             return ResolvedSource(
-                source_id=path_match.source_id,
+                source_id=own.source_id,
                 ingest_status=IngestStatus.updated,
-                matched_by="path",
-                matched_revision=path_match,
-                record_revision=True,
-            )
-
-        name_match = self.graph_store.find_revision_by_ingest_name(ingest_name, kind)
-        if name_match is not None:
-            return ResolvedSource(
-                source_id=name_match.source_id,
-                ingest_status=IngestStatus.updated,
-                matched_by="ingest_name",
-                matched_revision=name_match,
+                matched_by=matched_by,
+                matched_revision=own,
                 record_revision=True,
             )
 
         candidate_source_id = make_source_id(kind, ingest_name)
-        if self.graph_store.get_node(candidate_source_id) is not None:
-            return ResolvedSource(
-                source_id=candidate_source_id,
-                ingest_status=IngestStatus.updated,
-                matched_by="legacy_source_id",
-                record_revision=True,
-            )
+        existing = self.graph_store.get_node(candidate_source_id)
+        if existing is not None:
+            read_from = existing.metadata.get("latest_path") or existing.metadata.get("path")
+            if not isinstance(read_from, str) or _file_name(read_from) == _file_name(source_path):
+                return ResolvedSource(
+                    source_id=candidate_source_id,
+                    ingest_status=IngestStatus.updated,
+                    matched_by="legacy_source_id",
+                    record_revision=True,
+                )
+            # Another file whose name gives the same id ("C++ notes" and "C# notes").
+            digest = hashlib.sha256(_file_name(source_path).encode("utf-8")).hexdigest()[:8]
+            candidate_source_id = make_source_id(kind, f"{ingest_name}-{digest}")
 
         return ResolvedSource(
             source_id=candidate_source_id,
@@ -403,6 +416,31 @@ class IngestFlow:
             matched_by="new_source",
             record_revision=True,
         )
+
+    def _own_revision(
+        self, source_path: Path, ingest_name: str, kind: str
+    ) -> tuple[SourceRevision | None, str]:
+        """The latest revision read from this file, or from one of its name and kind elsewhere.
+
+        A note or a run that was only a copy of another one, whose own file is still there, has
+        none: two notes that start as the same template are two notes once one is filled in. A
+        second download of a paper is that paper, so its next version is too."""
+        name = _file_name(source_path)
+        own, matched_by = self.graph_store.find_revision_by_path(str(source_path)), "path"
+        if own is None:
+            matched_by = "ingest_name"
+            own = self.graph_store.find_revision_by_file_name(
+                ingest_name, kind, lambda path: _file_name(path) == name
+            )
+        if own is not None and own.ingest_status is IngestStatus.unchanged and kind != "pdf":
+            written = [
+                revision
+                for revision in self.graph_store.list_source_revisions(own.source_id)
+                if revision.ingest_status is not IngestStatus.unchanged
+            ]
+            if written and _file_name(written[-1].path) != name and _is_there(written[-1].path):
+                return None, matched_by
+        return own, matched_by
 
     def _resolve_known_text(
         self,

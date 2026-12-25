@@ -87,11 +87,13 @@ def make_title_pdf(lines: list[tuple[str, int, str]]) -> bytes:
         name = {"sans": "F1", "serif": "F2"}[font]
         parts.append(f"BT /{name} {size} Tf 40 {y} Td ({text}) Tj ET")
     old = b"BT /F1 10 Tf 40 700 Td (X) Tj ET"
-    stream = "\n".join(parts).encode()
+    stream = "\n".join(parts).encode("cp1252")
     pdf = make_pdf(["X"]).replace(old, stream)
     pdf = pdf.replace(b"<< /Length %d >>" % len(old), b"<< /Length %d >>" % len(stream))
     serif = b"/F2 << /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>"
-    return _with_xref(pdf.replace(b"/F1 5 0 R", b"/F1 5 0 R " + serif))
+    pdf = pdf.replace(b"/F1 5 0 R", b"/F1 5 0 R " + serif)
+    encoded = b"/BaseFont /Helvetica /Encoding /WinAnsiEncoding"
+    return _with_xref(pdf.replace(b"/BaseFont /Helvetica", encoded))
 
 
 def _with_xref(pdf: bytes) -> bytes:

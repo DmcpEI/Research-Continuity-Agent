@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -116,3 +117,9 @@ def test_adding_a_paper_again_gives_it_its_printed_title(tmp_path: Path) -> None
     copy.write_bytes(path.read_bytes())
     assert flow.ingest_path(copy).source_id == first.source_id
     assert flow.graph_store.get_node(first.source_id).title == title
+
+
+def test_a_file_name_as_macos_spells_its_accents_finds_the_title(tmp_path: Path) -> None:
+    lines = [("sans", 18, "Café Robots: for Groceries"), *BODY]
+    name = unicodedata.normalize("NFD", "Café_Robots_for_Groceries")
+    assert _title(tmp_path, name, lines) == "Café Robots: for Groceries"

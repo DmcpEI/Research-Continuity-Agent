@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -38,6 +40,10 @@ class Library:
 
     def listed(self) -> dict[str, dict]:
         return {source["id"]: source for source in self.client.get("/sources").json()}
+
+    def texts(self) -> dict[str, str]:
+        """What the library holds: the text of every source, by title."""
+        return {row["title"]: self.text(row["id"]) for row in self.listed().values()}
 
     def text(self, source_id: str) -> str:
         return self.client.get(f"/source-text/{source_id}").json()["text"]
@@ -149,3 +155,157 @@ def test_the_list_says_when_the_pdf_of_a_paper_is_gone(library, tmp_path: Path) 
     # Adding the PDF again brings it back, to the same source.
     assert library.add("bags (1).pdf", data).json()["source_id"] == "src:pdf/bags"
     assert library.listed()["src:pdf/bags"]["file_missing"] is False
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("会议.md", "想法.md"),
+        ("C++ notes.md", "C# notes.md"),
+        ("café.md", "cafè.md"),
+        ("a b.md", "a-b.md"),
+        ("a.md", "a.txt"),
+        ("run.json", "run.yaml"),
+        ("注意力.pdf", "视觉.pdf"),
+    ],
+)
+def test_files_with_different_names_never_replace_each_other(library, names) -> None:
+    """Their names give the same id, which used to make the second a "newer version"."""
+    bodies = ["The gripper holds foam cups.", "Crates are washed with steam."]
+    for name, body in zip(names, bodies, strict=True):
+        if name.endswith(".pdf"):
+            data = make_pdf([body])
+        elif name.endswith((".json", ".yaml")):
+            data = f'{{"name": "{body}"}}'.encode()
+        else:
+            data = body.encode()
+        assert library.add(name, data).json()["ingest_status"] == "created"
+    held = [library.text(source_id) for source_id in library.listed()]
+    assert sorted(any(body in text for text in held) for body in bodies) == [True, True]
+    # Each still has newer versions of its own, and removing one leaves the other's file.
+    second = next(i for i in library.listed() if bodies[1] in library.text(i))
+    library.client.delete(f"/sources/{second}")
+    assert len(library.listed()) == len(list(library.uploads.iterdir())) == 1
+    assert bodies[0] in library.text(next(iter(library.listed())))
+
+
+def test_one_name_spelled_in_two_ways_is_one_note(library) -> None:
+    library.add("r\u00e9sum\u00e9.md", b"The old plan.")
+    again = library.add("re\u0301sume\u0301.md", b"The new plan.")
+    assert again.json()["ingest_status"] == "updated"
+    assert len(library.listed()) == len(list(library.uploads.iterdir())) == 1
+
+
+def test_a_note_can_take_the_text_another_note_has_or_had(library) -> None:
+    library.add("a.md", b"Version one.")
+    library.add("b.md", b"Something else.")
+    assert library.add("b.md", b"Version one.").json()["ingest_status"] == "updated"
+    assert library.texts() == {"a": "Version one.", "b": "Version one."}
+    library.add("a.md", b"Version two.")
+    library.add("b.md", b"Something else.")
+    assert library.add("b.md", b"Version one.").json()["ingest_status"] == "updated"
+    assert library.texts() == {"a": "Version two.", "b": "Version one."}
+    assert library.add("b.md", b"Version one.").json()["ingest_status"] == "unchanged"
+
+
+def test_two_notes_from_one_template_become_two_notes(library) -> None:
+    library.add("mon.md", b"Done:\nTodo:")
+    library.add("tue.md", b"Done:\nTodo:\n")
+    assert library.add("tue.md", b"Tuesday: washed crates.").json()["ingest_status"] == "created"
+    assert library.texts() == {"mon": "Done:\nTodo:", "tue": "Tuesday: washed crates."}
+    # And the next version goes to the right one.
+    assert library.add("tue.md", b"Tuesday: washed more.").json()["ingest_status"] == "updated"
+    assert library.texts()["mon"] == "Done:\nTodo:"
+
+
+def test_a_note_and_a_run_with_the_same_bytes_are_both_listed(library) -> None:
+    data = b'{"name": "Run A"}'
+    library.add("cfg.txt", data)
+    assert library.add("cfg.json", data).json()["ingest_status"] == "created"
+    assert set(library.listed()) == {"src:note/cfg", "src:experiment/cfg"}
+
+
+def _while_an_answer_runs(library, *requests):
+    """Send each request in turn while an answer is being written, then let it finish."""
+    scheduler = library.client.app.state.scheduler
+    with ThreadPoolExecutor(len(requests)) as pool:
+        with scheduler.answering():
+            waiting = []
+            for request in requests:
+                waiting.append(pool.submit(request))
+                time.sleep(0.3)  # in this order: each is at the door before the next
+        return [future.result(timeout=20) for future in waiting]
+
+
+def test_removing_a_note_while_its_newer_version_waits_leaves_nothing_odd(library) -> None:
+    library.add("log.md", b"The old plan.")
+    added, removed = _while_an_answer_runs(
+        library,
+        lambda: library.add("log.md", b"The new plan."),
+        lambda: library.client.delete("/sources/src:note/log"),
+    )
+    assert (added.status_code, removed.status_code) == (200, 200)
+    # One after the other: here the newer version went in first, and was then removed.
+    assert library.listed() == {}
+    assert list(library.uploads.iterdir()) == []
+
+
+def test_a_broken_version_sent_at_once_does_not_undo_the_good_one(library) -> None:
+    library.add("log.md", b"Old.")
+    good, broken = _while_an_answer_runs(
+        library,
+        lambda: library.add("log.md", b"Good new version."),
+        lambda: library.add("log.md", b"caf\xe9"),
+    )
+    assert (good.status_code, broken.status_code) == (200, 422)
+    assert library.text("src:note/log") == "Good new version."
+    assert [(p.name, p.read_bytes()) for p in library.uploads.iterdir()] == [
+        ("log.md", b"Good new version.")
+    ]
+
+
+@pytest.mark.parametrize("path", ["~nobody_here/x.pdf", "a\0b.pdf", "x" * 3000 + ".pdf", "loop"])
+def test_one_path_that_cannot_be_looked_at_does_not_empty_the_list(
+    library, tmp_path: Path, path: str
+) -> None:
+    if path == "loop":
+        (tmp_path / "loop").symlink_to(tmp_path / "loop")
+        path = str(tmp_path / "loop" / "x.pdf")
+    paper = library.add("bags.pdf", make_pdf(["A paper about bags."])).json()["source_id"]
+    library.store.set_metadata_field(paper, "latest_path", path)
+    assert library.listed()[paper]["file_missing"] is True
+    assert library.client.get(f"/sources/{paper}/pdf").status_code in {403, 404}
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"name: runs\n2026-01-02: 0.7", '"2026-01-02": 0.7'),
+        (b"name: runs\nmetrics:\n  2026-01-02: 0.7", '"2026-01-02": 0.7'),
+        (b"name: runs\nbase: &b {lr: 0.1}\na: *b\nc: *b", '"lr": 0.1'),
+        (b"name: runs\nwhen: 2026-01-02\ntags: [x, null, true, 1.5]", '"when": "2026-01-02"'),
+    ],
+)
+def test_yaml_values_that_json_has_no_type_for_are_kept(library, data, expected) -> None:
+    response = library.add("runs.yaml", data)
+    assert response.status_code == 200, response.text
+    assert expected in library.text(response.json()["source_id"])
+
+
+def test_yaml_that_repeats_itself_without_end_is_refused_quickly(library) -> None:
+    lines = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"]
+    lines += [f"a{n}: &a{n} [{', '.join([f'*a{n - 1}'] * 10)}]" for n in range(1, 12)]
+    started = time.perf_counter()
+    for data in ("\n".join(lines), "a: &a\n  b: *a", "n: 0x" + "f" * 5000):
+        response = library.add("bomb.yaml", data.encode())
+        assert response.status_code == 422, data[:20]
+        assert response.json()["detail"].startswith("bomb.yaml ")
+    assert time.perf_counter() - started < 5
+    assert library.listed() == {}
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-32-le"])
+def test_text_without_its_encoding_mark_is_not_stored_as_gibberish(library, encoding) -> None:
+    response = library.add("w.md", "Hello there".encode(encoding))
+    assert response.status_code == 422
+    assert "not plain text" in response.json()["detail"]

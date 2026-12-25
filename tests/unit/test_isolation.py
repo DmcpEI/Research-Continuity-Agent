@@ -18,3 +18,8 @@ def test_tests_never_use_the_real_library() -> None:
         settings.experiment_db_path,
     ):
         assert not path.resolve().is_relative_to(real), path
+
+
+def test_tests_ask_no_model_server() -> None:
+    settings = Settings()
+    assert settings.embedding_base_url == settings.llm_base_url == "http://127.0.0.1:9"

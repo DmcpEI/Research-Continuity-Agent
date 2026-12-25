@@ -14,6 +14,26 @@ except ImportError:
     yaml = None
 
 
+def _plain(value: Any, room: list[int]) -> Any:
+    """The value in JSON's types. YAML also has dates, and names that are not text.
+
+    `room` is how many characters may still come out: a YAML file can name a value and use it
+    again and again, so that 400 bytes stand for more than the memory holds, or for themselves.
+    """
+    if isinstance(value, dict):
+        room[0] -= 1
+        result: Any = {str(name): _plain(item, room) for name, item in value.items()}
+    elif isinstance(value, list | tuple | set):
+        room[0] -= 1
+        result = [_plain(item, room) for item in value]
+    else:
+        result = value if value is None or isinstance(value, bool | int | float) else str(value)
+        room[0] -= len(str(result))
+    if room[0] < 0:
+        raise ValueError("too much")
+    return result
+
+
 class ExperimentExtractor:
     """Load experiment metadata from JSON or YAML files."""
 
@@ -53,10 +73,12 @@ class ExperimentExtractor:
         title = next((str(name) for name in names if isinstance(name, str | int) and name), "")
         metrics = data.get("metrics", {})
         try:
-            # YAML reads 2026-01-02 as a date, which JSON has no type for.
-            content = json.dumps(data, indent=2, sort_keys=True, default=str)
-        except TypeError:  # names of different types cannot be sorted
-            content = json.dumps(data, indent=2, default=str)
+            plain = _plain(data, [10 * len(raw_text) + 100_000])
+            content = json.dumps(plain, indent=2, sort_keys=True)
+        except (ValueError, RecursionError) as exc:
+            raise UnreadableFileError(
+                experiment_path.name, "holds values that repeat or nest without end"
+            ) from exc
 
         return {
             "title": title or experiment_path.stem,

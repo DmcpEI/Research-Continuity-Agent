@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -311,108 +312,48 @@ class GraphStore:
             ).fetchone()
         return self._row_to_revision(row)
 
-    def find_revision_by_file_hash(self, file_sha256: str | None) -> SourceRevision | None:
+    def find_revision_by_file_hash(
+        self, file_sha256: str | None, kind: str | None = None, source_id: str | None = None
+    ) -> SourceRevision | None:
         if not file_sha256:
             return None
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    revision_id,
-                    source_id,
-                    revision_number,
-                    ingest_status,
-                    path,
-                    ingest_name,
-                    title,
-                    file_sha256,
-                    content_sha256,
-                    metadata,
-                    created_at
-                FROM source_revisions
-                WHERE file_sha256 = ?
-                ORDER BY revision_number DESC
-                LIMIT 1
-                """,
-                (file_sha256,),
-            ).fetchone()
-        return self._row_to_revision(row)
+        return next(self._find_revisions("file_sha256", file_sha256, kind, source_id), None)
 
-    def find_revision_by_content_hash(self, content_sha256: str) -> SourceRevision | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    revision_id,
-                    source_id,
-                    revision_number,
-                    ingest_status,
-                    path,
-                    ingest_name,
-                    title,
-                    file_sha256,
-                    content_sha256,
-                    metadata,
-                    created_at
-                FROM source_revisions
-                WHERE content_sha256 = ?
-                ORDER BY revision_number DESC
-                LIMIT 1
-                """,
-                (content_sha256,),
-            ).fetchone()
-        return self._row_to_revision(row)
+    def find_revision_by_content_hash(
+        self, content_sha256: str, source_id: str | None = None
+    ) -> SourceRevision | None:
+        found = self._find_revisions("content_sha256", content_sha256, source_id=source_id)
+        return next(found, None)
 
     def find_revision_by_path(self, path: str) -> SourceRevision | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    revision_id,
-                    source_id,
-                    revision_number,
-                    ingest_status,
-                    path,
-                    ingest_name,
-                    title,
-                    file_sha256,
-                    content_sha256,
-                    metadata,
-                    created_at
-                FROM source_revisions
-                WHERE path = ?
-                ORDER BY revision_number DESC
-                LIMIT 1
-                """,
-                (path,),
-            ).fetchone()
-        return self._row_to_revision(row)
+        return next(self._find_revisions("path", path), None)
 
-    def find_revision_by_ingest_name(self, ingest_name: str, kind: str) -> SourceRevision | None:
-        """The latest file of this name and kind: notes can be named after the paper they are on."""
+    def find_revision_by_file_name(
+        self, ingest_name: str, kind: str, same_file: Callable[[str], bool]
+    ) -> SourceRevision | None:
+        """The latest file of this kind whose path `same_file` accepts, of those whose name gives
+        this ingest name. That name alone is not enough: "C++ notes" and "C# notes" share one."""
+        found = self._find_revisions("ingest_name", ingest_name, kind)
+        return next((revision for revision in found if same_file(revision.path)), None)
+
+    def _find_revisions(
+        self, column: str, value: str, kind: str | None = None, source_id: str | None = None
+    ) -> Iterator[SourceRevision]:
+        """Revisions with this value, latest first; `kind` and `source_id` narrow them."""
+        query = f"SELECT * FROM source_revisions WHERE {column} = ?"  # noqa: S608 (own names)
+        values = [value]
+        if kind is not None:
+            query += " AND source_id GLOB 'src:' || ? || '/*'"
+            values.append(kind)
+        if source_id is not None:
+            query += " AND source_id = ?"
+            values.append(source_id)
         with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    revision_id,
-                    source_id,
-                    revision_number,
-                    ingest_status,
-                    path,
-                    ingest_name,
-                    title,
-                    file_sha256,
-                    content_sha256,
-                    metadata,
-                    created_at
-                FROM source_revisions
-                WHERE ingest_name = ? AND source_id GLOB 'src:' || ? || '/*'
-                ORDER BY revision_number DESC
-                LIMIT 1
-                """,
-                (ingest_name, kind),
-            ).fetchone()
-        return self._row_to_revision(row)
+            # By time: revision numbers of two sources do not say which came later.
+            rows = connection.execute(
+                query + " ORDER BY created_at DESC, revision_number DESC", values
+            ).fetchall()
+        return (revision for row in rows if (revision := self._row_to_revision(row)))
 
     def list_source_summaries(self) -> list[dict[str, Any]]:
         """Every source (non-chunk node), newest first, with what the library list shows, in one

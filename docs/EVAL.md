@@ -2716,7 +2716,7 @@ leaves out text that its figure's crop puts out of sight. On those 24 papers and
 - By eye, 6 of 6 pages checked lose nothing that can be seen.
 - Reading takes 13% longer (18.7 to 21.1 s for 309 papers).
 
-**Limits.** Text hidden in other ways (white on white, under a picture, in a figure inside a figure) is still read. Papers already in
+**Limits.** Text hidden in other ways (white on white, under a picture, in a figure inside a figure, outside the page's own crop) is still read. So is text cropped from outside the figure instead of within it: checking that too changed none of 2,491 papers, so it was left out. Text cropped on the page itself must not be blanked: publishers clip each line tightly, and doing it lost visible letters in several of 17 papers it changed. Papers already in
 a library keep their old text until they are added again.
 
 ## Printed titles instead of file names (step 61a)

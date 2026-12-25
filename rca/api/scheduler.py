@@ -45,6 +45,13 @@ class Scheduler:
                 self._changed.notify_all()
 
     @contextmanager
+    def between_ingests(self) -> Iterator[None]:
+        """For a short change to the library that must not fall in the middle of an ingest. It
+        does not wait for answers."""
+        with self._one_ingest:
+            yield
+
+    @contextmanager
     def ingesting(self) -> Iterator[None]:
         """One ingest at a time, started once no answer is being written (or after max_wait_s).
         An answer that starts during the ingest overlaps at most this one file. Raises

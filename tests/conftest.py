@@ -25,6 +25,11 @@ for _name, _path in {
 }.items():
     os.environ[_name] = str(_path)
 
+# No model server either: with Ollama running, tests that add a file asked it for embeddings, so
+# they ran slower and other code than in CI. Nothing listens on port 9.
+for _name in ("RCA_EMBEDDING_BASE_URL", "RCA_LLM_BASE_URL"):
+    os.environ[_name] = "http://127.0.0.1:9"
+
 # Tests that check the answer prompt expect the shipped "balanced" length; one exported in the
 # shell (step 34 eval runs set it) would change every prompt.
 os.environ.pop("RCA_ANSWER_LENGTH", None)
