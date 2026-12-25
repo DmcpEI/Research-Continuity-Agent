@@ -14,24 +14,31 @@ except ImportError:
     yaml = None
 
 
-def _plain(value: Any, room: list[int]) -> Any:
+def _plain(value: Any, room: list[int], depth: int = 0) -> Any:
     """The value in JSON's types. YAML also has dates, and names that are not text.
 
     `room` is how many characters may still come out: a YAML file can name a value and use it
     again and again, so that 400 bytes stand for more than the memory holds, or for themselves.
+    Names and the indentation of each line count too.
     """
+
+    def take(characters: int) -> None:
+        room[0] -= characters
+        if room[0] < 0:
+            raise ValueError("too much")
+
+    take(2 * depth + 1)
     if isinstance(value, dict):
-        room[0] -= 1
-        result: Any = {str(name): _plain(item, room) for name, item in value.items()}
-    elif isinstance(value, list | tuple | set):
-        room[0] -= 1
-        result = [_plain(item, room) for item in value]
-    else:
-        result = value if value is None or isinstance(value, bool | int | float) else str(value)
-        room[0] -= len(str(result))
-    if room[0] < 0:
-        raise ValueError("too much")
-    return result
+        named: dict[str, Any] = {}
+        for name, item in value.items():
+            take(len(str(name)))
+            named[str(name)] = _plain(item, room, depth + 1)
+        return named
+    if isinstance(value, list | tuple | set):
+        return [_plain(item, room, depth + 1) for item in value]
+    plain = value if value is None or isinstance(value, bool | int | float) else str(value)
+    take(len(str(plain)))
+    return plain
 
 
 class ExperimentExtractor:
@@ -74,9 +81,9 @@ class ExperimentExtractor:
                 experiment_path.name, "is not an experiment: it needs named values, such as a name"
             )
         names = (data.get("name"), data.get("title"))
-        title = next((str(name) for name in names if isinstance(name, str | int) and name), "")
         metrics = data.get("metrics", {})
         try:
+            title = next((str(name) for name in names if isinstance(name, str | int) and name), "")
             plain = _plain(data, [10 * len(raw_text) + 100_000])
             content = json.dumps(plain, indent=2, sort_keys=True)
         except (ValueError, RecursionError) as exc:

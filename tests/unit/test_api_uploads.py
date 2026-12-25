@@ -333,7 +333,11 @@ def test_yaml_that_repeats_itself_without_end_is_refused_quickly(library) -> Non
     lines = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"]
     lines += [f"a{n}: &a{n} [{', '.join([f'*a{n - 1}'] * 10)}]" for n in range(1, 12)]
     started = time.perf_counter()
-    for data in ("\n".join(lines), "a: &a\n  b: *a", "n: 0x" + "f" * 5000):
+    long_name = f"a: &a\n  {'k' * 900}: 1\nruns:\n" + "- *a\n" * 3000
+    deep = "a: &a\n" + "".join("  " * n + "b:\n" for n in range(1, 200)) + "  " * 200 + "- 1\n"
+    deep += "runs:\n" + "- *a\n" * 300
+    numbers = ("n: 0x" + "f" * 5000, "name: 0x" + "f" * 5000)
+    for data in ("\n".join(lines), "a: &a\n  b: *a", *numbers, long_name, deep):
         response = library.add("bomb.yaml", data.encode())
         assert response.status_code == 422, data[:20]
         assert response.json()["detail"].startswith("bomb.yaml ")
