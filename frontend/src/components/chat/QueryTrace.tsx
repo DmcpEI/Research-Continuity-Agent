@@ -1,3 +1,5 @@
+import { Icon } from '../Icon';
+
 type QueryTraceProps = {
   trace: Record<string, unknown> | null;
 };
@@ -32,7 +34,10 @@ export function QueryTrace({ trace }: QueryTraceProps) {
       : stages.reduce((sum, { duration_ms: ms }) => sum + ms, 0);
   return (
     <details className="trace">
-      <summary>{`${seconds(total)}, how it was found`}</summary>
+      <summary className="text-button">
+        {`${seconds(total)}, how it was found`}
+        <Icon name="down" />
+      </summary>
       <table>
         <tbody>
           {stages.map(({ name, duration_ms: ms, hit_count: hits }, index) => (

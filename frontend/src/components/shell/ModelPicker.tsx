@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Icon } from '../Icon';
 import {
   ApiError,
   type ApiModelOption,
@@ -122,7 +123,7 @@ export function ModelPicker({ forTasks, chatModel, onChatModel, disabled, open, 
         type="button"
       >
         <span>{current ?? '…'}</span>
-        <span className="model-picker-change">Change</span>
+        <Icon name="down" />
       </button>
       {open ? (
         <div className="model-picker-list">

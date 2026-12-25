@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { Icon } from '../Icon';
 import { getPdfUrl } from '../../api/client';
 import { PaperPages, usePlace } from './PaperPages';
 import type { OpenPassage } from './openPassage';
@@ -52,12 +53,14 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
     (isThere ? opener : document.getElementById('main'))?.focus();
   };
 
+  const widthLabel = isFullWidth ? 'Side by side' : 'Full width';
   return (
     <SidePanel
       header={
         <>
           {isOverPassages ? (
-            <button className="source-panel-close-btn" onClick={handleClose} ref={close} type="button">
+            <button className="text-button" onClick={handleClose} ref={close} type="button">
+              <Icon name="back" />
               Back to passages
             </button>
           ) : null}
@@ -66,26 +69,35 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
           </span>
           {isPaper && !fileMissing && !(place instanceof Error) ? (
             <a
-              className="source-panel-link"
+              aria-label="Open PDF"
+              className="icon-button"
               href={`${getPdfUrl(sourceId)}${page > 1 ? `#page=${page}` : ''}`}
               rel="noreferrer"
               target="_blank"
+              title="Open PDF in a new tab"
             >
-              Open PDF
+              <Icon name="openOutside" />
             </a>
           ) : null}
-          <button className="source-panel-close-btn" onClick={() => setIsFullWidth(!isFullWidth)} type="button">
-            {isFullWidth ? 'Side by side' : 'Full width'}
+          <button
+            aria-label={widthLabel}
+            className="icon-button"
+            onClick={() => setIsFullWidth(!isFullWidth)}
+            title={widthLabel}
+            type="button"
+          >
+            <Icon name={isFullWidth ? 'narrow' : 'widen'} />
           </button>
           {isOverPassages ? null : (
             <button
               aria-label="Close source"
-              className="source-panel-close-btn"
+              className="icon-button"
               onClick={handleClose}
               ref={close}
+              title="Close source"
               type="button"
             >
-              Close
+              <Icon name="close" />
             </button>
           )}
         </>

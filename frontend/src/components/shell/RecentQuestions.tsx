@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { Icon } from '../Icon';
 import type { Conversation, Conversations } from '../../hooks/useConversations';
 
 type RecentQuestionsProps = {
@@ -63,7 +64,7 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
               title="Delete"
               type="button"
             >
-              ×
+              <Icon name="close" />
             </button>
           </li>
         ))}

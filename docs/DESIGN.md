@@ -166,6 +166,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   percentages) than the statement, or when its value is in several places that no word tells apart.
 - Formulas are drawn as MathML by `components/text/formula.ts`, in the text's own colour; what it cannot read
   stays as written.
+- An action is never an underlined word: that is for links to the web. Icons (`components/Icon.tsx`) for what every
+  app has, with a tooltip and the same words for a screen reader; quiet buttons with a word for the rest.
 - Under each passage stands its source by a short name and the page ("AffordGrasp, p. 6"): what is before
   the colon of the title, else its first words. The full title is in the tooltip.
 - A paper opens over the passages, in the same panel; "Back to passages" returns to what was pressed.

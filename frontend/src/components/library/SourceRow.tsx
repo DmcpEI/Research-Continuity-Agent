@@ -1,3 +1,4 @@
+import { Icon } from '../Icon';
 import type { ApiSourceSummary } from '../../api/client';
 import { displayTitle } from '../chat/suggestions';
 
@@ -35,7 +36,7 @@ export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFil
         {source.file_missing ? (
           <p className="library-warning">
             The PDF is not where RCA read it. Answers still use its text.{' '}
-            <button aria-label={`Add the PDF of “${title}” again`} onClick={onAddFiles} type="button">
+            <button aria-label={`Add the PDF of “${title}” again`} className="chip-button" onClick={onAddFiles} type="button">
               Add the PDF again
             </button>
           </p>
@@ -55,8 +56,14 @@ export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFil
         {shortDate(isPaper ? source.added_at : (source.latest_revision_created_at ?? source.added_at))}
       </td>
       <td className="library-number">
-        <button aria-label={`Remove “${title}”`} className="library-remove" onClick={() => onRemove(source)} type="button">
-          Remove
+        <button
+          aria-label={`Remove “${title}”`}
+          className="icon-button is-removal"
+          onClick={() => onRemove(source)}
+          title="Remove"
+          type="button"
+        >
+          <Icon name="remove" />
         </button>
       </td>
     </tr>

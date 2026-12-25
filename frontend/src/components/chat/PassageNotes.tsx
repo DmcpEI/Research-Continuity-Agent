@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
+import { Icon } from '../Icon';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
 import { closestPart, type Marker, type Note, pagesLabel } from './citations';
 import { shortTitle } from './suggestions';
@@ -171,37 +172,40 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
               )}
               <div className="note-body">
                 {passage ? <Quote claim={markers[marker]?.claim ?? ''} passage={passage} whole={isWhole} /> : null}
-                <p className="note-source" title={title}>
+                <div className="note-actions">
                   {onOpenSource ? (
                     <button
                       aria-label={`Open ${place}`}
+                      className="chip-button"
                       onClick={() => open(number, sourceId, passage, markers[marker]?.claim ?? '')}
+                      title={title}
                       type="button"
                     >
                       {placeShown}
                     </button>
                   ) : (
-                    placeShown
+                    <span title={title}>{placeShown}</span>
                   )}
-                </p>
+                  {passage ? (
+                    <button
+                      aria-expanded={isWhole}
+                      className="text-button"
+                      onClick={() =>
+                        setWhole((previous) =>
+                          isWhole ? previous.filter((item) => item !== number) : [...previous, number],
+                        )
+                      }
+                      type="button"
+                    >
+                      Whole passage
+                      <Icon name="down" />
+                    </button>
+                  ) : null}
+                </div>
                 {status ? (
                   <p className="note-status" role="status">
                     {status}
                   </p>
-                ) : null}
-                {passage ? (
-                  <button
-                    aria-expanded={isWhole}
-                    className="note-more"
-                    onClick={() =>
-                      setWhole((previous) =>
-                        isWhole ? previous.filter((item) => item !== number) : [...previous, number],
-                      )
-                    }
-                    type="button"
-                  >
-                    Whole passage
-                  </button>
                 ) : null}
               </div>
             </li>

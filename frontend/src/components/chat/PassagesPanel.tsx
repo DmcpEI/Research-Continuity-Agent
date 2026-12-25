@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom';
+import { Icon } from '../Icon';
 import type { OpenSource } from '../viewer/openPassage';
 import { SidePanel } from '../viewer/SidePanel';
 import { toMarkerId } from './CitedAnswer';
@@ -30,8 +31,14 @@ export function PassagesPanel({ answer, isWaiting, shown, hidden, onOpenSource, 
       header={
         <>
           <span className="source-panel-title">Passages</span>
-          <button aria-label="Close passages" className="source-panel-close-btn" onClick={handleClose} type="button">
-            Close
+          <button
+            aria-label="Close passages"
+            className="icon-button"
+            onClick={handleClose}
+            title="Close passages"
+            type="button"
+          >
+            <Icon name="close" />
           </button>
         </>
       }

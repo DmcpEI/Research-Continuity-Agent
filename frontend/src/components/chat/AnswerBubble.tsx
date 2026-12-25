@@ -1,4 +1,5 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { Icon } from '../Icon';
 import { type AnswerOutcome, type ApiCitation, type NamedPaper } from '../../api/client';
 import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
@@ -81,21 +82,31 @@ function verdict(outcome: BubbleOutcome, notes: Note[]): { text: string; tone?: 
 }
 
 function CopyButton({ cited }: { cited: CitedText }) {
-  const [result, setResult] = useState('');
+  const [result, setResult] = useState<'copied' | 'refused' | null>(null);
+  const label = cited.notes.length > 0 ? 'Copy with references' : 'Copy';
+  useEffect(() => {
+    if (result === 'copied') {
+      const timer = setTimeout(() => setResult(null), 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [result]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(withReferences(cited)); // missing on plain http from another machine
-      setResult('Copied.');
+      setResult('copied');
     } catch {
-      setResult('Your browser did not allow copying.');
+      setResult('refused');
     }
   };
   return (
     <>
-      <button onClick={() => void copy()} type="button">
-        {cited.notes.length > 0 ? 'Copy with references' : 'Copy'}
+      <button aria-label={label} className="icon-button" onClick={() => void copy()} title={label} type="button">
+        <Icon name={result === 'copied' ? 'check' : 'copy'} />
       </button>
-      <span role="status">{result}</span>
+      {/* The tick says it to who sees it. */}
+      <span className={result === 'copied' ? 'visually-hidden' : undefined} role="status">
+        {result === 'copied' ? 'Copied.' : result === 'refused' ? 'Your browser did not allow copying.' : ''}
+      </span>
     </>
   );
 }
@@ -145,12 +156,18 @@ export const AnswerBubble = memo(function AnswerBubble({
               </button>
             ) : null}
             <div className="answer-foot">
+              {isAnswer ? <CopyButton cited={cited} /> : null}
               {onShowPassages && !isInPanel && cited.notes.length > 0 ? (
-                <button id={`passages-of-${id}`} onClick={() => onShowPassages(id)} type="button">
+                <button
+                  className="text-button"
+                  id={`passages-of-${id}`}
+                  onClick={() => onShowPassages(id)}
+                  type="button"
+                >
+                  <Icon name="panel" />
                   Show passages
                 </button>
               ) : null}
-              {isAnswer ? <CopyButton cited={cited} /> : null}
               <QueryTrace trace={trace} />
             </div>
           </>

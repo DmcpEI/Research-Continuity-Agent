@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Icon } from '../Icon';
 import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
 import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
@@ -270,9 +271,7 @@ export function MessageThread({
                 </option>
               ))}
             </select>
-            <svg aria-hidden="true" fill="none" height="16" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 16 16" width="16">
-              <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
-            </svg>
+            <Icon name="down" />
           </label>
         ) : null}
       </QuestionBox>

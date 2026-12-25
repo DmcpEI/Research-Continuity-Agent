@@ -216,6 +216,8 @@ input {
 }
 
 .recent .recent-delete {
+  display: grid;
+  place-content: center;
   flex-shrink: 0;
   width: 24px;
   height: 24px;
@@ -242,8 +244,9 @@ input {
 
 .recent-undo button {
   align-self: flex-start;
-  color: var(--accent);
-  text-decoration: underline;
+  margin: calc(-1 * var(--s-1)) 0;
+  padding: var(--s-1) var(--s-2);
+  font-weight: 600;
 }
 
 .sidebar-foot {
@@ -261,6 +264,7 @@ input {
 
 .model-picker .model-picker-button {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--s-2);
   width: 100%;
@@ -268,9 +272,8 @@ input {
   overflow-wrap: anywhere;
 }
 
-.model-picker-change {
-  color: var(--accent);
-  text-decoration: underline;
+.model-picker-button .icon {
+  color: var(--text-2);
 }
 
 .model-picker-list {
@@ -383,19 +386,61 @@ input {
   color: var(--text);
 }
 
-.source-panel-link,
-.source-panel-close-btn {
+/* Actions look like the ones of a desktop app; an underline is for links to the web. */
+.icon {
   flex: none;
-  border: none;
-  background: transparent;
-  color: var(--accent);
+}
+
+.icon-button,
+.text-button,
+.chip-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-1);
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
   font: inherit;
   font-size: var(--fs-sm);
-  line-height: 24px;
-  padding: 0 var(--s-1);
-  text-decoration: underline;
-  text-underline-offset: 2px;
   cursor: pointer;
+}
+
+.icon-button {
+  width: 28px;
+  padding: 0;
+}
+
+.text-button {
+  padding: 0 var(--s-2);
+}
+
+.chip-button {
+  flex-shrink: 1;
+  min-height: 24px;
+  padding: 0 var(--s-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+  text-align: left;
+}
+
+.icon-button:hover,
+.text-button:hover,
+.chip-button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.icon-button.is-removal:hover {
+  color: var(--danger);
+}
+
+.text-button[aria-expanded='true'] .icon,
+[open] > .text-button .icon {
+  transform: rotate(180deg);
 }
 
 .source-panel-resize-handle {
@@ -585,9 +630,10 @@ input {
 .answer-foot {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-1) var(--s-4);
-  margin-top: var(--s-4);
+  align-items: flex-start; /* the row opens downwards under "how it was found" */
+  gap: var(--s-1) var(--s-2);
+  margin-top: var(--s-3);
+  margin-left: calc(-1 * var(--s-1)); /* the drawing, not its button, stands under the text */
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
@@ -598,24 +644,6 @@ input {
 
 .answer-foot:empty {
   display: none;
-}
-
-.answer-foot > button,
-.note-more,
-.note-source button {
-  padding: var(--s-half) 0;
-  border: none;
-  background: none;
-  color: var(--accent);
-  font-size: inherit;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.trace summary {
-  cursor: pointer;
 }
 
 .trace table {
@@ -715,20 +743,23 @@ button.note-number {
   background: var(--mark);
 }
 
-.note-source,
-.note-more,
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+}
+
+.note-actions,
 .note-status {
-  margin: 0;
   color: var(--text-2);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 
-.note-source button {
-  color: var(--text-2);
-}
-
 .note-status {
+  margin: var(--s-1) 0 0;
   color: var(--warn);
 }
 
@@ -886,11 +917,11 @@ button.note-number {
 
 .examples button {
   width: 100%;
-  padding: var(--s-3) 0;
+  padding: var(--s-3) var(--s-2);
   border: none;
   border-bottom: 1px solid var(--border);
   background: none;
-  color: var(--accent);
+  color: var(--text);
   font-size: var(--fs-md);
   line-height: 1.4;
   text-align: left;
@@ -898,7 +929,7 @@ button.note-number {
 }
 
 .examples button:hover {
-  text-decoration: underline;
+  background: var(--raised);
 }
 
 .thread-pending {
@@ -1600,24 +1631,6 @@ math[display='block'] {
 
 .library-open:hover {
   color: var(--accent);
-  text-decoration: underline;
-}
-
-.library-remove,
-.library-warning button {
-  min-height: 24px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  line-height: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.library-remove:hover {
-  color: var(--danger);
 }
 
 .library-warning {
