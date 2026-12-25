@@ -251,6 +251,8 @@ def test_names_numbers_and_a_not_of_the_user_are_kept(question, clear, kept) -> 
 def test_capitals_earlier_in_the_chat_make_no_name_of_it(said) -> None:
     # Seen: the right "How was SayPlan tested?" refused, because "ITS" was taken for a name.
     assert keeps_meaning("How was it tested?", "How was BoxBot tested?", [("user", said)])
+    shouted = [("user", "WHAT ARE THEIR LIMITS?")]
+    assert keeps_meaning("What are their goals?", "What are the goals of BoxBot?", shouted)
 
 
 def test_a_long_paste_is_checked_quickly() -> None:
