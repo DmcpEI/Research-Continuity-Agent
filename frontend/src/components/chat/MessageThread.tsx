@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
+import type { OpenSource } from '../viewer/openPassage';
 import { AnswerBubble } from './AnswerBubble';
 import { noImages } from './CitedAnswer';
 import { stripCitationMarkers } from './citations';
@@ -16,7 +17,7 @@ type MessageThreadProps = {
   isLoading: boolean;
   onSend: (query: string) => Promise<void>;
   onRetry?: (errorId: string) => void;
-  onCitationClick?: (sourceId: string) => void;
+  onCitationClick?: OpenSource;
   showWelcomeEmptyState?: boolean;
   inputDisabledReason?: string | null;
   // Questions about papers in this library (see suggestions.ts); none while it is loading.

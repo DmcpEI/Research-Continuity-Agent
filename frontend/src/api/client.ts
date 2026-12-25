@@ -365,6 +365,37 @@ export async function checkPassages(
   return (await parseJson<{ results: { node_id: string; status: PassageStatus }[] }>(response)).results;
 }
 
+export type PassagePlace = {
+  pages: { width: number; height: number }[];
+  // Boxes are fractions of the page. Empty when the passage is not in the PDF.
+  found: { page: number; boxes: { x: number; y: number; width: number; height: number }[] }[];
+};
+
+/** Where a passage stands in its paper, looked for by its own words. */
+export async function locatePassage(passage: {
+  source_id: string;
+  text: string;
+  quote: string;
+  page: number | null;
+}): Promise<PassagePlace> {
+  const response = await fetch('/api/passages/locate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(passage),
+  });
+  return parseJson<PassagePlace>(response);
+}
+
+/** A source as RCA read it: a note, an experiment, or a paper whose file is gone. */
+export async function getSourceText(sourceId: string): Promise<string> {
+  const response = await fetch(`/api/sources/${sourceId}/text`);
+  return (await parseJson<{ text: string }>(response)).text;
+}
+
+export function getPageUrl(sourceId: string, page: number): string {
+  return `/api/sources/${sourceId}/pages/${page}`;
+}
+
 export function getPdfUrl(sourceId: string): string {
-  return `/api/sources/${sourceId}/pdf#toolbar=0`;
+  return `/api/sources/${sourceId}/pdf`;
 }

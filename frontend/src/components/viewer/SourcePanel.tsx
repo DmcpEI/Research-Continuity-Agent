@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { OpenPdfInNewTabButton, PdfViewer } from './PdfViewer';
+import { getPdfUrl } from '../../api/client';
+import { PaperPages } from './PaperPages';
+import { PdfViewer } from './PdfViewer';
+import type { OpenPassage } from './openPassage';
+import { SourceText } from './SourceText';
 
 // Kept while no panel is open, and shared by the chat and the library.
-let lastWidth = 284;
+let lastWidth: number | null = null;
+
+/** Wide enough to read a page, with room left for the answer beside it. */
+const startWidth = () => Math.max(284, Math.min(600, window.innerWidth * 0.38));
 
 type SourcePanelProps = {
   sourceId: string;
+  title?: string;
+  passage?: OpenPassage;
   onClose: () => void;
 };
 
 /** The open source beside the chat or the library; there is no panel without one. */
-export function SourcePanel({ sourceId, onClose }: SourcePanelProps) {
-  const [width, setWidth] = useState(lastWidth);
+export function SourcePanel({ sourceId, title, passage, onClose }: SourcePanelProps) {
+  const [width, setWidth] = useState(() => lastWidth ?? startWidth());
   const openedFrom = useRef<Element | null>(null);
 
   useEffect(() => {
     openedFrom.current = document.activeElement;
-  }, [sourceId]);
+  }, [sourceId, passage]);
 
   const handleClose = () => {
     onClose();
@@ -31,10 +40,10 @@ export function SourcePanel({ sourceId, onClose }: SourcePanelProps) {
 
     const startX = event.clientX;
     const widest = Math.min(600, window.innerWidth * 0.45); // as max-width in the stylesheet
-    const startWidth = Math.min(width, widest);
+    const widthBefore = Math.min(width, widest);
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
-      const nextWidth = startWidth + (startX - moveEvent.clientX);
+      const nextWidth = widthBefore + (startX - moveEvent.clientX);
       lastWidth = Math.min(widest, Math.max(240, nextWidth));
       setWidth(lastWidth);
     };
@@ -48,24 +57,41 @@ export function SourcePanel({ sourceId, onClose }: SourcePanelProps) {
     window.addEventListener('mouseup', handleMouseUp);
   };
 
+  const isPaper = !/^src:(?:note|experiment)\//.test(sourceId);
   return (
     <aside aria-label="Source" className="source-panel" style={{ width }}>
       <div className="source-panel-resize-handle" onMouseDown={handleResizeStart} />
       <div className="source-panel-header">
-        <span>Source</span>
-        <OpenPdfInNewTabButton sourceId={sourceId} />
+        <span className="source-panel-title" title={title}>
+          {title ?? 'Source'}
+        </span>
+        {isPaper ? (
+          <a
+            className="source-panel-link"
+            href={`${getPdfUrl(sourceId)}${passage?.page ? `#page=${passage.page}` : ''}`}
+            rel="noreferrer"
+            target="_blank"
+          >
+            Open PDF
+          </a>
+        ) : null}
         <button
           aria-label="Close source"
           className="source-panel-close-btn"
           onClick={handleClose}
-          title="Close source"
           type="button"
         >
-          ×
+          Close
         </button>
       </div>
       <div className="source-panel-content">
-        <PdfViewer sourceId={sourceId} />
+        {!isPaper ? (
+          <SourceText passage={passage} sourceId={sourceId} />
+        ) : passage ? (
+          <PaperPages passage={passage} sourceId={sourceId} />
+        ) : (
+          <PdfViewer sourceId={sourceId} />
+        )}
       </div>
     </aside>
   );

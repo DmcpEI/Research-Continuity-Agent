@@ -11,7 +11,7 @@ from rca.extractors.table_headers import Rule, with_table_headers
 
 # PDFium serves one thread at a time per process (pypdfium2's documentation), and uploads are
 # extracted in FastAPI's thread pool.
-_PDFIUM_LOCK = threading.Lock()
+PDFIUM_LOCK = threading.Lock()
 
 # PDFium marks every hyphen at a line end with U+FFFE (or U+0002), a word split ("fea-|tures") or a
 # real one ("Hodgkin-|Huxley"). Before a capital or a digit it is real and stays a hyphen; otherwise
@@ -109,7 +109,7 @@ class PDFExtractor:
         # Read by Python, not opened by PDFium: given a path, PDFium kept the file open when
         # loading failed after parsing (a bad page tree), one handle per such upload.
         data = pdf_path.read_bytes()
-        with _PDFIUM_LOCK:
+        with PDFIUM_LOCK:
             try:
                 document = pdfium.PdfDocument(data)
             except pdfium.PdfiumError as exc:

@@ -30,6 +30,7 @@
 
   /* The words of a passage a citation points to; only behind --text */
   --mark: light-dark(#ffe873, #5e5210);
+  --mark-page: light-dark(#ffe873, #ffe873); /* on the picture of a page, white in both themes */
 
   /* Outcomes and health only */
   --ok: light-dark(#1f6b43, #86c9a1);

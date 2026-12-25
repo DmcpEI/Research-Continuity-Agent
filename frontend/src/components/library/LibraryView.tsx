@@ -10,6 +10,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiFetchResult, deleteSource, fetchPaper, ingestFile } from '../../api/client';
 import { useSources } from '../../hooks/useSources';
+import { displayTitle } from '../chat/suggestions';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { SourceRow } from './SourceRow';
 import { uploadOneByOne, uploadSummary } from './uploadQueue';
@@ -33,6 +34,7 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const queryClient = useQueryClient();
   const { data: sources = [], isLoading, isError } = useSources();
+  const openTitle = sources?.find(({ id }) => id === openSourceId)?.title;
 
   // Set while PDFs are being added; Cancel aborts it, which stops after the file in flight (step 33).
   const [uploadController, setUploadController] = useState<AbortController | null>(null);
@@ -332,7 +334,7 @@ export function LibraryView({ onSourceRemoved }: LibraryViewProps) {
         ) : null}
       </section>
       {openSourceId ? (
-        <SourcePanel onClose={() => setOpenSourceId(null)} sourceId={openSourceId} />
+        <SourcePanel onClose={() => setOpenSourceId(null)} sourceId={openSourceId} title={openTitle && displayTitle(openTitle)} />
       ) : null}
     </div>
   );

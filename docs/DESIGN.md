@@ -147,6 +147,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   860 px (a container query, so an open PDF counts). Each shows the sentence closest to the
   statement it is cited for, found by shared words. That is a reading aid, not proof: the whole
   passage is one press away, and without a close sentence nothing is marked.
+- A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
+  whole paper opens in the browser's own viewer, which can search and zoom; notes open as text.
 - Pressing a number lights its passage and moves the focus there; the passage's number goes back.
 - A new question goes to the top of the page. The page then stays still while the answer grows.
 - The question box takes several lines; Enter asks, Shift+Enter breaks the line. The next question
@@ -194,7 +196,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 |---|---|---|---|
 | Chat thread | Three questions that work on this library, built from real titles | Pending block: current stage, elapsed seconds, Stop | "The request failed.", the reason in plain words, Retry |
 | Answer | n/a | n/a | The line above the answer is the state |
-| Source panel | not shown | the browser's own | "This PDF is no longer on disk. Re-add it in Library." |
+| Source panel | not shown | "Looking for the passage…" | The kept text, passage marked, and why the PDF is not shown |
 | Library | "Add your first PDFs", with the drop target | Skeleton rows on load; per-file progress on upload | Row-level message; the list stays usable |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |
 | Sidebar foot | "Ready" | "Loading the list of models…" | "RCA is not answering", or what is wrong in words |

@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 from rca.api.main import create_app
 from rca.config.settings import Settings
 from rca.contracts.nodes import Node, NodeKind
+from rca.contracts.revisions import IngestStatus, SourceRevision
 from rca.store.graph_store import GraphStore
+from tests.pdf_fixtures import make_pdf
 
 
 def _settings_for(tmp_path: Path) -> Settings:
@@ -107,6 +109,41 @@ def test_pdf_endpoint_blocks_paths_outside_root(tmp_path: Path) -> None:
     response = client.get(f"/sources/{source_id}/pdf")
 
     assert response.status_code == 403
+
+
+def test_pdf_endpoint_shows_a_paper_rca_read_from_another_folder(tmp_path: Path) -> None:
+    """Reading a paper again records where it was read; that must not take its PDF away."""
+    root = tmp_path / "root"
+    root.mkdir()
+    settings = _settings_for(root)
+    store = GraphStore(settings.graph_db_path)
+    outside = tmp_path / "papers" / "paper.pdf"
+    outside.parent.mkdir()
+    outside.write_bytes(make_pdf(["Text."]))
+    source_id = "src:pdf/elsewhere"
+    store.upsert_node(
+        Node(
+            id=source_id,
+            kind=NodeKind.paper,
+            title="Elsewhere",
+            metadata={"latest_path": str(outside)},
+        )
+    )
+    client = TestClient(create_app(settings=settings, graph_store=store))
+    assert client.get(f"/sources/{source_id}/pdf").status_code == 403  # nothing says RCA read it
+
+    store.insert_source_revision(
+        SourceRevision(
+            source_id=source_id,
+            revision_number=1,
+            ingest_status=IngestStatus.created,
+            path=str(outside),
+            ingest_name="paper",
+            title="Elsewhere",
+            content_sha256="0" * 64,
+        )
+    )
+    assert client.get(f"/sources/{source_id}/pdf").status_code == 200
 
 
 def test_pdf_endpoint_returns_404_for_non_pdf_path(tmp_path: Path) -> None:

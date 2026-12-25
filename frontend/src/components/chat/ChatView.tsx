@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { MessageThread } from './MessageThread';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { ANSWER_LENGTHS } from './answerLength';
 import { useChat } from '../../hooks/useChat';
 import type { Conversations } from '../../hooks/useConversations';
 import { useSources } from '../../hooks/useSources';
-import { chatSuggestions } from './suggestions';
+import type { OpenPassage, OpenSource } from '../viewer/openPassage';
+import { chatSuggestions, displayTitle } from './suggestions';
 import { saveToStorage } from '../../storage';
 import type { AnswerLength } from '../../api/client';
 
@@ -31,6 +32,18 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
     setAnswerLength(length);
     saveToStorage(ANSWER_LENGTH_STORAGE_KEY, length);
   };
+
+  // Which passage each conversation has open. Not saved: after a reload the paper opens as a whole.
+  const [passages, setPassages] = useState<Record<string, { sourceId: string; passage?: OpenPassage }>>({});
+  const openCited = useCallback<OpenSource>(
+    (sourceId, passage) => {
+      openSource(sourceId);
+      setPassages((previous) => ({ ...previous, [active.id]: { sourceId, passage } }));
+    },
+    [active.id, openSource],
+  );
+  const cited = passages[active.id];
+  const openTitle = sources?.find(({ id }) => id === openSourceId)?.title;
 
   const { send, stop, stage, startedAt, draft, takeFailedQuestion, isLoading } = useChat({
     conversationId: active.id,
@@ -78,7 +91,7 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
         // The pending block and Stop belong to the conversation that is waiting.
         isLoading={isLoading && pendingConversationId === active.id}
         messages={chats.messagesByConversation[active.id] ?? []}
-        onCitationClick={openSource}
+        onCitationClick={openCited}
         onSend={handleSend}
         onRetry={handleRetry}
         stage={stage}
@@ -98,7 +111,14 @@ export function ChatView({ chats, defaultAnswerLength }: ChatViewProps) {
             : null
         }
       />
-      {openSourceId ? <SourcePanel onClose={() => openSource(null)} sourceId={openSourceId} /> : null}
+      {openSourceId ? (
+        <SourcePanel
+          onClose={() => openSource(null)}
+          passage={cited?.sourceId === openSourceId ? cited.passage : undefined}
+          sourceId={openSourceId}
+          title={openTitle && displayTitle(openTitle)}
+        />
+      ) : null}
     </section>
   );
 }

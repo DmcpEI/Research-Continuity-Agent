@@ -243,6 +243,7 @@ describe('theme and type rules', () => {
       '.agent-tool-block pre',
       '.answer-prose code',
       '.library-source-id',
+      '.source-text.is-data', // an experiment's JSON
     ]);
   });
 

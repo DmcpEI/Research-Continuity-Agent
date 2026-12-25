@@ -11,7 +11,7 @@ import {
 import { CitedAnswer } from '../chat/CitedAnswer';
 import { citeText, toSourceId } from '../chat/citations';
 import { QuestionBox } from '../chat/QuestionBox';
-import { agentExamples } from '../chat/suggestions';
+import { agentExamples, displayTitle } from '../chat/suggestions';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { useSources } from '../../hooks/useSources';
 import { saveToStorage } from '../../storage';
@@ -143,6 +143,7 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [openSource, setOpenSource] = useState<string | null>(null);
   const { data: sources } = useSources();
+  const openTitle = sources?.find(({ id }) => id === openSource)?.title;
 
   const latestTrace = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -277,7 +278,7 @@ export function AgentView({ onModelRefused }: AgentViewProps) {
       </div>
 
       {openSource ? (
-        <SourcePanel onClose={() => setOpenSource(null)} sourceId={openSource} />
+        <SourcePanel onClose={() => setOpenSource(null)} sourceId={openSource} title={openTitle && displayTitle(openTitle)} />
       ) : (
         <div className="agent-trace-column">
           {latestTrace ? (

@@ -133,11 +133,16 @@ describe('Passages beside an answer (step 59)', () => {
     expect(note(1)).toHaveTextContent('Unrelated opening. Suction grippers hold smooth boxes. The end of it.');
   });
 
-  it('opens the source of a passage', async () => {
+  it('opens the source of a passage at the sentence marked beside the answer', async () => {
     show();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Open All About Grippers, pp. 3–4' }));
-    expect(onOpen).toHaveBeenCalledWith('src:pdf/grippers');
-    expect(screen.getByRole('button', { name: 'Open Ideas' })).toBeInTheDocument();
+    expect(onOpen).toHaveBeenLastCalledWith('src:pdf/grippers', {
+      text: citations[0].passages?.[0].text,
+      quote: 'Suction grippers hold smooth boxes.',
+      page: 3,
+    });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Ideas' }));
+    expect(onOpen).toHaveBeenLastCalledWith('src:note/ideas', { text: 'ried it. Try foam.', quote: '', page: null });
   });
 
   it('asks once whether the passages changed, when the reader turns to them', async () => {

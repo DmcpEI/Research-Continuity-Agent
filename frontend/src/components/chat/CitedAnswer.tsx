@@ -2,11 +2,12 @@ import { type ComponentProps, type ReactNode, useCallback, useId, useMemo, useSt
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { type CitedText, MARKER_TOKEN } from './citations';
+import type { OpenSource } from '../viewer/openPassage';
 import { PassageNotes } from './PassageNotes';
 
 type CitedAnswerProps = {
   cited: CitedText;
-  onOpenSource?: (sourceId: string) => void;
+  onOpenSource?: OpenSource;
   children?: ReactNode; // what stands above the text
   footer?: ReactNode;
 };

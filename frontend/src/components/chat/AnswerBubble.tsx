@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { type AnswerOutcome, type ApiCitation, type NamedPaper } from '../../api/client';
+import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
 import { type CitedText, citeText, type Note, withReferences } from './citations';
 import { QueryTrace } from './QueryTrace';
@@ -17,7 +18,7 @@ type AnswerBubbleProps = {
   namedPaper?: NamedPaper | null;
   missingPapers?: string[];
   trace: Record<string, unknown> | null;
-  onCitationClick?: (sourceId: string) => void;
+  onCitationClick?: OpenSource;
   onRetry?: () => void;
 };
 

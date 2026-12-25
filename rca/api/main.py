@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from rca.agent.loop import AgentLoop
@@ -30,6 +30,7 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
 from rca.extractors.pdf_extractor import UnreadablePDFError
+from rca.extractors.pdf_pages import locate, page_png
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
@@ -62,6 +63,14 @@ class PassageRef(BaseModel):
 class PassageCheckRequest(BaseModel):
     # One answer cites a handful; the cap bounds the graph reads of one request.
     passages: list[PassageRef] = Field(max_length=200)
+
+
+class LocateRequest(BaseModel):
+    source_id: str = Field(max_length=300)
+    # The passage as the answer kept it, and the sentence of it to mark.
+    text: str = Field(max_length=20_000)
+    quote: str = Field(default="", max_length=20_000)
+    page: int | None = Field(default=None, ge=1)
 
 
 class ChatRequest(BaseModel):
@@ -173,8 +182,8 @@ def create_app(
             for summary in store.list_source_summaries()
         ]
 
-    @router.get("/sources/{source_id:path}/pdf")
-    def get_source_pdf(source_id: str) -> FileResponse:
+    def source_pdf(source_id: str) -> Path:
+        """The PDF a source was read from, or the HTTP error that says why it cannot be shown."""
         node = store.get_node(source_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Source not found")
@@ -217,18 +226,53 @@ def create_app(
 
         if not is_legacy_path:
             root = cfg.filesystem_root.resolve()
-            if not path.is_relative_to(root):
+            # A paper added from another folder is shown too: its revisions name the file RCA read.
+            read = {revision.path for revision in store.list_source_revisions(node.id)}
+            if not path.is_relative_to(root) and raw_path not in read:
                 raise HTTPException(status_code=403, detail="Path outside allowed root")
 
         if path.suffix.lower() != ".pdf" or not path.exists() or not path.is_file():
             raise HTTPException(status_code=404, detail="PDF file not found on disk")
+        return path
 
+    @contextmanager
+    def readable(path: Path) -> Iterator[None]:
+        try:
+            yield
+        except UnreadablePDFError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.get("/sources/{source_id:path}/pdf")
+    def get_source_pdf(source_id: str) -> FileResponse:
+        path = source_pdf(source_id)
         return FileResponse(
             path=path,
             media_type="application/pdf",
             filename=path.name,
             content_disposition_type="inline",
         )
+
+    @router.get("/sources/{source_id:path}/pages/{number}")
+    def get_source_page(source_id: str, number: int) -> Response:
+        """One page of a paper as a picture."""
+        path = source_pdf(source_id)
+        with readable(path):
+            picture = page_png(path, number)
+        if picture is None:
+            raise HTTPException(status_code=404, detail="Page not found")
+        return Response(picture, media_type="image/png")
+
+    @router.get("/sources/{source_id:path}/text")
+    def get_source_text(source_id: str) -> dict[str, str]:
+        """The text of a source as RCA read it, put together from its passages."""
+        node = store.get_node(source_id)
+        if node is None or node.kind == NodeKind.chunk:
+            raise HTTPException(status_code=404, detail="Source not found")
+        text = ""
+        for chunk_id in store.list_source_chunk_ids(node.id):
+            chunk = store.get_node(chunk_id)
+            text = _joined(text, chunk.text or "") if chunk else text
+        return {"id": node.id, "title": node.title, "kind": node.kind.value, "text": text}
 
     @router.get("/sources/{source_id:path}")
     def get_source(source_id: str) -> dict[str, Any]:
@@ -686,6 +730,13 @@ def create_app(
         store.set_metadata_field(result.source_id, "origin", paper.origin)
         return {**result.model_dump(mode="json"), "title": paper.title, "origin": paper.origin}
 
+    @router.post("/passages/locate")
+    def locate_passage(payload: LocateRequest) -> dict[str, Any]:
+        """The pages a passage stands on and where; `found` is empty when it is not in the PDF."""
+        path = source_pdf(payload.source_id)
+        with readable(path):
+            return locate(path, payload.text, payload.quote, payload.page)
+
     @router.post("/passages/check")
     def check_passages(payload: PassageCheckRequest) -> dict[str, Any]:
         """Whether each cited passage still reads as it did when the answer cited it.
@@ -773,6 +824,14 @@ def _chat_payload(result: GeneratedAnswer, model: str) -> dict[str, Any]:
         "active_source_ids": _active_source_ids(result),
         "model": result.trace.model if result.trace and result.trace.model else model,
     }
+
+
+def _joined(text: str, chunk: str) -> str:
+    """A passage added to the text before it, without the words the two share."""
+    for shared in range(min(len(text), len(chunk)), 19, -1):
+        if text.endswith(chunk[:shared]):
+            return text + chunk[shared:]
+    return f"{text}\n\n{chunk}" if text else chunk
 
 
 def _active_source_ids(generated: GeneratedAnswer) -> list[str]:

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { checkPassages, type PassageStatus } from '../../api/client';
+import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
+import type { OpenSource } from '../viewer/openPassage';
 import { closestSentence, type Marker, type Note, pagesLabel, sentences } from './citations';
 
 type PassageNotesProps = {
@@ -7,7 +8,7 @@ type PassageNotesProps = {
   markers: Marker[];
   shown: { marker: number; times: number } | null;
   markerId: (marker: number) => string;
-  onOpenSource?: (sourceId: string) => void;
+  onOpenSource?: OpenSource;
 };
 
 const STATUS_TEXT: Partial<Record<PassageStatus, string>> = {
@@ -26,16 +27,17 @@ const opening = (text: string) => asLine(text).replace(/^\p{Ll}\S*(?= )/u, '…'
 
 const cut = (text: string) => (text.length > SHORT ? `${text.slice(0, text.lastIndexOf(' ', SHORT))} …` : text);
 
+/** A passage split at the sentence closest to a statement; that is empty when none is close. */
+function splitAtClosest(stored: string, claim: string): [string, string, string] {
+  const text = joinLines(stored);
+  const parts = sentences(text);
+  const index = closestSentence(claim, parts);
+  const start = index < 0 ? -1 : text.indexOf(parts[index]);
+  return start < 0 ? [text, '', ''] : [text.slice(0, start), parts[index], text.slice(start + parts[index].length)];
+}
+
 function Quote({ stored, claim, whole }: { stored: string; claim: string; whole: boolean }) {
-  const [before, closest, after] = useMemo(() => {
-    const text = joinLines(stored);
-    const parts = sentences(text);
-    const index = closestSentence(claim, parts);
-    const start = index < 0 ? -1 : text.indexOf(parts[index]);
-    return start < 0
-      ? [text, '', '']
-      : [text.slice(0, start), parts[index], text.slice(start + parts[index].length)];
-  }, [claim, stored]);
+  const [before, closest, after] = useMemo(() => splitAtClosest(stored, claim), [claim, stored]);
   const mark = closest ? (
     <mark title="The sentence of this passage closest to the statement">{whole ? closest : cut(asLine(closest))}</mark>
   ) : null;
@@ -92,6 +94,17 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
       });
   };
 
+  const open = (number: number, sourceId: string, passage: ApiCitedPassage | null, claim: string) => {
+    onOpenSource?.(
+      sourceId,
+      passage
+        ? { text: passage.text, quote: splitAtClosest(passage.text, claim)[1], page: passage.page_start ?? null }
+        : undefined,
+    );
+    // The panel takes room, so the notes can move below the answer: keep this one in sight.
+    requestAnimationFrame(() => items.current[number]?.scrollIntoView({ block: 'nearest' }));
+  };
+
   return (
     <aside aria-label="Passages cited" className="notes" onFocus={checkOnce} onPointerEnter={checkOnce}>
       <ol>
@@ -131,7 +144,11 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
                 {passage ? <Quote claim={markers[marker]?.claim ?? ''} stored={passage.text} whole={isWhole} /> : null}
                 <p className="note-source">
                   {onOpenSource ? (
-                    <button aria-label={`Open ${place}`} onClick={() => onOpenSource(sourceId)} type="button">
+                    <button
+                      aria-label={`Open ${place}`}
+                      onClick={() => open(number, sourceId, passage, markers[marker]?.claim ?? '')}
+                      type="button"
+                    >
                       {place}
                     </button>
                   ) : (
