@@ -94,7 +94,11 @@ class VectorStore:
                 dimensions=settings.embedding_dimensions,
             )
 
-            client = chromadb.PersistentClient(path=str(self.persist_dir))
+            client = chromadb.PersistentClient(
+                path=str(self.persist_dir),
+                # Off here, not only in .env.example: without a .env, Chroma reported its use.
+                settings=chromadb.Settings(anonymized_telemetry=False),
+            )
             self._collection = client.get_or_create_collection(
                 name=self.collection_name,
                 embedding_function=embedding_fn,

@@ -357,3 +357,10 @@ def test_vector_store_query_can_stay_inside_one_source(tmp_path) -> None:
     assert collection.kwargs["where"] == {"source_id": "src:pdf/b"}
     store.query("grammar", limit=5)
     assert "where" not in collection.kwargs
+
+
+def test_chroma_sends_no_usage_reports_without_an_env_file(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("ANONYMIZED_TELEMETRY", raising=False)
+    monkeypatch.chdir(tmp_path)  # no .env here, as in a fresh clone
+    store = VectorStore(tmp_path / "vectors", "test")
+    assert store._collection._client._system.settings.anonymized_telemetry is False
