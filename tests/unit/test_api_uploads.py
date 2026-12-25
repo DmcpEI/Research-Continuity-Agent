@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -363,3 +364,25 @@ def test_a_run_with_several_yaml_documents_says_so(library) -> None:
     response = library.add("runs.yaml", b"name: a\n---\nname: b\n")
     assert response.status_code == 422
     assert "more than one" in response.json()["detail"]
+
+
+def test_yaml_parts_merged_into_each_other_are_refused_quickly(library) -> None:
+    lines = ["a0: &a0 {k: 1, j: 2, m: 3}"]
+    for n in range(1, 12):
+        lines += [f"a{n}: &a{n}", "  <<: [" + ", ".join([f"*a{n - 1}"] * 9) + "]"]
+    start = time.monotonic()
+    response = library.add("merged.yaml", "\n".join(lines).encode())
+    assert response.status_code == 422, response.text
+    assert time.monotonic() - start < 5
+    # Ordinary merging still works.
+    fine = b"base: &b {lr: 1, seed: 2}\nname: Run\nrun:\n  <<: *b\n  lr: 3\n"
+    assert library.add("fine.yaml", fine).status_code == 200
+    assert '"seed": 2' in library.text("src:experiment/fine").split('"run"')[1]
+
+
+def test_a_long_run_written_without_spaces_is_not_taken_for_an_endless_one(library) -> None:
+    value: object = [1] * 60_000
+    for name in ("curve", "metrics", "folds", "splits", "results", "runs", "a", "b", "c"):
+        value = {name: value}
+    data = json.dumps(value, separators=(",", ":")).encode()
+    assert library.add("long.json", data).status_code == 200

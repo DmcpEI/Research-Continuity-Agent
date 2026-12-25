@@ -14,6 +14,9 @@ except ImportError:
     yaml = None
 
 
+_ROOM = 2_000_000  # characters: more than any run written by hand, and nothing for the memory
+
+
 def _plain(value: Any, room: list[int], depth: int = 0) -> Any:
     """The value in JSON's types. YAML also has dates, and names that are not text.
 
@@ -41,6 +44,27 @@ def _plain(value: Any, room: list[int], depth: int = 0) -> Any:
     return plain
 
 
+def _load_yaml(text: str) -> Any:
+    """`yaml.safe_load`, with an end to what merged parts ("<<: *a") may add up to: they are written
+    out while the file is read, before anything can look at the result."""
+
+    class Loader(yaml.SafeLoader):
+        room = _ROOM
+
+        def flatten_mapping(self, node: Any) -> None:
+            for name, value in node.value:
+                if name.tag == "tag:yaml.org,2002:merge":
+                    for part in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+                        if isinstance(part, yaml.MappingNode):
+                            self.flatten_mapping(part)
+                            self.room -= len(part.value)
+                            if self.room < 0:
+                                raise ValueError("too much")
+            super().flatten_mapping(node)
+
+    return yaml.load(text, Loader=Loader)  # noqa: S506 (a SafeLoader)
+
+
 class ExperimentExtractor:
     """Load experiment metadata from JSON or YAML files."""
 
@@ -62,7 +86,7 @@ class ExperimentExtractor:
                     "YAML experiment extraction requires the optional 'PyYAML' dependency."
                 )
             try:
-                data = yaml.safe_load(raw_text) or {}
+                data = _load_yaml(raw_text) or {}
             except (yaml.YAMLError, ValueError, RecursionError) as exc:
                 if "single document" in str(getattr(exc, "context", "")):
                     raise UnreadableFileError(
@@ -84,7 +108,7 @@ class ExperimentExtractor:
         metrics = data.get("metrics", {})
         try:
             title = next((str(name) for name in names if isinstance(name, str | int) and name), "")
-            plain = _plain(data, [10 * len(raw_text) + 100_000])
+            plain = _plain(data, [10 * len(raw_text) + _ROOM])
             content = json.dumps(plain, indent=2, sort_keys=True)
         except (ValueError, RecursionError) as exc:
             raise UnreadableFileError(
