@@ -12,7 +12,7 @@ def _recommended(names: list[str], current: str = "", **given) -> dict[str, bool
 
 
 @pytest.mark.parametrize(
-    "name", ["qwen3:4b", "Qwen3:4B", "qwen3:4b-q8_0", "qwen3:4b-thinking-2507"]
+    "name", ["qwen3:4b", "Qwen3:4B", "qwen3:4b-q8_0", "qwen3:4b-thinking-2507", "library/qwen3:4b"]
 )
 def test_a_model_that_writes_its_thinking_in_the_answer_is_not_recommended(name) -> None:
     """75 of its 89 saved answers start with it; no other measured model does that once."""
@@ -23,6 +23,7 @@ def test_a_model_that_writes_its_thinking_in_the_answer_is_not_recommended(name)
     assert _recommended([name], current=name) == {name: False}
     # Unless the user says so.
     assert _recommended([name], model_recommend_include=[name.lower()]) == {name: True}
+    assert _recommended([name], model_recommend_preferred=[name.lower()]) == {name: True}
 
 
 @pytest.mark.parametrize("name", ["qwen3:4b-instruct", "qwen3:1.7b", "qwen3:8b", "qwen3.5:4b"])
