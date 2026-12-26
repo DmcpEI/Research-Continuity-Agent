@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -224,12 +225,44 @@ def test_an_upload_with_the_name_of_two_files_on_disk(library, tmp_path: Path) -
         (tmp_path / run / "m.json").write_text(f'{{"lr": {rate}}}')
         ids[rate] = library.flow.ingest_path(tmp_path / run / "m.json").source_id
     # The one with this text; and with a new text neither, for nobody can tell which it is.
-    same = library.add("m.json", b'{"lr": 1}').json()
-    assert (same["source_id"], same["ingest_status"]) == (ids[1], "unchanged")
-    library.client.delete(f"/sources/{ids[1]}")
-    library.flow.ingest_path(tmp_path / "run1" / "m.json")
-    assert library.add("m.json", b'{"lr": 3}').json()["ingest_status"] == "created"
-    assert len(library.listed()) == 3
+    for rate in (1, 2):
+        same = library.add("m.json", f'{{"lr": {rate}}}'.encode()).json()
+        assert (same["source_id"], same["ingest_status"]) == (ids[rate], "unchanged")
+    third = library.add("m.json", b'{"lr": 3}').json()
+    assert third["ingest_status"] == "created"
+    # Then it is a file like the others: its next version is its own, and no other file's.
+    assert library.add("m.json", b'{"lr": 4}').json()["source_id"] == third["source_id"]
+    (tmp_path / "run3").mkdir()
+    (tmp_path / "run3" / "m.json").write_text('{"lr": 5}')
+    assert library.flow.ingest_path(tmp_path / "run3" / "m.json").ingest_status == "created"
+    texts = [library.text(source_id) for source_id in library.listed()]
+    assert sorted(re.findall(r"\d+", " ".join(texts))) == ["1", "2", "4", "5"]
+
+
+def test_an_upload_that_joined_a_file_leaves_it_when_a_second_one_has_its_name(
+    library, tmp_path: Path
+) -> None:
+    library.add("log.md", b"The plan.")
+    for run in ("run1", "run2"):
+        (tmp_path / run).mkdir()
+        (tmp_path / run / "log.md").write_text(f"The plan of {run}.")
+    assert library.flow.ingest_path(tmp_path / "run1" / "log.md").ingest_status == "updated"
+    assert library.flow.ingest_path(tmp_path / "run2" / "log.md").ingest_status == "created"
+    assert library.add("log.md", b"The new plan.").json()["ingest_status"] == "created"
+    texts = {library.text(source_id) for source_id in library.listed()}
+    assert texts == {"The plan of run1.", "The plan of run2.", "The new plan."}
+
+
+def test_a_name_a_file_gave_up_does_not_count_for_an_upload(library, tmp_path: Path) -> None:
+    log = tmp_path / "log.md"
+    log.write_text("The first plan.")
+    library.flow.ingest_path(log)
+    library.flow.ingest_path(log.rename(tmp_path / "final.md"))
+    log.write_text("The second plan.")
+    second = library.flow.ingest_path(log).source_id
+    # One file has this name now, so an upload of it is that one's newer version.
+    third = library.add("log.md", b"The third plan.").json()
+    assert (third["source_id"], third["ingest_status"]) == (second, "updated")
 
 
 def test_a_note_can_take_the_text_another_note_has_or_had(library) -> None:
