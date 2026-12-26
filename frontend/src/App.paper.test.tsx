@@ -353,6 +353,16 @@ describe('The page of a paper (step 66)', () => {
         selection: { text: 'Bags', page: 1, around: 'Bags' },
       }),
     );
+
+    // Pressing them opens the paper beside the answer, where words can be asked about as well.
+    await user.click(await screen.findByRole('button', { name: /^Bags.*p\. 1$/ }));
+    await waitFor(() =>
+      expect(calls.find(({ url, body }) => url.includes('/locate') && body?.quote)?.body).toMatchObject({ text: 'Bags', quote: 'Bags' }),
+    );
+    fireEvent.doubleClick(await screen.findByRole('img', { name: 'Page 1' }), { clientX: 70, clientY: 85 });
+    await user.click(await screen.findByRole('button', { name: 'Ask about this' }));
+    expect(screen.getByRole('textbox', { name: 'Ask a question' })).toHaveFocus();
+    expect(screen.getByRole('group', { name: 'About these words' })).toHaveTextContent('Bags');
   });
 
   it('lists the questions about it and opens one in its conversation', async () => {

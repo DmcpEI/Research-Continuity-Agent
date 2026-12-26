@@ -1381,7 +1381,10 @@ button.note-number {
   position: absolute;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap; /* on a page narrower than its buttons */
   align-items: center;
+  width: max-content;
+  max-width: 100%;
   padding: var(--s-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { MAX_AROUND, MAX_SELECTED, type SelectedWords } from '../../api/client';
+import type { SelectedWords } from '../../api/client';
+import { MAX_AROUND, MAX_SELECTED } from '../chat/aboutWords';
 import { Icon } from '../Icon';
 import { aroundWords, asQuote, inOrder, isSamePlace, selectedText, type WordSelection, type WordsByPage } from './wordSelection';
 

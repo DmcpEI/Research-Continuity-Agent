@@ -239,8 +239,6 @@ export type AnswerLength = 'concise' | 'balanced' | 'detailed';
 export type SelectedWords = { text: string; page: number; around: string };
 export type AboutWords = SelectedWords & { sourceId: string };
 /** The most a question can hold; the server refuses more. */
-export const MAX_SELECTED = 4000;
-export const MAX_AROUND = 8000;
 
 export type ChatStreamOptions = {
   selection?: SelectedWords; // only with the one source it was made in

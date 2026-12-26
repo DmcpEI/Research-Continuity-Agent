@@ -1907,7 +1907,12 @@ BAG_TEXTS = [
 
 
 def ask_about(
-    selection: SelectedText | None, question: str = "Which one is it?", replies=None, **options
+    selection: SelectedText | None,
+    question: str = "Which one is it?",
+    replies=None,
+    texts=None,
+    limit=5,
+    **options,
 ):
     class SearchFlow(StubRetrieveFlow):
         def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
@@ -1916,9 +1921,10 @@ def ask_about(
 
     llm = StubLLMClient(replies or ["The Compress action changes the flat side of the bag [[1]]."])
     flow = GenerateFlow(retrieve_flow=SearchFlow(), llm_client=llm)
-    flow.retrieve_flow.graph_store = PaperStore(BAG_TEXTS)
+    flow.retrieve_flow.graph_store = PaperStore(texts or BAG_TEXTS)
     result = flow.generate_answer(
         question,
+        limit=limit,
         source_ids=["src:pdf/bags"],
         selection=selection,
         conversation_messages=[
@@ -1951,6 +1957,36 @@ def test_few_words_are_found_by_the_words_around_them() -> None:
     _result, _search, llm = ask_about(SelectedText(text="This action", page=4, around=around))
     prompt = llm.last_messages[-1].content
     assert "Flip:" in prompt and "Compress:" not in prompt
+
+
+def test_a_selected_table_row_comes_with_its_column_names() -> None:
+    rows = "\n".join(f"Model{name} 2{i}.10 0.8{i} 0.1{i}" for i, name in enumerate("ABCDEF"))
+    texts = [f"Table 1: Results.\nMethod PSNR SSIM LPIPS\n{rows}", rows.replace("Model", "Net")]
+    selection = SelectedText(text="NetC 22.10 0.82 0.12", page=4)
+    _result, _search, llm = ask_about(selection, texts=texts)
+    assert "NetC: PSNR = 22.10, SSIM = 0.82, LPIPS = 0.12" in llm.last_messages[-1].content
+
+
+def test_the_passages_of_the_words_are_given_once_and_within_the_limit() -> None:
+    found = [
+        RetrievalHit(node_id=f"chk:pdf/bags:{n:04d}", score=0.9, title="Bags", excerpt=t, text=t)
+        for n, t in enumerate(BAG_TEXTS)
+    ]
+    selection = SelectedText(text="This action changes the side of the bag", page=4)
+    result, _search, _llm = ask_about(selection, hits=found, limit=3)
+    ids = result.trace.context_node_ids
+    assert ids[0] == "chk:pdf/bags:0001" and len(ids) == len(set(ids)) == 3
+
+
+def test_a_long_selection_is_searched_by_its_start_and_needs_its_one_paper() -> None:
+    selection = SelectedText(text="layers of the bag " * 100, page=4)
+    _result, search, llm = ask_about(selection)
+    assert len(search.queries[0]) < 350
+    assert llm.last_messages[-1].content.count("layers of the bag") == 100
+    with pytest.raises(ValueError, match="one source"):
+        GenerateFlow(retrieve_flow=StubRetrieveFlow(), llm_client=llm).generate_answer(
+            "Why?", selection=selection
+        )
 
 
 def test_words_that_are_in_no_passage_are_still_asked_about() -> None:

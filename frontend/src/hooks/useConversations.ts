@@ -1,6 +1,7 @@
 import { createContext, type SetStateAction, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Message, MessagesByConversation } from './useChat';
 import { type AboutWords, type AnswerLength } from '../api/client';
+import { MAX_AROUND, MAX_SELECTED, withWords } from '../components/chat/aboutWords';
 import { ANSWER_LENGTHS } from '../components/chat/answerLength';
 import { saveToStorage } from '../storage';
 
@@ -76,7 +77,7 @@ const toChoice = (value: unknown): string[] | undefined =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Saved words of a paper; nothing when a part is missing: the server would refuse the question. */
+/** Saved words of a paper; nothing when a part is missing or too long: the server would refuse the question. */
 function toAbout(value: unknown): AboutWords | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -85,8 +86,11 @@ function toAbout(value: unknown): AboutWords | undefined {
   return typeof sourceId === 'string' &&
     typeof text === 'string' &&
     text.trim() &&
+    text.length <= MAX_SELECTED &&
     Number.isInteger(page) &&
-    typeof around === 'string'
+    (page as number) >= 1 &&
+    typeof around === 'string' &&
+    around.length <= MAX_AROUND
     ? { sourceId, text, page: page as number, around }
     : undefined;
 }
@@ -273,11 +277,11 @@ export function useConversations() {
   };
 
   /** Names a conversation after its first question and moves it to the top of the list. */
-  const noteQuestion = (question: string) => {
+  const noteQuestion = (question: string, about?: AboutWords) => {
     setDeleted([]);
     updateConversation(activeConversationId, {
       timestamp: new Date().toISOString(),
-      ...(active.messageCount === 0 ? { title: titleFromQuestion(question) } : {}),
+      ...(active.messageCount === 0 ? { title: titleFromQuestion(withWords(question, about)) } : {}),
     });
   };
 

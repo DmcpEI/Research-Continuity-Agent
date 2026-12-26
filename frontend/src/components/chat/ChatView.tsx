@@ -113,7 +113,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
     }
     const conversationId = active.id;
     setPicked(({ [conversationId]: _, ...others }) => others); // the panel goes on to the new answer
-    chats.noteQuestion(query);
+    chats.noteQuestion(query, about);
     chats.setPendingConversationId(conversationId);
     try {
       await send(query, from, about);

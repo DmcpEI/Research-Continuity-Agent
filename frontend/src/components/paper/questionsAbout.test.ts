@@ -37,6 +37,13 @@ describe('questionsAbout (step 66)', () => {
     expect(found[0]).toMatchObject({ conversationId: 'c', text: 'Question new', isRefused: false });
   });
 
+  it('says which words a question was about', () => {
+    const about = { sourceId: PAPER, text: 'Bags slip', page: 4, around: '' };
+    expect(ask([question('one', 2, { sourceIds: [PAPER], about }), answer([])])[0].text).toBe(
+      'Question one (about “Bags slip”)',
+    );
+  });
+
   it('lists a question asked only of the paper even when it was refused', () => {
     const refused = answer([], { outcome: 'not_found' });
     expect(ask([question('one', 2, { sourceIds: [PAPER] }), refused])).toMatchObject([{ messageId: 'one', isRefused: true }]);

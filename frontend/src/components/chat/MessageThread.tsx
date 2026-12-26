@@ -3,6 +3,7 @@ import { Icon } from '../Icon';
 import type { AboutWords, AnswerLength, ApiCitation, ApiSourceSummary, ChatStage } from '../../api/client';
 import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
+import { startOf } from './aboutWords';
 import { AnswerBubble } from './AnswerBubble';
 import { stripCitationMarkers } from './citations';
 import { QuestionBox } from './QuestionBox';
@@ -246,7 +247,7 @@ export function MessageThread({
                 title="Show these words in the paper"
                 type="button"
               >
-                <span className="selected-words">{question.about.text}</span>
+                <span className="selected-words">{startOf(question.about.text, 300)}</span>
                 <small>{placeOf(question.about, sources)}</small>
               </button>
             ) : null}
@@ -305,7 +306,7 @@ export function MessageThread({
         above={
           about ? (
             <div aria-label="About these words" className="about-words" id="about-words" role="group">
-              <span className="selected-words">{about.text}</span>
+              <span className="selected-words">{startOf(about.text, 300)}</span>
               <small>{placeOf(about, sources)}</small>
               <button
                 aria-label="Ask without these words"

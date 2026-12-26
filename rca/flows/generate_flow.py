@@ -49,6 +49,7 @@ from rca.llm.client import (
 )
 from rca.llm.factory import get_llm_client
 from rca.retrieval.query_classifier import QueryType, classify_query
+from rca.retrieval.table_rows import with_column_names
 
 logger = logging.getLogger(__name__)
 
@@ -687,14 +688,18 @@ Rules:
         held = parts_holding(selection.around or selection.text, [node.text for node in nodes], 3)
         return [
             RetrievalHit(
-                node_id=node.id,
+                node_id=nodes[index].id,
                 score=1.0,
-                title=node.title,
-                excerpt=node.text[:240],
-                text=node.text,
-                metadata=node.metadata,
+                title=nodes[index].title,
+                excerpt=nodes[index].text[:240],
+                text=nodes[index].text,
+                # As the search gives them: the rows of a table with their columns (step 6g).
+                named_text=with_column_names(
+                    nodes[index].text, (node.text for node in reversed(nodes[:index]))
+                ),
+                metadata=nodes[index].metadata,
             )
-            for node in (nodes[index] for index in held)
+            for index in held
         ]
 
     @staticmethod

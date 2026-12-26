@@ -71,6 +71,7 @@ describe('what is selected (step 66a)', () => {
     const words = { 1: PAGE, 2: PAGE };
     const all = PAGE.map(({ text }) => text).join(' ');
     expect(aroundWords({ 1: PAGE }, at(1, 2), 1)).toBe('Bags open here. Arms');
+    expect(aroundWords({ 1: PAGE }, at(1, 1), 2)).toBe('Bags open here. Arms'); // fewer before it than asked for
     expect(aroundWords({ 1: PAGE }, at(2, 1), 99)).toBe(all);
     expect(aroundWords(words, { from: { page: 1, word: 1 }, to: { page: 2, word: 0 } }, 1)).toBe(`${all} Bags open`);
     expect(aroundWords({ 1: PAGE }, { from: { page: 1, word: 1 }, to: { page: 3, word: 0 } }, 1)).toBeNull();

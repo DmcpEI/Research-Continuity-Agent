@@ -10,6 +10,7 @@ import {
   type NamedPaper,
   sendChat,
 } from '../api/client';
+import { withWords } from '../components/chat/aboutWords';
 import { stripCitationMarkers } from '../components/chat/citations';
 
 export type Message = {
@@ -72,7 +73,7 @@ export function toApiHistory(messages: Message[], from?: string[] | null): ApiCh
       const readAs = role === 'user' ? turns[index + 1]?.trace?.read_as : undefined;
       return {
         role: role as 'user' | 'assistant',
-        content: `${about ? `About “${about.text}”: ` : ''}${stripCitationMarkers(content)}`,
+        content: withWords(stripCitationMarkers(content), about),
         ...(typeof readAs === 'string' && readAs.trim() ? { read_as: readAs } : {}),
       };
     });

@@ -1,5 +1,6 @@
 import type { Conversation } from '../../hooks/useConversations';
 import { isFailedRequest, type MessagesByConversation } from '../../hooks/useChat';
+import { withWords } from '../chat/aboutWords';
 import { toSourceId } from '../chat/citations';
 
 export type AskedQuestion = { conversationId: string; messageId: string; text: string; at: Date; isRefused: boolean };
@@ -26,7 +27,8 @@ export function questionsAbout(
           (citation) => typeof citation?.source_id === 'string' && toSourceId(citation.source_id) === sourceId,
         );
         const isAskedOfIt = question.sourceIds?.length === 1 && question.sourceIds[0] === sourceId;
-        const { id: messageId, content: text, timestamp: at } = question;
+        const { id: messageId, timestamp: at } = question;
+        const text = withWords(question.content, question.about, 80);
         return isCited || isAskedOfIt
           ? [{ conversationId, messageId, text, at, isRefused }]
           : [];

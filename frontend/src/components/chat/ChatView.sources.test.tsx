@@ -299,11 +299,30 @@ describe('Asking only chosen sources (step 64)', () => {
       await vi.waitFor(() => expect(sendChat).toHaveBeenCalledTimes(2));
       expect(options(1)?.selection).toBeUndefined();
       expect(asked(1)).toBeUndefined();
-      expect(vi.mocked(sendChat).mock.calls[1][3]?.[0].content).toBe('About “This action”: Which one?');
+      expect(vi.mocked(sendChat).mock.calls[1][3]?.[0].content).toBe('Which one? (about “This action”)');
 
       unmount();
       renderChat();
-      expect(await screen.findByRole('button', { name: /This action/ })).toBeInTheDocument();
+      const [first] = await screen.findAllByRole('region', { name: 'Question and answer' });
+      expect(within(first).getByRole('button', { name: /This action/ })).toBeInTheDocument();
+    });
+
+    it('keeps the question first and only the start of long words for what is asked later', async () => {
+      const text = `${'𝑥 slips. '.repeat(100)}The end.`;
+      save({ about: { ...about, text } });
+      const user = userEvent.setup();
+      renderChat();
+      await user.type(box(), 'Why?{Enter}');
+      await screen.findByText('Done.');
+      expect(options()?.selection?.text).toBe(text);
+      expect(document.body).not.toHaveTextContent('The end.'); // nor is it read out in full
+      expect(screen.getByRole('button', { name: /^Why\? \(about “𝑥 slips/ })).toBeInTheDocument(); // in the list
+      await user.type(box(), 'And how is that solved?{Enter}');
+      await vi.waitFor(() => expect(sendChat).toHaveBeenCalledTimes(2));
+      const turn = vi.mocked(sendChat).mock.calls[1][3]?.[0].content ?? '';
+      expect(turn).toMatch(/^Why\? \(about “𝑥 slips\. .*…”\)$/u);
+      expect(turn.length).toBeLessThan(400);
+      expect(turn).not.toMatch(/\p{Surrogate}/u); // no letter cut in half: the server would refuse it
     });
 
     it('can be taken out of the question, which keeps what was typed', async () => {
@@ -340,7 +359,7 @@ describe('Asking only chosen sources (step 64)', () => {
       expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
     });
 
-    it.each([['text'], { text: 'x' }, { ...about, page: 'four' }, { ...about, text: ' ' }, { ...about, around: 3 }])(
+    it.each([['text'], { text: 'x' }, { ...about, page: 'four' }, { ...about, page: 0 }, { ...about, text: 'x'.repeat(4001) }, { ...about, around: 'x'.repeat(8001) }, { ...about, text: ' ' }, { ...about, around: 3 }])(
       'ignores what is saved in another form: %j',
       async (broken) => {
         save({ about: broken }, [
