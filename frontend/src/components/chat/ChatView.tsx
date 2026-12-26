@@ -44,6 +44,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
     conversationId: active.id,
     activeModel: active.pickedModel,
     answerLength: active.answerLength,
+    sourceIds: active.sourceIds,
     messagesByConversation: chats.messagesByConversation,
     setMessagesByConversation: chats.setMessagesByConversation,
   });
@@ -99,9 +100,12 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
     [active.id, messages, openCited, openSource, openSourceId, setPanel],
   );
 
+  // Not widened to the whole library: the choice was the user's.
+  const hasLostSources =
+    sourcesLoaded && active.sourceIds !== undefined && !sources.some(({ id }) => active.sourceIds?.includes(id));
   const waitingElsewhere = pendingConversationId !== null && pendingConversationId !== active.id;
 
-  const handleSend = async (query: string) => {
+  const handleSend = async (query: string, from?: string[] | null) => {
     if (waitingElsewhere) {
       return;
     }
@@ -110,7 +114,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
     chats.noteQuestion(query);
     chats.setPendingConversationId(conversationId);
     try {
-      await send(query);
+      await send(query, from);
     } finally {
       chats.setPendingConversationId((current) => (current === conversationId ? null : current));
     }
@@ -148,10 +152,22 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
         onStop={stop}
         answerLength={active.answerLength ?? defaultAnswerLength ?? 'balanced'}
         onAnswerLengthChange={chats.pickAnswerLength}
-        inputDisabledReason={waitingElsewhere ? 'Another question is still being answered. You can ask this one when it is done.' : null}
+        inputDisabledReason={
+          waitingElsewhere
+            ? 'Another question is still being answered. You can ask this one when it is done.'
+            : hasLostSources
+              ? 'The sources you chose are no longer in the library. Choose others, or use all.'
+              : null
+        }
         showWelcomeEmptyState={active.messageCount === 0}
         suggestions={chatSuggestions(sources ?? [])}
-        sourceCount={sources?.length}
+        sources={sources}
+        sourceIds={active.sourceIds}
+        onSourcesChange={chats.pickSources}
+        onSearchAll={(question) => {
+          chats.pickSources(undefined);
+          handleSend(question, null).catch(() => undefined);
+        }}
         libraryEmpty={sourcesLoaded && (sources ?? []).length === 0}
         notice={
           chats.storageFull

@@ -601,7 +601,12 @@ class RetrieveFlow:
         limit: int = 10,
         trace: QueryTrace | None = None,
         query_type: QueryType | None = None,
+        within: Collection[str] | None = None,
     ) -> RetrievalBundle:
+        """The passages for a question; with `within`, only of these sources (step 64). The
+        searches themselves are limited, so a chosen paper does not lose its place to others."""
+        # Passed on only when set, so a store without the option still answers.
+        chosen = {} if within is None else {"within": within}
         hit_map: dict[str, RetrievalHit] = {}
         hit_stages: dict[str, str] = {}
         related_edges: list[Edge] = []
@@ -625,7 +630,7 @@ class RetrieveFlow:
             vector_scale = 1.00
 
         vector_started = perf_counter() if trace is not None else None
-        vector_results = self.vector_store.query(query, limit=fetch_limit)
+        vector_results = self.vector_store.query(query, limit=fetch_limit, **chosen)
         if trace is not None:
             self._append_stage(
                 trace,
@@ -637,7 +642,7 @@ class RetrieveFlow:
             self._append_warning(trace, self.vector_store.backend_warning)
 
         graph_started = perf_counter() if trace is not None else None
-        lexical_nodes = self.graph_store.search_nodes(query, limit=fetch_limit)
+        lexical_nodes = self.graph_store.search_nodes(query, limit=fetch_limit, **chosen)
         if trace is not None:
             self._append_stage(
                 trace,
@@ -726,14 +731,18 @@ class RetrieveFlow:
             or _QUOTED_TITLE.search(query)
             or _CAMEL_NAME.search(query)
         ):
-            titles = list_titles()
+            titles = {
+                source_id: title
+                for source_id, title in list_titles().items()
+                if within is None or source_id in within
+            }
             reference = named_reference(query, titles)
             named = [(*reference, False)] if reference else []
             if reference and (description := _naming_description(query, reference)):
                 described = (reference[0], description)
             is_introduced = getattr(self.graph_store, "is_introduced", None)
             if titles and is_introduced is not None:
-                missing = missing_papers(query, titles, is_introduced)
+                missing = missing_papers(query, titles, lambda name: is_introduced(name, **chosen))
             # A short name only brings a missing paper in: when the paper already has slots, its
             # ranked passages beat a search inside it (autobag-001: keywords 0.67 -> 0.17).
             count = getattr(self.graph_store, "count_sources_mentioning", None)
@@ -829,6 +838,16 @@ class RetrieveFlow:
         else:
             final_hits = truncate(final_hits, limit)
 
+        if within is not None:
+            # "How do they differ?" needs a passage of each. On top, so no other one is lost.
+            if 1 < len(within) <= limit:
+                for source_id in sorted(set(within) - {_source_of(h.node_id) for h in final_hits}):
+                    for hit in demote_back_matter(self._nearest_of(source_id, query, 5), query)[:1]:
+                        hit_stages[hit.node_id] = "chosen_source"
+                        final_hits.append(hit)
+            # The promise, whatever a step above comes to do.
+            final_hits = [hit for hit in final_hits if _source_of(hit.node_id) in within]
+
         for hit in final_hits:
             hit.named_text = with_column_names(hit.text, self._passages_before(hit.node_id))
 
@@ -870,6 +889,12 @@ class RetrieveFlow:
             missing_papers=missing,
         )
 
+    def _nearest_of(self, source_id: str, search: str, limit: int) -> list[RetrievalHit]:
+        """One source's own passages, nearest first."""
+        results = self.vector_store.query(search, limit=limit, within=[source_id])
+        nodes = [self.graph_store.get_node(result.id) for result in results]
+        return [_named_paper_hit(node) for node in nodes if node is not None]
+
     def _fill_named_slots(
         self,
         top: list[RetrievalHit],
@@ -892,12 +917,7 @@ class RetrieveFlow:
         if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
             return top
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
-        found: list[RetrievalHit] = []
-        limit = max(NAMED_PAPER_FETCH, 2 * len(top))
-        for result in self.vector_store.query(search, limit=limit, source_id=source_id):
-            node = self.graph_store.get_node(result.id)
-            if node is not None:
-                found.append(_named_paper_hit(node))
+        found = self._nearest_of(source_id, search, max(NAMED_PAPER_FETCH, 2 * len(top)))
         found = demote_back_matter(found, query)
         slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
         others = [hit for hit in top if _source_of(hit.node_id) != source_id]
@@ -971,7 +991,7 @@ class RetrieveFlow:
         held = {hit.node_id for hit in head}
         skip = () if asks_for_references(search) else _BACK_MATTER
         for node in self.graph_store.search_nodes(
-            " ".join(names), limit=NAMED_PAPER_FETCH, source_id=source_id
+            " ".join(names), limit=NAMED_PAPER_FETCH, within=[source_id]
         ):
             if node.id not in held and node.metadata.get("section") not in skip:
                 return [*head, _named_paper_hit(node)]

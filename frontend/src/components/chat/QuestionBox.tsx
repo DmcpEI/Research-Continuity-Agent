@@ -12,12 +12,13 @@ type QuestionBoxProps = {
   blocked?: string | null;
   isLoading: boolean;
   onStop?: () => void;
+  above?: ReactNode; // in the box, over what is typed
   children?: ReactNode; // beside the button: what applies to the next question
 };
 
 /** The box a question or a task is typed in: Enter sends, Shift+Enter starts a new line. */
 export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(function QuestionBox(
-  { id, label, placeholder, value, onChange, onSubmit, submitLabel, blocked = null, isLoading, onStop, children },
+  { id, label, placeholder, value, onChange, onSubmit, submitLabel, blocked = null, isLoading, onStop, above, children },
   ref,
 ) {
   const box = useRef<HTMLTextAreaElement | null>(null);
@@ -53,6 +54,7 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
           submit();
         }}
       >
+        {above}
         <textarea
           aria-label={label}
           id={id}

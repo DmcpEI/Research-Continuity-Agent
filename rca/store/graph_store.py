@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -709,29 +709,42 @@ class GraphStore:
             ).fetchone()
         return int(row[0])
 
-    def is_introduced(self, name: str) -> bool:
+    @staticmethod
+    def _passages_of(within: Collection[str] | None) -> tuple[str, list[str]]:
+        """The condition that a node `n` is a passage of one of these sources, and its value; none
+        without them. "chk:pdf/a:0012" without its number is "src:pdf/a" but for the ends."""
+        if within is None:
+            return "", []
+        ids = "SELECT 'chk:' || substr(value, 5) || ':' FROM json_each(?)"
+        return f"AND rtrim(n.id, '0123456789') IN ({ids})", [json.dumps(list(within))]
+
+    def is_introduced(self, name: str, within: Collection[str] | None = None) -> bool:
         """Whether name looks like some source's own: in 3 of its chunks with one of them among the
-        first two, or in 15. The paper that proposes MoMa-LLM may not say so in its title (step 55)."""
+        first two, or in 15. The paper that proposes MoMa-LLM may not say so in its title (step 55).
+        With `within`, only these sources count."""
         quoted = name.replace('"', '""')
         # The tokenizer keeps "." in a word, so "MoMa-LLM." is another word.
         forms = f'"{quoted}" OR "{quoted}."'
+        chosen, values = self._passages_of(within)
         with self.connect() as connection:
             row = connection.execute(
-                """
+                f"""
                 SELECT 1 FROM nodes_fts JOIN nodes AS n ON n.rowid = nodes_fts.rowid
-                WHERE nodes_fts MATCH ? AND n.kind = 'chunk'
+                WHERE nodes_fts MATCH ? AND n.kind = 'chunk' {chosen}
                 GROUP BY json_extract(n.metadata, '$.source_id')
                 HAVING COUNT(*) >= 15
                     OR (COUNT(*) >= 3 AND MIN(json_extract(n.metadata, '$.chunk_index')) < 2)
                 LIMIT 1
                 """,
-                (f"text:({forms})",),
+                (f"text:({forms})", *values),
             ).fetchone()
         return row is not None
 
-    def search_nodes(self, query: str, limit: int = 10, source_id: str | None = None) -> list[Node]:
-        """Nodes holding a word of the query, best BM25 score first; only the passages of one
-        source with source_id (step 45)."""
+    def search_nodes(
+        self, query: str, limit: int = 10, within: Collection[str] | None = None
+    ) -> list[Node]:
+        """Nodes holding a word of the query, best BM25 score first; with `within`, only the
+        passages of these sources (steps 45 and 64)."""
         tokens = self._tokenize_query(query)
         if not tokens:
             stripped = query.strip()
@@ -745,21 +758,17 @@ class GraphStore:
         match_query = " OR ".join(
             f'"{token}"*' if is_identifier(token) else f'"{token}"' for token in tokens
         )
-        within, bounds = "", []
-        if source_id is not None:
-            # IDs from "chk:<name>:" up to "chk:<name>;", the character after ":"
-            passages = f"chk:{source_id.removeprefix('src:')}"
-            within, bounds = "AND n.id >= ? AND n.id < ?", [f"{passages}:", f"{passages};"]
+        chosen, values = self._passages_of(within)
         with self.connect() as connection:
             rows = connection.execute(
                 f"""
                 SELECT n.id, n.kind, n.title, n.text, n.metadata, n.created_at
                 FROM nodes_fts
                 JOIN nodes AS n ON n.rowid = nodes_fts.rowid
-                WHERE nodes_fts MATCH ? {within}
+                WHERE nodes_fts MATCH ? {chosen}
                 ORDER BY bm25(nodes_fts), n.created_at DESC
                 LIMIT ?
                 """,
-                (match_query, *bounds, limit),
+                (match_query, *values, limit),
             ).fetchall()
         return self._rows_to_nodes(rows)

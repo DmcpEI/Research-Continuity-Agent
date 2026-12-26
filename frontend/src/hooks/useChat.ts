@@ -25,6 +25,8 @@ export type Message = {
   namedPaper?: NamedPaper | null;
   // Papers the question names that no stored title matches ("the GPT-4 paper").
   missingPapers?: string[];
+  // On a question: the only sources it was asked of. None: the whole library.
+  sourceIds?: string[];
   model?: string;
   trace?: Record<string, unknown> | null;
   timestamp: Date;
@@ -69,6 +71,7 @@ type UseChatArgs = {
   conversationId?: string;
   activeModel?: string;
   answerLength?: AnswerLength;
+  sourceIds?: string[];
   messagesByConversation: MessagesByConversation;
   setMessagesByConversation: Dispatch<SetStateAction<MessagesByConversation>>;
 };
@@ -77,6 +80,7 @@ export function useChat({
   conversationId,
   activeModel,
   answerLength,
+  sourceIds,
   messagesByConversation,
   setMessagesByConversation,
 }: UseChatArgs) {
@@ -97,6 +101,7 @@ export function useChat({
       history,
       signal,
       length,
+      from,
     }: {
       query: string;
       cid?: string;
@@ -104,9 +109,11 @@ export function useChat({
       history: ApiChatMessage[];
       signal: AbortSignal;
       length?: AnswerLength;
+      from?: string[];
     }) =>
       sendChat(query, cid, model, history, {
         answerLength: length,
+        sourceIds: from,
         onStage: setStage,
         onToken: (text) => setDraft((previous) => previous + text),
         signal,
@@ -116,18 +123,19 @@ export function useChat({
   // Aborts the request in flight; the server stops at its next step.
   const stop = () => abortRef.current?.abort();
 
-  const send = async (query: string, modelOverride?: string) => {
+  const send = async (query: string, from: string[] | null = sourceIds ?? null) => {
     const trimmed = query.trim();
     if (!trimmed) {
       return;
     }
-    const model = modelOverride ?? activeModel;
+    const model = activeModel;
 
     const now = new Date();
     const userMessage: Message = {
       id: `msg-user-${now.getTime()}`,
       role: 'user',
       content: trimmed,
+      ...(from ? { sourceIds: from } : {}),
       timestamp: now,
     };
     // Not the new question: the server gets it as the query, and the model would read it twice.
@@ -151,6 +159,7 @@ export function useChat({
         history: outboundHistory,
         signal: controller.signal,
         length: answerLength,
+        from: from ?? undefined,
       });
       const assistantMessage: Message = {
         id: `msg-assistant-${Date.now()}`,

@@ -810,6 +810,102 @@ button.note-number {
   font-size: var(--fs-sm);
 }
 
+.source-choice-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: calc(-1 * var(--s-2)); /* its text starts where the question starts */
+}
+
+.source-choice-button span:not(.visually-hidden) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In the box and not over the page: nothing is hidden behind it. */
+.source-choice {
+  margin: 0 calc(-1 * var(--s-2)) var(--s-2) calc(-1 * var(--s-4));
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-md);
+}
+
+.source-choice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0 var(--s-2) var(--s-2) var(--s-4);
+}
+
+.source-choice-head input {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.source-choice ul {
+  max-height: min(280px, 36vh);
+  margin: 0;
+  padding: 0 var(--s-2) var(--s-1);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.source-choice label {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.source-choice label:hover {
+  background: var(--raised);
+}
+
+.source-choice label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-choice label input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.source-choice small {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.source-choice > p {
+  margin: 0;
+  padding: 0 var(--s-4);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.source-choice > p:not(:empty) {
+  padding-bottom: var(--s-2);
+}
+
+.question-scope {
+  margin: calc(-1 * var(--s-2)) 0 var(--s-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
 .quiet-select {
   position: relative;
   display: flex;

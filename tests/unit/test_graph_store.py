@@ -455,12 +455,16 @@ def test_graph_store_searches_inside_one_source(tmp_path) -> None:
         store.upsert_node(Node(id=node_id, kind=NodeKind.chunk, title="T", text=text))
 
     question = "What is the PSNR of ModelA?"
-    found = store.search_nodes(question, source_id="src:pdf/p")
+    found = store.search_nodes(question, within=["src:pdf/p"])
     assert [node.id for node in found] == ["chk:pdf/p:0002", "chk:pdf/p:0001"]
-    assert [n.id for n in store.search_nodes(question, limit=1, source_id="src:pdf/p")] == [
+    assert [n.id for n in store.search_nodes(question, limit=1, within=["src:pdf/p"])] == [
         "chk:pdf/p:0002"
     ]
-    assert store.search_nodes(question, source_id="src:pdf/missing") == []
+    assert store.search_nodes(question, within=["src:pdf/missing"]) == []
+    # Several sources (step 64), and none.
+    two = store.search_nodes(question, within=["src:pdf/pa", "src:pdf/p/x"])
+    assert {node.id for node in two} == {"chk:pdf/pa:0001", "chk:pdf/p/x:0001"}
+    assert store.search_nodes(question, within=[]) == []
 
 
 def test_a_query_of_short_quoted_words_searches_without_an_error(tmp_path) -> None:
@@ -471,4 +475,4 @@ def test_a_query_of_short_quoted_words_searches_without_an_error(tmp_path) -> No
 
     for query in ('"is"', '"', 'In : "is"?', "*", "(is", "is\x00", "\x00"):
         store.search_nodes(query)
-        store.search_nodes(query, source_id="src:pdf/p")
+        store.search_nodes(query, within=["src:pdf/p"])

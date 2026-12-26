@@ -140,6 +140,7 @@ One line each, with a link to the section that says how it was measured.
 | A paper named informally, "the VLM survey" (#20, 2026-12-15) | the named paper gets the last of the top-5 slots when missing: test retrieval `27/28` → `28/28` and answerable refused `2/28` → `1/28` at 25 papers; `cross-004` is now answered but credits another scene-graph paper's work to SGVL, so answered with the expected citation stays `26/28`. No change at 2,500 papers, where the named survey is not among the first 200 candidates | [A paper named informally](#a-paper-named-informally-step-20) |
 | The words marked in a cited passage, for 4,393 statements of saved answers (2026-12-25) | shipped: marks with none of the statement's exact numbers (decimals, percentages, three digits or more) although the passage has them `105` → `6` of 675; marks that give another value `13` → `1`, a table with 0.126 for the statement's 12.6%; statements without a number keep their mark in 97%. The bar was set on all numbers, also "3D" and "13 languages": `179` → `108` of 1,225, so 9% and not the 5% aimed for. Of 100 changed marks of statements with a number, read by eye, three were worse than before; the 24 marks that changed again after a review were read too. Checked by the assistant, not by a person; a mark shows where the words are, not that the statement is right | Step 63a in the [changelog](../CHANGELOG.md) |
 | Retrieval regression gate in CI | fails the build when any fixture question ranks worse | [CI Retrieval Gate](#ci-retrieval-gate) |
+| Asking only chosen papers (2026-12-26) | shipped: 442 QASPER questions, evidence in the context for `311` with the paper chosen, `264` with it named in the question, `225` with five chosen, `110` over the whole library; no passage from outside the choice; questions the papers do not answer refused `53/54` | [Asking only chosen papers](#asking-only-chosen-papers-step-64) |
 
 ---
 
@@ -2819,3 +2820,37 @@ Which question the answer prompt gets was chosen on the first 49 dev questions: 
 44. With the written-out question alone, "Shorter please" lost its "shorter".
 
 Reproduce, with the library's `RCA_*` paths set: `uv run python eval/run_followups.py --split dev --output eval/results/followups_dev.json`.
+
+## Asking only chosen papers (step 64)
+
+Does choosing a paper find its passages as well as naming it in the question, and does anything from outside get in? The 442 answerable
+QASPER questions with text evidence, over the 150-paper library of step 40a, retrieval only (no answers written). "Found" means a passage in the
+context holds the evidence the annotators marked. Each question was asked as written, so without the paper's title, except in the first row.
+
+| Asked of | Evidence found |
+|---|---|
+| The whole library, with the paper's title in the question | 264/442 (60%) |
+| **One chosen paper** | **311/442 (70%)** |
+| Two chosen papers, the right one among them | 272/442 (62%) |
+| Five chosen papers, the right one among them | 225/442 (51%) |
+| The whole library | 110/442 (25%) |
+
+One chosen paper against naming it: 83 questions gained, 36 lost. No passage came from outside the choice in any of the 1,326 searches with one.
+
+What was tried on the way:
+- One chosen paper treated as if the question had named it alone (steps 42 and 45: nearest passages, not reranked) looked better at first, 280 against 207
+  for limiting the searches only. That was the 0.55 score limit cutting passages from the second. Without that limit it is 274 against 304, so the
+  special route was removed. Eight passages instead of five would find 340; not changed here.
+- The limits that decide whether a library holds an answer (0.55 per passage, the rerank gate) refused general questions about chosen papers: "What did we
+  decide?" of a meeting note, "How do these two differ?" of two papers. They no longer apply to a choice.
+
+Without them the model has to refuse by itself. The 27 dev questions the papers do not answer, asked of 1 and of 3 random papers: 53 of 54 refused, and the other reply says that none of
+the papers report it. 30 answerable dev questions asked of their own paper: 27 answered (2 of them say a part is missing). Of the 3 refused, one compares with other papers,
+and the other two are refused over the whole library as well.
+
+At 2,492 papers (143,377 chunks), median time of a search: 193 ms with no choice, 181 ms with 1 paper chosen, 246 ms with 50, 217 ms with 2,000. With
+Chroma's own filter alone it was 523 ms with 1 (searched twice then) and 611 ms with 2,000. Without a choice nothing changes: 100 questions (50, with and
+without the title) gave the same passages before and after. One question can differ between two runs of the same code, before this step too, because the index
+is approximate.
+
+Measured with one-off scripts on `eval/run_qasper.py`'s functions. `tests/integration/test_chosen_sources.py` checks the promise on every run.

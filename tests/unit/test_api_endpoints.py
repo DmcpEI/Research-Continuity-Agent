@@ -2078,6 +2078,36 @@ def test_chat_passes_the_answer_length_and_refuses_an_unknown_one(tmp_path: Path
     assert seen == ["concise", "detailed", None]  # never reached the model
 
 
+def test_chat_passes_the_chosen_sources_and_refuses_an_empty_choice(tmp_path: Path) -> None:
+    # Step 64: an empty choice is a client that lost it, and must not search everything.
+    settings = _settings_for(tmp_path)
+    seen: list[object] = []
+
+    class FakeGenerateFlow:
+        def generate_answer(self, query, **options):
+            seen.append(options.get("source_ids"))
+            return GeneratedAnswer(query=query, answer="Done.", citations=[], outcome="answered")
+
+    client = TestClient(
+        create_app(
+            settings=settings,
+            graph_store=GraphStore(settings.graph_db_path),
+            generate_flow=FakeGenerateFlow(),
+        )
+    )
+    chosen = {"query": "q", "source_ids": ["src:pdf/a", "src:note/b"]}
+    assert client.post("/chat", json=chosen).status_code == 200
+    assert "event: final" in client.post("/chat/stream", json=chosen).text
+    assert client.post("/chat", json={"query": "q", "source_ids": None}).status_code == 200
+    assert seen == [chosen["source_ids"], chosen["source_ids"], None]
+
+    for wrong in ([], "src:pdf/a", [1], ["x" * 301], ["src:pdf/a"] * 2001):
+        for path in ("/chat", "/chat/stream"):
+            refused = client.post(path, json={"query": "q", "source_ids": wrong})
+            assert refused.status_code == 422, wrong
+    assert len(seen) == 3
+
+
 def test_status_reports_the_default_answer_length(tmp_path: Path) -> None:
     # Step 34: the chat's picker shows the server's default until the reader picks one.
     settings = _settings_for(tmp_path).model_copy(update={"answer_length": "concise"})

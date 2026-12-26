@@ -832,8 +832,8 @@ def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
     class StubVectorStore:
         backend_warning = None
 
-        def query(self, query: str, limit: int = 10, source_id=None) -> list[VectorQueryResult]:
-            if source_id is not None:
+        def query(self, query: str, limit: int = 10, within=None) -> list[VectorQueryResult]:
+            if within is not None:
                 return []  # nothing found inside the paper: the pooled hit takes the slot
             ids = [f"chk:pdf/sgvl:000{i}" for i in range(5)] + ["chk:pdf/other:0000"]
             ids.append(f"chk:{SURVEY[4:]}:0003")
@@ -843,7 +843,7 @@ def test_retrieve_gives_the_last_slot_to_the_paper_the_question_names() -> None:
             ]
 
     class StubGraphStore:
-        def search_nodes(self, query: str, limit: int = 10, source_id=None) -> list[Node]:
+        def search_nodes(self, query: str, limit: int = 10, within=None) -> list[Node]:
             return []
 
         def get_node(self, node_id: str) -> Node | None:
@@ -1020,8 +1020,9 @@ def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None, wor
             self.within_query: tuple[str, str] | None = None
             self.vector_score = 0.9
 
-        def query(self, query, limit=10, source_id=None):
-            if source_id is not None:
+        def query(self, query, limit=10, within=None):
+            if within is not None:
+                (source_id,) = within
                 self.within_query = (query, source_id)
                 ids = within_ids.get(source_id, []) if isinstance(within_ids, dict) else within_ids
                 return [
@@ -1038,9 +1039,10 @@ def _flow_for_named_paper(vector_ids, within_ids, sections=None, texts=None, wor
     class StubGraphStore:
         words_query: tuple[str, str] | None = None
 
-        def search_nodes(self, query, limit=10, source_id=None):
-            if source_id is None:
+        def search_nodes(self, query, limit=10, within=None):
+            if within is None:
                 return []
+            (source_id,) = within
             self.words_query = (query, source_id)
             return [self.get_node(i) for i in word_ids[:limit]]
 
@@ -1667,7 +1669,7 @@ def _flow_with_vector_results(results, nodes):
     class StubVectorStore:
         backend_warning = None
 
-        def query(self, query, limit=10, source_id=None):
+        def query(self, query, limit=10, within=None):
             return results
 
     class StubGraphStore:

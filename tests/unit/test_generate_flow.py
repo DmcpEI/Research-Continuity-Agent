@@ -311,6 +311,47 @@ def test_generate_answer_includes_conversation_history_in_prompt() -> None:
     assert "- Assistant: Two approaches are compared in JamPacker." in prompt
 
 
+def test_with_chosen_sources_earlier_answers_are_not_in_the_prompt() -> None:
+    # Step 64: they can hold facts of papers that are not chosen now.
+    class RecordingRetrieveFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
+            self.within = within
+            return super().retrieve(query, limit, trace, query_type)
+
+    turns = [
+        {"role": "user", "content": "What approaches exist for robotic bin packing?"},
+        {"role": "Assistant ", "content": "Two approaches are compared in JamPacker."},
+    ]
+    question = "How does the planner of this system decide where the next box goes in a full bin?"
+
+    def prompt(**options) -> tuple[str, object]:
+        llm = StubLLMClient(responses=[question, "planner", "It plans. [[src:pdf/jampacker]]"])
+        flow = GenerateFlow(retrieve_flow=RecordingRetrieveFlow(), llm_client=llm)
+        flow.generate_answer(question, conversation_messages=turns, **options)
+        return llm.last_messages[-1].content, flow.retrieve_flow.within
+
+    text, within = prompt()
+    assert "Two approaches are compared" in text and within is None
+    text, within = prompt(source_ids=["src:pdf/jampacker"])
+    assert "Two approaches are compared" not in text and set(within) == {"src:pdf/jampacker"}
+    assert "What approaches exist for robotic bin packing?" in text
+
+
+def test_a_second_search_keeps_to_the_chosen_sources() -> None:
+    # When the extended question finds no text, the user's own words are searched.
+    searches: list[object] = []
+
+    class TextlessRetrieveFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
+            searches.append(within)
+            return super().retrieve(query, limit, trace, query_type)
+
+    flow = GenerateFlow(retrieve_flow=TextlessRetrieveFlow(), llm_client=StubLLMClient())
+    flow._build_context = lambda hits: ""
+    flow.generate_answer("How does the planner decide what to do?", source_ids=["src:pdf/a"])
+    assert searches == [{"src:pdf/a"}] * 2
+
+
 def test_sanitize_rewritten_query_appends_additional_terms_to_original() -> None:
     original = "Why does the MoMa-LLM paper introduce AUC-E in addition to success and SPL?"
 

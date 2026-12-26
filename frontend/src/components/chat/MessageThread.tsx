@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import type { AnswerLength, ApiCitation, ChatStage } from '../../api/client';
+import type { AnswerLength, ApiCitation, ApiSourceSummary, ChatStage } from '../../api/client';
 import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
 import { AnswerBubble } from './AnswerBubble';
 import { stripCitationMarkers } from './citations';
 import { QuestionBox } from './QuestionBox';
+import { choiceLabel, choiceNames, SourceChoice } from './SourceChoice';
 import { ANSWER_LENGTH_LABELS, ANSWER_LENGTHS } from './answerLength';
 import { isFailedRequest, type Message } from '../../hooks/useChat';
 
@@ -26,8 +27,12 @@ type MessageThreadProps = {
   libraryEmpty?: boolean;
   onAddFiles?: () => void;
   onAddDemo?: () => void;
-  // How many sources a question searches; not shown while unknown.
-  sourceCount?: number;
+  // What a question can be asked of, and the ones chosen (none: all); not shown while unknown.
+  sources?: ApiSourceSummary[];
+  sourceIds?: string[];
+  onSourcesChange?: (chosen: string[] | undefined) => void;
+  /** Asks a refused question again, of the whole library. */
+  onSearchAll?: (question: string) => void;
   // A problem the reader should know about, shown above the question box.
   notice?: string | null;
   // While a question runs: the server's current step, when it was sent, and how to stop it.
@@ -106,7 +111,10 @@ export function MessageThread({
   libraryEmpty = false,
   onAddFiles,
   onAddDemo,
-  sourceCount = 0,
+  sources = [],
+  sourceIds,
+  onSourcesChange,
+  onSearchAll,
   notice = null,
   stage = null,
   startedAt = null,
@@ -121,6 +129,9 @@ export function MessageThread({
   const setQuery = (text: string) => setTyped((previous) => ({ ...previous, [conversationId]: text }));
   const lastTurnRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [isChoosing, setIsChoosing] = useState(false);
+  const choiceButton = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => setIsChoosing(false), [conversationId]);
 
   const turns = toTurns(messages);
   const lastTurnId = turns[turns.length - 1]?.id;
@@ -149,6 +160,7 @@ export function MessageThread({
   const handleSubmit = () => {
     const nextQuery = query;
     setQuery('');
+    setIsChoosing(false);
     // Sending failures already append an assistant-side error bubble.
     onSend(nextQuery).catch(() => undefined);
   };
@@ -216,6 +228,9 @@ export function MessageThread({
             ref={index === turns.length - 1 ? lastTurnRef : undefined}
           >
             {question ? <h2 className="question">{question.content}</h2> : null}
+            {question?.sourceIds && sources.length > 0 ? (
+              <p className="question-scope">{`Asked only of: ${choiceNames(question.sourceIds, sources)}`}</p>
+            ) : null}
             {replies.map((message) =>
               message.role === 'system' ? (
                 <p className="thread-note" key={message.id}>
@@ -232,6 +247,12 @@ export function MessageThread({
                   id={message.id}
                   isInPanel={message.id === answerInPanel}
                   key={message.id}
+                  isChosen={question?.sourceIds !== undefined}
+                  onSearchAll={
+                    onSearchAll && canRetry && question && message.id === latest?.id
+                      ? () => onSearchAll(question.content)
+                      : undefined
+                  }
                   outcome={message.outcome}
                   onCitationClick={onCitationClick}
                   onShowPassages={onShowPassages}
@@ -258,6 +279,20 @@ export function MessageThread({
       ) : null}
 
       <QuestionBox
+        above={
+          isChoosing && onSourcesChange ? (
+            <SourceChoice
+              chosen={sourceIds}
+              id="source-choice"
+              onChange={onSourcesChange}
+              onClose={() => {
+                setIsChoosing(false);
+                choiceButton.current?.focus();
+              }}
+              sources={sources}
+            />
+          ) : null
+        }
         blocked={inputDisabledReason}
         id="question"
         isLoading={isLoading}
@@ -270,8 +305,19 @@ export function MessageThread({
         submitLabel="Ask"
         value={query}
       >
-        {sourceCount > 0 ? (
-          <span>{sourceCount === 1 ? 'Searches your 1 source' : `Searches all ${sourceCount} sources`}</span>
+        {sources.length > 0 ? (
+          <button
+            aria-controls={isChoosing ? 'source-choice' : undefined}
+            aria-expanded={isChoosing}
+            className="text-button source-choice-button"
+            onClick={() => setIsChoosing(!isChoosing)}
+            ref={choiceButton}
+            type="button"
+          >
+            <span className="visually-hidden">Choose sources, now </span>
+            <span>{choiceLabel(sourceIds, sources)}</span>
+            <Icon name="down" />
+          </button>
         ) : null}
         {onAnswerLengthChange ? (
           <label className="quiet-select">

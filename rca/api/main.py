@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -97,11 +97,17 @@ class ChatRequest(BaseModel):
     messages: list[dict[str, str]] = Field(default_factory=list)
     # Step 34: None means the server's default (Settings.answer_length).
     answer_length: Literal["concise", "balanced", "detailed"] | None = None
+    # Step 64: answer from these sources only; None means all. Empty is refused, so a client that
+    # lost its choice does not search everything.
+    source_ids: list[Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, min_length=1, max_length=2000
+    )
 
 
-def _length_kwargs(payload: ChatRequest) -> dict[str, str]:
-    """Only when the request names a length, so the flow's own default applies otherwise."""
-    return {"answer_length": payload.answer_length} if payload.answer_length else {}
+def _chosen_kwargs(payload: ChatRequest) -> dict[str, Any]:
+    """Only what the request names, so the flow's own defaults apply otherwise."""
+    chosen = {"answer_length": payload.answer_length, "source_ids": payload.source_ids}
+    return {name: value for name, value in chosen.items() if value is not None}
 
 
 class AgentRequest(BaseModel):
@@ -458,7 +464,7 @@ def create_app(
                 result = flow.generate_answer(
                     payload.query,
                     conversation_messages=payload.messages,
-                    **_length_kwargs(payload),
+                    **_chosen_kwargs(payload),
                 )
         except Exception as exc:
             raise HTTPException(
@@ -504,7 +510,7 @@ def create_app(
                         conversation_messages=payload.messages,
                         on_stage=on_stage,
                         on_token=on_token,
-                        **_length_kwargs(payload),
+                        **_chosen_kwargs(payload),
                     )
                 emit("final", _chat_payload(result, model))
             except _ChatStopped:

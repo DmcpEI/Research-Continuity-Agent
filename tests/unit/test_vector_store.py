@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import random
 from pathlib import Path
+
+import pytest
 
 from rca.llm.embeddings import ConfigurableEmbeddingFunction
 from rca.store.vector_store import VectorStore
@@ -326,37 +330,74 @@ def test_a_large_backlog_resyncs_a_batch_per_call_and_says_so(tmp_path) -> None:
     assert store.backend_warning is None
 
 
-def test_vector_store_query_can_stay_inside_one_source(tmp_path) -> None:
-    class RecordingCollection:
-        def __init__(self) -> None:
-            self.kwargs: dict = {}
-
-        def query(self, **kwargs):
-            self.kwargs = kwargs
-            return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
-
+def test_the_fallback_store_stays_inside_the_chosen_sources(tmp_path) -> None:
     store = object.__new__(VectorStore)
-    store.persist_dir = tmp_path
-    store.collection_name = "test"
-    store._fallback_path = Path(tmp_path / "test.json")
     store._documents = {
-        "chk:pdf/a:0000": {"document": "grammar decoding", "metadata": {"source_id": "src:pdf/a"}},
-        "chk:pdf/b:0000": {"document": "grammar decoding", "metadata": {"source_id": "src:pdf/b"}},
+        f"chk:pdf/{n}:0000": {
+            "document": "grammar decoding",
+            "metadata": {"source_id": f"src:pdf/{n}"},
+        }
+        for n in "abc"
     }
-    store._chroma_error = None
+    store._collection = None
 
-    store._collection = None  # the fallback store filters itself
-    assert [r.id for r in store.query("grammar", limit=5, source_id="src:pdf/b")] == [
-        "chk:pdf/b:0000"
-    ]
+    def found(within) -> set[str]:
+        return {result.id for result in store.query("grammar", limit=5, within=within)}
 
-    collection = RecordingCollection()
-    store._collection = collection
-    store._documents = {}
-    store.query("grammar", limit=5, source_id="src:pdf/b")
-    assert collection.kwargs["where"] == {"source_id": "src:pdf/b"}
-    store.query("grammar", limit=5)
-    assert "where" not in collection.kwargs
+    assert found(["src:pdf/b"]) == {"chk:pdf/b:0000"}
+    assert found(["src:pdf/b", "src:pdf/c"]) == {"chk:pdf/b:0000", "chk:pdf/c:0000"}
+    assert found([]) == set()
+    assert len(found(None)) == 3
+
+
+def test_chroma_finds_the_nearest_chunks_of_any_number_of_chosen_sources(tmp_path) -> None:
+    # Step 64: few, some and most sources are searched in three ways; each must give the answer
+    # of comparing every chosen chunk.
+    pick = random.Random(64)
+    asked = [pick.gauss(0, 1) for _ in range(8)]
+    vectors = {
+        f"chk:pdf/{source}:{part:04d}": [pick.gauss(0, 1) for _ in range(8)]
+        for source in range(500)
+        for part in range(3)
+    }
+
+    def source_of(chunk_id: str) -> str:
+        return "src:" + chunk_id[4:].rsplit(":", 1)[0]
+
+    def closeness(chunk_id: str) -> float:
+        vector = vectors[chunk_id]
+        dot = sum(a * b for a, b in zip(vector, asked, strict=True))
+        return dot / (math.hypot(*vector) * math.hypot(*asked))
+
+    store = VectorStore(tmp_path / "vectors", "test")
+    store._embed = lambda texts: [asked for _ in texts]
+    ids = list(vectors)
+    store.upsert_texts(
+        ids, ids, [{"source_id": source_of(i)} for i in ids], embeddings=list(vectors.values())
+    )
+    by_closeness = sorted(ids, key=closeness, reverse=True)
+    every_source = sorted({source_of(i) for i in ids})
+    far_away = [s for s in every_source if s not in {source_of(i) for i in by_closeness[:200]}]
+    choices = [pick.sample(every_source, size) for size in (1, 10, 11, 300, 301, 450)]
+    # Many, and none near the question: a wide search holds none of them.
+    choices.append([*far_away, *(f"src:pdf/removed-{n}" for n in range(301))])
+    for within in choices:
+        chosen = set(within)
+        nearest = [i for i in by_closeness if source_of(i) in chosen][:20]
+        results = store.query("q", limit=20, within=within)
+        assert store.backend == "chroma", store.backend_warning
+        found = [result.id for result in results]
+        assert len(found) == len(nearest) == min(20, 3 * len(within))
+        assert {source_of(i) for i in found} <= chosen
+        # The index is approximate; comparing all is not.
+        assert len(set(found) & set(nearest)) >= (len(nearest) if len(within) <= 10 else 18)
+        for result in results:
+            assert result.document == result.id
+            assert result.metadata == {"source_id": source_of(result.id)}
+            assert result.score == pytest.approx(closeness(result.id), abs=1e-4)
+    assert store.query("q", limit=20, within=["src:pdf/removed"]) == []
+    assert store.query("q", limit=20, within=[]) == []
+    assert store.backend == "chroma", store.backend_warning
 
 
 def test_chroma_sends_no_usage_reports_without_an_env_file(tmp_path: Path, monkeypatch) -> None:

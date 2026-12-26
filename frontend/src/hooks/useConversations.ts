@@ -13,6 +13,8 @@ export type Conversation = {
   // Not `model`: earlier versions wrote there the model that answered, picked or not.
   pickedModel?: string;
   answerLength?: AnswerLength;
+  // The only sources its questions are asked of; none means the whole library.
+  sourceIds?: string[];
 };
 
 type State = {
@@ -65,6 +67,10 @@ function dropLegacySeeds(
   );
 }
 
+/** A saved choice of sources. One that names none is not "all": it stays a choice, and Ask says so. */
+const toChoice = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : undefined;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -88,7 +94,11 @@ function loadState(): State {
         id,
         (Array.isArray(messages) ? messages : [])
           .filter((message): message is Message => isRecord(message) && typeof message.content === 'string')
-          .map((message) => ({ ...message, timestamp: new Date(message.timestamp) })),
+          .map((message) => ({
+            ...message,
+            sourceIds: toChoice(message.sourceIds),
+            timestamp: new Date(message.timestamp),
+          })),
       ]),
     );
     const listed = saved.conversations
@@ -98,6 +108,7 @@ function loadState(): State {
         title: typeof item.title === 'string' ? item.title : NEW_TITLE,
         pickedModel: typeof item.pickedModel === 'string' ? item.pickedModel : undefined,
         answerLength: ANSWER_LENGTHS.find((length) => length === item.answerLength),
+        sourceIds: toChoice(item.sourceIds),
       }));
     const kept = dropLegacySeeds(listed, messagesByConversation);
     const conversations = kept.length > 0 ? kept : [first];
@@ -295,6 +306,7 @@ export function useConversations() {
     undoRemove,
     pickModel,
     pickAnswerLength: (answerLength: AnswerLength) => updateConversation(activeConversationId, { answerLength }),
+    pickSources: (sourceIds: string[] | undefined) => updateConversation(activeConversationId, { sourceIds }),
     noteQuestion,
   };
 }

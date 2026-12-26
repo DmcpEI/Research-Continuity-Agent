@@ -222,6 +222,8 @@ export type ChatStreamOptions = {
   // Step 34: added to the prompt by the server; left out, the server's default applies.
   answerLength?: AnswerLength;
   onStage?: (stage: ChatStage) => void;
+  // Answer from these sources only; none means the whole library.
+  sourceIds?: string[];
   // Pieces of the draft answer while the model writes it; the final payload can still differ.
   onToken?: (text: string) => void;
   signal?: AbortSignal;
@@ -251,6 +253,7 @@ export async function sendChat(
       model: model ?? null,
       messages,
       ...(options.answerLength ? { answer_length: options.answerLength } : {}),
+      ...(options.sourceIds ? { source_ids: options.sourceIds } : {}),
     }),
     signal: options.signal,
   });

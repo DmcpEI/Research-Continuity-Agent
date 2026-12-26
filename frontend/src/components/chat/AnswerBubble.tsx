@@ -26,6 +26,10 @@ type AnswerBubbleProps = {
   /** The panel shows this answer's passages now. */
   isInPanel?: boolean;
   onRetry?: () => void;
+  /** It was asked of chosen sources only. */
+  isChosen?: boolean;
+  /** Asks the question again, of the whole library. */
+  onSearchAll?: () => void;
 };
 
 const OUTCOMES: readonly BubbleOutcome[] = [
@@ -57,7 +61,7 @@ function cites(notes: Note[]): string {
   return passages > 0 ? `Cites ${count(passages, 'passage')} from ${from}` : `Cites ${from}`;
 }
 
-function verdict(outcome: BubbleOutcome, notes: Note[]): { text: string; tone?: 'refusal' | 'warn' | 'bad' } | null {
+function verdict(outcome: BubbleOutcome, notes: Note[], isChosen: boolean): { text: string; tone?: 'refusal' | 'warn' | 'bad' } | null {
   switch (outcome) {
     case 'answered':
       return { text: `${cites(notes)}.` };
@@ -73,7 +77,10 @@ function verdict(outcome: BubbleOutcome, notes: Note[]): { text: string; tone?: 
         tone: 'warn',
       };
     case 'not_found':
-      return { text: 'Your library does not answer this.', tone: 'refusal' };
+      return {
+        text: isChosen ? 'The sources you chose do not answer this.' : 'Your library does not answer this.',
+        tone: 'refusal',
+      };
     case 'error':
       return { text: 'The request failed.', tone: 'bad' };
     default: // a reply about the chat itself, or "You stopped this request."
@@ -125,12 +132,14 @@ export const AnswerBubble = memo(function AnswerBubble({
   onShowPassages,
   isInPanel = false,
   onRetry,
+  isChosen = false,
+  onSearchAll,
 }: AnswerBubbleProps) {
   const cited = useMemo(() => citeText(content, citations), [citations, content]);
   // An outcome this build does not know (newer server) falls back to the grounded flag too.
   const known = outcome !== undefined && OUTCOMES.includes(outcome);
   const shown = known ? outcome : grounded ? 'answered' : 'unverified';
-  const line = verdict(shown, cited.notes);
+  const line = verdict(shown, cited.notes, isChosen);
   // A follow-up as RCA searched for it, so that a wrong reading can be seen.
   const readAs = typeof trace?.read_as === 'string' ? trace.read_as.trim() : '';
   const isAnswer = shown === 'answered' || shown === 'partial' || shown === 'unverified';
@@ -149,6 +158,11 @@ export const AnswerBubble = memo(function AnswerBubble({
               <p className="answer-cut-off">
                 This answer was cut off at the length limit, so it may be incomplete.
               </p>
+            ) : null}
+            {isChosen && shown === 'not_found' && onSearchAll ? (
+              <button className="answer-retry" onClick={onSearchAll} type="button">
+                Search all sources
+              </button>
             ) : null}
             {onRetry ? (
               <button className="answer-retry" onClick={onRetry} type="button">
@@ -185,7 +199,7 @@ export const AnswerBubble = memo(function AnswerBubble({
         ) : null}
         {Array.isArray(missingPapers) && missingPapers.length > 0 ? (
           <p className="answer-missing-paper">
-            {`No paper title in your library matches ${missingPapers.map((name) => `“${name}”`).join(' or ')}.`}
+            {`No paper title ${isChosen ? 'among the sources you chose' : 'in your library'} matches ${missingPapers.map((name) => `“${name}”`).join(' or ')}.`}
           </p>
         ) : null}
       </CitedAnswer>

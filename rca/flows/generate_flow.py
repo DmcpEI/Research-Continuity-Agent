@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from enum import StrEnum
 from time import perf_counter
 
@@ -237,7 +237,9 @@ Rules:
         on_stage: Callable[[str], None] | None = None,
         on_token: Callable[[str], None] | None = None,
         answer_length: str | None = None,
+        source_ids: Collection[str] | None = None,
     ) -> GeneratedAnswer:
+        # source_ids: answer from these sources only (step 64); None means the whole library.
         # Reports "retrieving", "generating" and "checking" as they start. It may raise to stop
         # the request; the exception propagates before the next stage begins.
         # on_token gets the answer as the model writes it (a draft: the checks below can still
@@ -302,11 +304,13 @@ Rules:
         if rewritten != query:
             trace.rewritten_query = rewritten
 
+        chosen = {} if source_ids is None else {"within": frozenset(source_ids)}
         bundle = self.retrieve_flow.retrieve(
             rewritten,
             limit=limit,
             trace=trace,
             query_type=query_type,
+            **chosen,
         )
 
         if not bundle.hits:
@@ -323,7 +327,10 @@ Rules:
             )
 
         # Step 2: build context block for prompt
-        context_hits = self._select_context_hits(bundle)
+        # The score limits here and at 2c tell whether the library holds an answer at all. The user
+        # who chose sources has said where to look: general questions ("What are the main
+        # ideas?") score below both, so the model decides.
+        context_hits = self._select_context_hits(bundle) if source_ids is None else bundle.hits
         context = self._build_context(context_hits)
         trace.context_node_ids = [hit.node_id for hit in context_hits]
 
@@ -333,9 +340,9 @@ Rules:
                 trace, "rewritten retrieval produced empty context; retrying raw query"
             )
             bundle = self.retrieve_flow.retrieve(
-                search, limit=limit, trace=trace, query_type=query_type
+                search, limit=limit, trace=trace, query_type=query_type, **chosen
             )
-            context_hits = self._select_context_hits(bundle)
+            context_hits = self._select_context_hits(bundle) if source_ids is None else bundle.hits
             context = self._build_context(context_hits)
             trace.context_node_ids = [hit.node_id for hit in context_hits]
 
@@ -358,7 +365,8 @@ Rules:
         # unrelated text, so the model decides, as for any question above the gate (step 48).
         top_rerank = bundle.top_rerank_score()
         gate = rerank_gate_threshold(self.settings.reranker_input)
-        if top_rerank is not None and top_rerank <= gate and not bundle.about_named_paper:
+        is_placed = bundle.about_named_paper or source_ids is not None
+        if top_rerank is not None and top_rerank <= gate and not is_placed:
             self._append_warning(trace, f"rerank gate: max rerank score {top_rerank:.3f}")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
             return GeneratedAnswer(
@@ -375,13 +383,19 @@ Rules:
         # "Shorter please" is written out as the question before it: only the user's own words say
         # how to answer.
         asked = clear if clear == query else f"{clear}\nIn the user's own words: {query}"
+        # An earlier answer can hold facts of papers that are not chosen now.
+        history = [
+            turn
+            for turn in conversation_messages or ()
+            if source_ids is None or str(turn.get("role", "")).strip().lower() == "user"
+        ]
         messages = [
             ChatMessage(role="system", content=self.SYSTEM_PROMPT),
             ChatMessage(
                 role="user",
                 content=(
-                    f"{self._build_conversation_history_block(conversation_messages)}"
-                    f"Context:\n{context}\n\nQuestion: {asked}\n\n{self.CITATION_REMINDER}"
+                    f"{self._build_conversation_history_block(history)}"
+                    f"Context:\n{context}\n\n{self._chosen_titles(source_ids, limit)}Question: {asked}\n\n{self.CITATION_REMINDER}"
                     f"{length_line}"
                 ),
             ),
@@ -606,6 +620,15 @@ Rules:
         lines = ["Conversation history:"]
         lines += [f"- {'User' if role == 'user' else 'Assistant'}: {text}" for role, text in turns]
         return "\n".join(lines) + "\n\n"
+
+    def _chosen_titles(self, source_ids: Collection[str] | None, limit: int) -> str:
+        """A line that says what "these two" or "the paper" is; not for more than fit the prompt."""
+        graph = getattr(self.retrieve_flow, "graph_store", None)
+        if source_ids is None or len(source_ids) > limit or graph is None:
+            return ""
+        nodes = [graph.get_node(source_id) for source_id in dict.fromkeys(source_ids)]
+        titles = "; ".join(f'"{" ".join(node.title.split())}"' for node in nodes if node)
+        return f"The question is asked of these sources only: {titles}\n" if titles else ""
 
     @staticmethod
     def _select_context_hits(bundle: RetrievalBundle) -> list:

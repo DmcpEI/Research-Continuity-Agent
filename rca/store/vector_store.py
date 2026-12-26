@@ -8,7 +8,7 @@ import math
 import re
 import threading
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +25,10 @@ TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
 # Chunks copied into Chroma per successful call after an outage, so a large backlog never holds
 # the store (and a user's request) for one long embedding run.
 RESYNC_BATCH = 64
+# How a search of chosen sources goes, by their number (measured at 2,492 papers, step 64).
+# ponytail: counts sources, not chunks; ten long books would be slow to compare in full.
+COMPARE_ALL_UP_TO = 10
+SEARCH_WIDE_FROM = 300
 LOGGER = logging.getLogger(__name__)
 
 
@@ -67,6 +71,7 @@ class VectorStore:
 
     # Class defaults keep stores built with object.__new__ (tests) valid.
     embedding_client: Any = None
+    _embed: Any = None  # texts to vectors, as the collection does it
     _chroma_error: str | None = None  # last failure, while degraded
     _degraded_since: str | None = None
     fallback_events: int = (
@@ -90,7 +95,7 @@ class VectorStore:
 
             settings = get_settings()
             self.embedding_client = get_llm_client(settings)
-            embedding_fn = ConfigurableEmbeddingFunction(
+            self._embed = embedding_fn = ConfigurableEmbeddingFunction(
                 client=self.embedding_client,
                 dimensions=settings.embedding_dimensions,
             )
@@ -153,42 +158,88 @@ class VectorStore:
             self._upsert_fallback(ids, documents, metadatas)
 
     def query(
-        self, query_text: str, limit: int = 5, source_id: str | None = None
+        self, query_text: str, limit: int = 5, within: Collection[str] | None = None
     ) -> list[VectorQueryResult]:
-        """Nearest chunks; with source_id, only that source's chunks."""
+        """Nearest chunks; with `within`, only chunks of these sources."""
+        if within is not None and not within:
+            return []
         if self._collection is not None:
             try:
-                kwargs: dict[str, Any] = (
-                    {} if source_id is None else {"where": {"source_id": source_id}}
-                )
-                result = self._collection.query(
-                    query_texts=[query_text],
-                    n_results=limit,
-                    include=["documents", "metadatas", "distances"],
-                    **kwargs,
-                )
-                ids = result.get("ids", [[]])[0]
-                documents = result.get("documents", [[]])[0]
-                metadatas = result.get("metadatas", [[]])[0]
-                distances = result.get("distances", [[]])[0]
-                results = [
-                    VectorQueryResult(
-                        id=record_id,
-                        score=1.0 - float(distance),
-                        document=document,
-                        metadata=metadata or {},
-                    )
-                    for record_id, document, metadata, distance in zip(
-                        ids, documents, metadatas, distances, strict=True
-                    )
-                ]
+                results = self._search(query_text, limit, within)
             except Exception as exc:
                 self._fall_back(exc, operation="query")
             else:
                 self._chroma_succeeded()
                 return results
 
-        return self._query_fallback(query_text, limit, source_id)
+        return self._query_fallback(query_text, limit, within)
+
+    def _search(
+        self, query_text: str, limit: int, within: Collection[str] | None
+    ) -> list[VectorQueryResult]:
+        """The search in Chroma. Its own filter walks the index past all that is not wanted, which
+        is slow for a few sources and for most of them (150 and 440 ms at 2,492 papers)."""
+        fields: list[Any] = ["documents", "metadatas", "distances"]
+        if within is None:
+            return self._rows(
+                self._collection.query(query_texts=[query_text], n_results=limit, include=fields)
+            )
+        vectors = self._embed([query_text])
+        chosen: dict[str, Any] = {"source_id": {"$in": sorted(within)}}
+        if len(within) <= COMPARE_ALL_UP_TO:
+            return self._compare_all(vectors[0], limit, chosen)
+        if len(within) > SEARCH_WIDE_FROM:
+            found = self._collection.query(
+                query_embeddings=vectors, n_results=10 * limit, include=fields
+            )
+            rows = [row for row in self._rows(found) if row.metadata.get("source_id") in within]
+            if len(rows) >= limit:
+                return rows[:limit]
+        return self._rows(
+            self._collection.query(
+                query_embeddings=vectors, n_results=limit, include=fields, where=chosen
+            )
+        )
+
+    def _compare_all(
+        self, vector: list[float], limit: int, where: dict[str, Any]
+    ) -> list[VectorQueryResult]:
+        """Every chunk that fits `where`, compared with the question one by one."""
+        import numpy as np  # comes with Chroma, which is optional
+
+        found = self._collection.get(where=where, include=["embeddings", "documents", "metadatas"])
+        if not found["ids"]:
+            return []
+        rows, asked = np.asarray(found["embeddings"]), np.asarray(vector)
+        lengths = np.linalg.norm(rows, axis=1) * np.linalg.norm(asked)
+        scores = rows @ asked / np.maximum(lengths, 1e-30)
+        return [
+            VectorQueryResult(
+                id=found["ids"][i],
+                score=float(scores[i]),
+                document=found["documents"][i],
+                metadata=found["metadatas"][i] or {},
+            )
+            for i in np.argsort(-scores, kind="stable")[:limit]
+        ]
+
+    @staticmethod
+    def _rows(result: Any) -> list[VectorQueryResult]:
+        ids = result.get("ids", [[]])[0]
+        documents = result.get("documents", [[]])[0]
+        metadatas = result.get("metadatas", [[]])[0]
+        distances = result.get("distances", [[]])[0]
+        return [
+            VectorQueryResult(
+                id=record_id,
+                score=1.0 - float(distance),
+                document=document,
+                metadata=metadata or {},
+            )
+            for record_id, document, metadata, distance in zip(
+                ids, documents, metadatas, distances, strict=True
+            )
+        ]
 
     def delete_texts(self, ids: list[str]) -> None:
         if not ids:
@@ -241,12 +292,12 @@ class VectorStore:
             )
 
     def _query_fallback(
-        self, query_text: str, limit: int, source_id: str | None = None
+        self, query_text: str, limit: int, within: Collection[str] | None = None
     ) -> list[VectorQueryResult]:
         query_counter = Counter(self._tokenize(query_text))
         results: list[VectorQueryResult] = []
         for record_id, payload in self._documents.items():
-            if source_id is not None and payload["metadata"].get("source_id") != source_id:
+            if within is not None and payload["metadata"].get("source_id") not in within:
                 continue
             document_counter = Counter(self._tokenize(payload["document"]))
             score = self._cosine_overlap(query_counter, document_counter)

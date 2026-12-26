@@ -183,8 +183,14 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   or moved with the arrow keys.
 - Pressing a number lights its passage and moves the focus there; the passage's number goes back.
 - A new question goes to the top of the page. The page then stays still while the answer grows.
-- What applies to the next question stands in the box in plain words ("Balanced answer"), a native
-  menu without a border until the pointer is on it.
+- What applies to the next question stands in the box in plain words: the sources it is asked of ("All
+  25 sources", "AffordGrasp", "3 of 25 sources") and "Balanced answer", a native menu. Neither has a border
+  or a line under it.
+- The sources open as a list inside the box, above the question, with a search field and a box to tick at
+  each. It draws at most 100 rows and says so. Escape or "Done" closes it and goes back to its button.
+- A question asked of chosen sources says which under it, and keeps saying so when the choice changes. If they do
+  not answer it, "Search all sources" asks it again of the whole library. When every chosen source was
+  removed, Ask is blocked with the reason: the choice is never widened unasked.
 - The question box takes several lines; Enter asks, Shift+Enter breaks the line. The next question
   can be typed, not sent, while one is running.
 
