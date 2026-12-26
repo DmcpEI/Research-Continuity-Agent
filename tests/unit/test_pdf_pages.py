@@ -212,6 +212,14 @@ def test_a_word_cut_at_a_line_end_is_one_word_with_two_boxes(tmp_path: Path) -> 
     assert (start["x"] < end["x"], start["y"] > end["y"]) == (True, True)
 
 
+def test_a_cut_word_keeps_a_hyphen_the_page_writes_elsewhere(tmp_path: Path) -> None:
+    lines = b"BT /F1 10 Tf 40 700 Td (Self-attention or self-) Tj 0 -11 Td (attention of grip-) Tj 0 -11 Td (pers) Tj ET"
+    words = page_words(_pdf(tmp_path, _replace_text(make_pdf(["X"]), "X", lines)), 1)
+    assert [word["text"] for word in words] == [
+        *("Self-attention", "or", "self-attention", "of", "grippers"),
+    ]
+
+
 def test_a_word_in_two_fonts_is_one_box(tmp_path: Path) -> None:
     raised = b"BT /F1 10 Tf 40 700 Td (area) Tj /F1 6 Tf 3 Ts (12) Tj 0 Ts /F1 10 Tf ( next) Tj ET"
     words = page_words(_pdf(tmp_path, _replace_text(make_pdf(["X"]), "X", raised)), 1)

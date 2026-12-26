@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import re
 import struct
 import unicodedata
 import zlib
@@ -21,6 +22,7 @@ from rca.extractors.pdf_visible import page_text, visible_text
 
 _LONGEST_SIDE = 3400  # a poster would otherwise take hundreds of megabytes
 _SEED = 24
+_LINE_END_HYPHEN = re.compile("[\ufffe\x02]")
 # PDFium gives places in whole device units, so the page is mapped to a fine grid.
 _GRID = 100_000
 
@@ -252,7 +254,8 @@ def page_words(path: Path, number: int) -> list[dict[str, Any]] | None:
             return None
         place = _placer(page)
         words = []
-        for match in word_places(visible_text(page, text_page)):
+        raw = visible_text(page, text_page)
+        for match in word_places(raw):
             rects = [
                 text_page.get_rect(index)
                 for index in range(text_page.count_rects(match.start(), len(match[0])))
@@ -260,7 +263,11 @@ def page_words(path: Path, number: int) -> list[dict[str, Any]] | None:
             boxes = _one_per_line([box for box in map(place, rects) if box])
             # A letter outside the basic plane (an italic x in a formula) comes as two halves.
             whole = match[0].encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-            text = clean_page_text(whole)
+            # PDFium drops a hyphen at a line end: "self-|attention" keeps it when the page has the
+            # word in one piece elsewhere.
+            hyphened = _LINE_END_HYPHEN.sub("-", whole)
+            is_written_so = hyphened != whole and hyphened.lower() in raw.lower()
+            text = clean_page_text(hyphened if is_written_so else whole)
             if boxes and text:
                 words.append({"text": text, "boxes": boxes})
         text_page.close()

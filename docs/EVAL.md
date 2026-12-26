@@ -2898,6 +2898,8 @@ Bars set beforehand: 95% of selections give the intended words; 95% of real drag
 | The browser's own selection over an invisible text layer (137 real drags) | more than 10 words wrong in 24-26% of the drags that ended between lines or beside a column, 15% on a word |
 | Reading order of the words, 386 random selections of 1 to 5 lines in 25 papers | 370 as the lines by position; the other 16 were looked at on the page, and in all of them the app was right and the comparison left words out |
 | Real drags in the app (Chrome), 438 in 25 papers | 426 exactly the intended words (97.3%); 2 more than 10 words wrong |
+| The same after the review, 433 drags, 91 of them ending in the gap between two words | 423 within one word (97.7%), all 91 in a gap; of the 7 far ones, those looked at had been aimed into the other column by the script |
+| The pointer in the middle of every gap between two words of a line, 76,897 on 186 pages | 2,099 gave neither neighbour before the review (699 by 10 words or more), 52 after |
 | 16 short questions about selected words, `qwen3.5:4b` | 15 right from the right passage (one hedged), 1 right in the main but without a source ("unverified") |
 | The same, with the quote typed into the question and only that paper chosen | 14 right, 1 refused, 1 "unverified" |
 

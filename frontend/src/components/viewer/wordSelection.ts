@@ -37,6 +37,12 @@ function columnEdge(words: readonly PageWord[], word: number): number {
   return edge;
 }
 
+/** Another word stands between the end of this one and the point: the rest of its line ends there. */
+const isWordBetween = (words: readonly PageWord[], from: PageBox, x: number, y: number) =>
+  words.some(({ boxes }) =>
+    boxes.some((box) => box.x >= from.x + from.width && box.x <= x && 2 * outside(y, box.y, box.height) <= 0.6 * box.height),
+  );
+
 /** The word nearest to a point of the page (fractions of it), and how far it is, in points. Down
  * counts twice, so beside a column the line is the one at that height. The empty rest of a short
  * line belongs to its last word, not to the longer line above. */
@@ -55,7 +61,12 @@ export function nearestWord(
       const gap = next ? (next.x - box.x - box.width) * size.width : Infinity;
       const isLineEnd = gap < 0 || gap > 2.5 * box.height * size.height || (next?.y ?? 0) > box.y + box.height;
       const isAtHeight = down <= 0.6 * box.height * size.height; // letters without tails end higher
-      const isInRest = isAtHeight && x > box.x + box.width && isLineEnd && x <= columnEdge(words, word);
+      const isInRest =
+        isAtHeight &&
+        x > box.x + box.width &&
+        isLineEnd &&
+        x <= columnEdge(words, word) &&
+        !isWordBetween(words, box, x, y);
       const distance = isInRest ? down + across / 1000 : Math.hypot(across, down);
       if (!nearest || distance < nearest.distance) {
         nearest = { word, distance };

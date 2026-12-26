@@ -67,7 +67,7 @@ describe('Selecting words on a page (step 66a)', () => {
     fireEvent.pointerDown(page(Math.floor(y / 800) + 1), { button: 0, clientX: x, clientY: y, pointerType: 'mouse', ...more });
   const drag = (from: [number, number], to: [number, number], more = {}) => {
     press(...from, more);
-    fireEvent.pointerMove(page(1), { clientX: to[0], clientY: to[1] });
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: to[0], clientY: to[1] });
     fireEvent.pointerUp(page(1), { clientX: to[0], clientY: to[1] });
   };
   const copyQuote = () => screen.getByRole('button', { name: 'Copy quote' });
@@ -105,7 +105,7 @@ describe('Selecting words on a page (step 66a)', () => {
   it('ends where the button is let go, also when a quick move was not told before', async () => {
     const { user } = await open();
     press(70, 85);
-    fireEvent.pointerMove(page(1), { clientX: 130, clientY: 85 });
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: 130, clientY: 85 });
     fireEvent.pointerUp(page(1), { clientX: 130, clientY: 101 });
     await user.click(copyQuote());
     expect(written).toEqual(['“Bags open here. Arms” (A paper, p. 1)']);
@@ -150,10 +150,10 @@ describe('Selecting words on a page (step 66a)', () => {
     const { user } = await open();
     failing.clear();
     press(130, 101);
-    fireEvent.pointerMove(page(1), { clientX: 70, clientY: 1685 }); // on a page not read yet
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: 70, clientY: 1685 }); // on a page not read yet
     await waitFor(() => expect(asked).toEqual(['1', '2', '3']));
     await act(async () => undefined);
-    fireEvent.pointerMove(page(1), { clientX: 71, clientY: 1685 });
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: 71, clientY: 1685 });
     fireEvent.pointerUp(page(1), { clientX: 71, clientY: 1685 });
     expect(copyQuote()).toBeDisabled(); // the page between was not read
     await waitFor(() => expect(copyQuote()).toBeEnabled());
@@ -204,6 +204,115 @@ describe('Selecting words on a page (step 66a)', () => {
     } finally {
       WORDS[1] = long;
     }
+  });
+
+  it('stops when the button was let go somewhere it could not see', async () => {
+    const { view, marks } = await open();
+    press(130, 85);
+    fireEvent.pointerMove(page(1), { clientX: 70, clientY: 101 });
+    expect(marks()).toBe(0);
+    press(130, 85);
+    fireEvent.lostPointerCapture(view);
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: 70, clientY: 101 });
+    expect(marks()).toBe(0);
+    press(130, 85);
+    fireEvent.pointerCancel(view);
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: 70, clientY: 101 });
+    expect(marks()).toBe(0);
+  });
+
+  it('keeps the selection when Shift and a click find no word, and says why', async () => {
+    failing.add('1');
+    const { view, marks } = await open();
+    view.focus();
+    failing.clear();
+    fireEvent.keyDown(view, { key: 'ArrowRight', shiftKey: true });
+    expect(screen.getByText(/not read yet/)).toBeInTheDocument();
+    await waitFor(() => expect(asked).toEqual(['1', '2', '1']));
+    await act(async () => undefined);
+    drag([130, 85], [70, 101]);
+    expect(screen.queryByText(/not read yet/)).not.toBeInTheDocument();
+    press(130, 885, { shiftKey: true });
+    expect(marks()).toBe(2);
+    expect(screen.getByText(/picture without text/)).toBeInTheDocument();
+  });
+
+  it('keeps what a second press draws, and leaves a double tap of a finger alone', async () => {
+    const { user, marks } = await open();
+    drag([130, 85], [70, 101]);
+    fireEvent.doubleClick(page(1), { clientX: 70, clientY: 101 });
+    await user.click(copyQuote());
+    expect(written).toEqual(['“open here.” (A paper, p. 1)']);
+    press(400, 600);
+    press(70, 85, { pointerType: 'touch' });
+    fireEvent.doubleClick(page(1), { clientX: 70, clientY: 85 });
+    expect(marks()).toBe(0);
+  });
+
+  it('says so when the keys cannot copy, also where the browser has no clipboard', async () => {
+    mayCopy = false;
+    const { view } = await open();
+    drag([130, 85], [70, 101]);
+    fireEvent.keyDown(view, { key: 'c', metaKey: true });
+    expect(await screen.findByText('Your browser did not allow copying.')).toBeInTheDocument();
+    drag([130, 85], [70, 101]);
+    expect(screen.queryByText('Your browser did not allow copying.')).not.toBeInTheDocument();
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as never);
+    fireEvent.keyDown(view, { key: 'c', metaKey: true });
+    expect(await screen.findByText('Your browser did not allow copying.')).toBeInTheDocument();
+  });
+
+  it('takes no keys that are the browser\'s', async () => {
+    const { view, marks } = await open();
+    const isTaken = (init: KeyboardEventInit) => !fireEvent.keyDown(view, init);
+    expect(isTaken({ key: 'ArrowLeft', altKey: true })).toBe(false); // back, while nothing is selected
+    drag([130, 85], [70, 101]);
+    expect(isTaken({ key: 'C', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(isTaken({ key: 'ArrowRight', shiftKey: true, altKey: true })).toBe(false);
+    expect(isTaken({ key: 'ArrowRight', shiftKey: true, metaKey: true })).toBe(false);
+    expect(marks()).toBe(2);
+    expect(written).toEqual([]);
+  });
+
+  it('asks again by itself for a page between that could not be read', async () => {
+    failing.add('2');
+    const { user } = await open();
+    press(130, 101);
+    fireEvent.pointerMove(page(1), { buttons: 1, clientX: 70, clientY: 1685 });
+    await waitFor(() => expect(asked).toContain('3'));
+    await act(async () => undefined);
+    fireEvent.pointerUp(page(1), { clientX: 71, clientY: 1685 });
+    await act(async () => undefined);
+    expect(copyQuote()).toBeDisabled();
+    failing.clear();
+    await waitFor(() => expect(copyQuote()).toBeEnabled(), { timeout: 4000 });
+    await user.click(copyQuote());
+    expect(written).toHaveLength(1);
+  });
+
+  it('does not go to a number left in the page box when words are selected', async () => {
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    try {
+      const { user } = await open();
+      await user.type(screen.getByRole('textbox', { name: /^Page/ }), '3');
+      press(130, 85);
+      fireEvent.mouseDown(page(1), { button: 0 });
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox', { name: /^Page/ })).toHaveValue('1');
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('forgets the words of one paper when another is opened', async () => {
+    const { rerender } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" title="A" />);
+    await waitFor(() => expect(asked).toEqual(['1', '2']));
+    await act(async () => undefined);
+    rerender(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/b" title="B" />);
+    await act(async () => undefined);
+    drag([130, 85], [70, 101]);
+    expect(screen.queryByRole('button', { name: 'Copy quote' })).not.toBeInTheDocument();
   });
 
   it('says so when the browser does not allow copying', async () => {

@@ -1388,6 +1388,29 @@ button.note-number {
   background: var(--bg);
   white-space: nowrap;
   cursor: default;
+  scroll-margin-block: 3em; /* the word it stands beside comes into view with it */
+}
+
+/* Over the pages, so that they do not move when it comes and goes. */
+.selection-problem {
+  position: absolute;
+  z-index: 1;
+  right: var(--s-4);
+  bottom: var(--s-4);
+  left: var(--s-4);
+  width: fit-content;
+  margin: 0 auto;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+
+.selection-problem:empty {
+  padding: 0;
+  border: none; /* not hidden: it could not say anything then */
 }
 
 .source-text {

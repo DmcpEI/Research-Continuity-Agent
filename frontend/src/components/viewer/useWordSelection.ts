@@ -17,7 +17,7 @@ const DRAG_FROM = 4; // pixels: less is a click
 
 /** A point of the paper: the page from 1, and fractions of it. */
 type Point = { page: number; x: number; y: number };
-type Drag = { clientX: number; clientY: number; start: Point; from?: Place; hasMoved: boolean };
+type Drag = { clientX: number; clientY: number; pointerId: number; start: Point; from?: Place; hasMoved: boolean };
 
 type UseWordSelectionArgs = {
   sourceId: string;
@@ -37,6 +37,9 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
   const [problem, setProblem] = useState('');
   const asked = useRef(new Set<number>());
   const drag = useRef<Drag | null>(null);
+  const [failures, setFailures] = useState(0);
+  // The last press, for the double click it may end: what it drew stays, and a finger selects nothing.
+  const press = useRef({ hasMoved: false, isTouch: false });
 
   // Another passage or another answer of the server: other pages.
   useEffect(() => {
@@ -60,12 +63,16 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
       asked.current.add(number);
       getPageWords(sourceId, number)
         .then((found) => setWords((previous) => ({ ...previous, [number]: found })))
-        .catch(() => asked.current.delete(number)); // asked for again when it is next needed
+        .catch(() => {
+          asked.current.delete(number);
+          // Asked for again in a while, less and less often, or when it is next needed.
+          window.setTimeout(() => setFailures((count) => count + 1), 2000 * 2 ** Math.min(failures, 8));
+        });
     }
   };
   useEffect(() => {
     wantedKey.split(' ').filter(Boolean).map(Number).forEach(read);
-  }, [sourceId, wantedKey]);
+  }, [sourceId, wantedKey, failures]);
 
   /** The point under the pointer; beside or between the pages, the nearest of the nearest page. */
   const pointAt = (clientX: number, clientY: number): Point | null => {
@@ -85,6 +92,16 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     return point && found && found.distance <= within ? { page: point.page, word: found.word } : null;
   };
 
+  /** Why a page gives no words; one that is not read yet is asked for. */
+  const explain = (number: number) => {
+    if (!words[number]) {
+      read(number);
+      setProblem('The words of this page are not read yet. Try again in a moment.');
+    } else if (words[number].length === 0) {
+      setProblem('This page is a picture without text, so its words cannot be selected.');
+    }
+  };
+
   const moveTo = (to: Place) =>
     setSelection((previous) => (previous && !isSamePlace(previous.to, to) ? { from: previous.from, to } : previous));
 
@@ -97,22 +114,14 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     if (!current.hasMoved) {
       return;
     }
+    press.current.hasMoved = true;
     if (!current.from) {
       const from = wordAt(current.start, START_WITHIN);
       if (!from) {
-        const found = words[current.start.page];
-        if (!found) {
-          read(current.start.page);
-        }
-        setProblem(
-          found === undefined
-            ? 'The words of this page are not read yet. Try again in a moment.'
-            : found.length === 0
-              ? 'This page is a picture without text, so its words cannot be selected.'
-              : '',
-        );
+        explain(current.start.page);
         return;
       }
+      setProblem('');
       current.from = from;
       setIsDrawing(true);
       setSelection({ from, to: from });
@@ -155,10 +164,13 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     drag.current = null;
     setIsDrawing(false);
   };
+  const isOwn = ({ pointerId }: PointerEvent) => drag.current?.pointerId === pointerId;
+  const endOwn = (event: PointerEvent) => isOwn(event) && end();
 
   const handlers = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       const isInPage = event.target instanceof Element && event.target.closest('.paper-page') !== null;
+      press.current = { hasMoved: false, isTouch: event.pointerType === 'touch' };
       // A finger scrolls; the scrollbars and the bar are not the page.
       if (event.button !== 0 || event.pointerType === 'touch' || !isInPage || isOnBar(event.target)) {
         return;
@@ -166,28 +178,40 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
       setProblem('');
       setIsByKeyboard(false);
       const start = pointAt(event.clientX, event.clientY);
-      const word = event.shiftKey && selection ? wordAt(start) : null;
-      if (word) {
-        moveTo(word);
+      if (event.shiftKey && selection) {
+        const word = wordAt(start);
+        if (word) {
+          moveTo(word);
+        } else if (start) {
+          explain(start.page);
+        }
         return;
       }
       setSelection(null);
       if (start) {
-        drag.current = { clientX: event.clientX, clientY: event.clientY, start, hasMoved: false };
+        drag.current = { clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId, start, hasMoved: false };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
-      if (drag.current) {
+      if (!isOwn(event)) {
+        return;
+      }
+      if (event.buttons === 0) {
+        end(); // let go where the page could not see it, as over a menu of the system
+      } else {
         pointer.current = { x: event.clientX, y: event.clientY };
         drawTo(event.clientX, event.clientY);
       }
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
-      drawTo(event.clientX, event.clientY); // the browser may leave out the last moves of a quick one
-      end();
+      if (isOwn(event)) {
+        drawTo(event.clientX, event.clientY); // the browser may leave out the last moves of a quick one
+        end();
+      }
     },
-    onPointerCancel: end,
+    onPointerCancel: endOwn,
+    onLostPointerCapture: endOwn,
     onMouseDown: (event: MouseEvent<HTMLElement>) => {
       const isInPage = event.target instanceof Element && event.target.closest('.paper-page') !== null;
       if (event.button === 0 && isInPage && !isOnBar(event.target)) {
@@ -196,9 +220,15 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
       }
     },
     onDoubleClick: (event: MouseEvent<HTMLElement>) => {
-      const word = isOnBar(event.target) ? null : wordAt(pointAt(event.clientX, event.clientY), CLICK_WITHIN);
+      if (isOnBar(event.target) || press.current.hasMoved || press.current.isTouch) {
+        return;
+      }
+      const point = pointAt(event.clientX, event.clientY);
+      const word = wordAt(point, CLICK_WITHIN);
       if (word) {
         setSelection({ from: word, to: word });
+      } else if (point) {
+        explain(point.page);
       }
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
@@ -211,11 +241,17 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
         const text = selectedText(words, selection);
         if (text !== null) {
           event.preventDefault();
-          navigator.clipboard
-            ?.writeText(text)
-            .catch(() => setProblem('Your browser did not allow copying.'));
+          const refused = () => setProblem('Your browser did not allow copying.');
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).catch(refused);
+          } else {
+            refused(); // plain http from another machine
+          }
         }
       } else if (isDirection(key) && event.shiftKey !== event.altKey && !event.metaKey && !event.ctrlKey) {
+        if (!selection && event.altKey) {
+          return; // nothing to move: Alt and an arrow go back and forward in the browser
+        }
         event.preventDefault();
         setProblem('');
         setIsByKeyboard(true);
@@ -223,9 +259,13 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
           const first = firstInView();
           if (first) {
             setSelection({ from: first, to: first });
-          } else if (words[page]?.length === 0) {
-            setProblem('This page is a picture without text, so its words cannot be selected.');
+          } else {
+            explain(page);
           }
+          return;
+        }
+        if (!words[selection.to.page]) {
+          explain(selection.to.page);
           return;
         }
         const to = stepFrom(selection.to, key, words, pages);

@@ -42,6 +42,13 @@ describe('nearestWord (step 66a)', () => {
     expect(nearestTo(0.56, 0.126)).toBe(2);
   });
 
+  it('ends the rest of a line where another word stands', () => {
+    // The stamp at the margin, or a superscript, ends its own line; the gap is beside two others.
+    const line = [word('2024', 0.05, 0.1, 0.02), word('few', 0.2, 0.1), word('years,', 0.3, 0.1), word('next', 0.2, 0.12)];
+    expect([1, 2]).toContain(nearestWord(line, 0.29, 0.105, SIZE)?.word);
+    expect(nearestWord(line, 0.1, 0.105, SIZE)?.word).toBe(0);
+  });
+
   it('takes the word over the pointer, not one before it whose comma reaches lower', () => {
     const line = [word('tasks,', 0.1, 0.1), word('our', 0.19, 0.1), word('method', 0.28, 0.1)];
     line[0].boxes[0].height = 0.016;

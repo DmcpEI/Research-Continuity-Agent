@@ -250,7 +250,7 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage, onAs
               ? `Marked on page ${found.map((place) => place.page).join(' and ')} of ${pages.length}.`
               : 'This passage was not found in the PDF, so nothing is marked.'}
       </p>
-      <p className="source-note" role="status">
+      <p className="selection-problem" role="status">
         {picked.problem}
       </p>
       <p hidden id={helpId}>
@@ -261,6 +261,7 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage, onAs
         aria-label="Pages"
         className="paper-pages"
         {...picked.handlers}
+        onPointerDownCapture={() => setTyped(null)} // reading here: the number must not take the page away
         onScroll={() => {
           setTyped(null); // reading on: a number left in the box must not pull back later
           handleScroll();
