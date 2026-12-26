@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiHighlight, getPageWords, type PageWord, type PassagePlace } from '../../api/client';
-import { highlightAt } from './highlights';
+import { highlightAt, toSelection } from './highlights';
 import {
   inOrder,
   isDirection,
@@ -37,6 +37,7 @@ export type Arrival = 'mouse' | 'keyboard' | 'tag' | 'list';
  * jumps by whole paragraphs between lines and columns; this one goes to the nearest word. */
 export function useWordSelection({ sourceId, pages, page, view, highlights }: UseWordSelectionArgs) {
   const [words, setWords] = useState<Record<number, PageWord[]>>({});
+  const [files, setFiles] = useState<string[]>([]); // that the words were read from: more than one when it was replaced
   const [selection, setSelection] = useState<WordSelection | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [arrival, setArrival] = useState<Arrival>('mouse');
@@ -49,7 +50,7 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
   const [round, setRound] = useState(0);
   const askAgain = useRef<number | null>(null);
   // The last press, for the double click it may end: what it drew stays, and a finger selects nothing.
-  const press = useRef({ hasMoved: false, isTouch: false });
+  const press = useRef({ hasMoved: false, isTouch: false, isOnBar: false });
 
   // Another passage or another answer of the server: other pages.
   useEffect(() => {
@@ -72,7 +73,10 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
     if (!asked.current.has(number)) {
       asked.current.add(number);
       getPageWords(sourceId, number)
-        .then((found) => setWords((previous) => ({ ...previous, [number]: found })))
+        .then(({ words: found, file_version: file }) => {
+          setWords((previous) => ({ ...previous, [number]: found }));
+          setFiles((previous) => (!file || previous.includes(file) ? previous : [...previous, file]));
+        })
         .catch((error) => {
           if (error instanceof ApiError && error.status === 404) {
             setWords((previous) => ({ ...previous, [number]: [] })); // damaged: it will not get better
@@ -119,8 +123,16 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
     }
   };
 
+  /** A highlight was opened at its first word, but goes on from its last, like words just selected. */
+  const toGoOn = (now: WordSelection): WordSelection => {
+    const [from, to] = inOrder(now);
+    return now.opened ? { from, to } : now;
+  };
   const moveTo = (to: Place) =>
-    setSelection((previous) => (previous && !isSamePlace(previous.to, to) ? { from: previous.from, to } : previous));
+    setSelection((previous) => {
+      const now = previous && toGoOn(previous);
+      return now && !isSamePlace(now.to, to) ? { from: now.from, to } : previous;
+    });
 
   const drawTo = (clientX: number, clientY: number) => {
     const current = drag.current;
@@ -195,19 +207,25 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
     }
   };
   /** Opens a highlight. The end that "moves" is its first word: its tag is beside that. */
-  const show = ({ from, to }: WordSelection, how: Arrival) => {
-    setProblem('');
-    setArrival(how);
-    setSelection({ from: to, to: from });
+  const show = ({ id, place }: ApiHighlight, how: Arrival) => {
+    if (place) {
+      const { from, to } = toSelection(place);
+      setProblem('');
+      setArrival(how);
+      setSelection({ from: to, to: from, opened: id });
+    }
   };
   const openHighlight = (event: MouseEvent<HTMLElement>) => {
-    if (isOnBar(event.target) || event.shiftKey || press.current.hasMoved) {
+    // Also when the button was pressed in a note, and let go over the page.
+    if (isOnBar(event.target) || event.shiftKey || press.current.hasMoved || press.current.isOnBar) {
       return;
     }
     const word = wordAt(pointAt(event.clientX, event.clientY), CLICK_WITHIN);
     const marked = word && highlightAt(word, highlights);
     if (marked) {
       show(marked, 'mouse');
+    } else if (press.current.isTouch) {
+      setSelection(null); // a finger that presses selects nothing, so nothing has closed the card yet
     }
   };
   const isOwn = ({ pointerId }: PointerEvent) => drag.current?.pointerId === pointerId;
@@ -216,7 +234,7 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
   const handlers = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       const isInPage = event.target instanceof Element && event.target.closest('.paper-page') !== null;
-      press.current = { hasMoved: false, isTouch: event.pointerType === 'touch' };
+      press.current = { hasMoved: false, isTouch: event.pointerType === 'touch', isOnBar: isOnBar(event.target) };
       // A finger scrolls; the scrollbars and the bar are not the page.
       if (event.button !== 0 || event.pointerType === 'touch' || !isInPage || isOnBar(event.target)) {
         return;
@@ -303,6 +321,7 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
         event.preventDefault();
         setProblem('');
         setArrival('keyboard');
+        view.current?.focus({ preventScroll: true }); // the button pressed goes when a card becomes a bar
         if (!selection) {
           const first = firstInView();
           if (first) {
@@ -312,12 +331,13 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
           }
           return;
         }
-        if (!words[selection.to.page]) {
-          explain(selection.to.page);
+        if (!words[toGoOn(selection).to.page]) {
+          explain(toGoOn(selection).to.page);
           return;
         }
-        const to = stepFrom(selection.to, key, words, pages);
-        setSelection({ from: event.shiftKey ? selection.from : to, to });
+        const now = toGoOn(selection);
+        const to = stepFrom(now.to, key, words, pages);
+        setSelection({ from: event.shiftKey ? now.from : to, to });
       }
     },
   };
@@ -332,5 +352,5 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
     return own.length > 0 ? { page, word: Math.max(seen, 0) } : null;
   };
 
-  return { words, selection, isDrawing, arrival, problem, handlers, show };
+  return { words, files, selection, isDrawing, arrival, problem, handlers, show };
 }

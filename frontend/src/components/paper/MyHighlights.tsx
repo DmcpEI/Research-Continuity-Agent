@@ -6,7 +6,7 @@ import { discardNotes } from './useNotes';
 
 const FIRST = 5;
 
-type MyHighlightsProps = { sourceId: string; title: string; onOpen: (place: NonNullable<ApiHighlight['place']>) => void };
+type MyHighlightsProps = { sourceId: string; title: string; onOpen: (highlight: ApiHighlight) => void };
 
 /** What the reader marked in a paper, in reading order; a click opens the paper there. */
 export function MyHighlights({ sourceId, title, onOpen }: MyHighlightsProps) {
@@ -45,7 +45,7 @@ export function MyHighlights({ sourceId, title, onOpen }: MyHighlightsProps) {
               return (
                 <li key={id}>
                   {place ? (
-                    <button onClick={() => onOpen(place)} type="button">
+                    <button onClick={() => onOpen(highlight)} type="button">
                       <Marked highlight={highlight} />
                     </button>
                   ) : (

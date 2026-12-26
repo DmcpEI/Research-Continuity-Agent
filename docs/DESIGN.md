@@ -153,7 +153,7 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   reader there with the words marked. An empty field says "Not stated in the passages RCA read." Under it stands who wrote it,
   when, and that it can misread.
 - Notes have no Save button: they are saved while typing pauses, on leaving the field and on leaving the page. "Saved" stands under
-  them, or why not, with "Try again"; what could not be saved is still there on the next visit, is named on the list, and the browser asks
+  them, or why not, with "Try again"; what could not be saved is still there on the next visit, is named on the list (with its text, to copy, when what it was about is gone), and the browser asks
   before the tab closes. Notes changed in another window are not replaced: the page says so and offers "Keep both".
 - Selected words get a bar: Highlight, Ask about this, Copy quote. "Highlight" keeps them at once, and the bar becomes its card: the
   four kinds by name, a note that saves itself like the others, the same two actions, Remove (asks only when there is a note; the

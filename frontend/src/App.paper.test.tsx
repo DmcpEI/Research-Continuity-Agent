@@ -699,6 +699,46 @@ describe('The page of a paper (step 66)', () => {
     expect(window.localStorage.getItem(`rca.read-at.${PAPER}`)).toBe('null'); // where it was left, too
   });
 
+  it('offers in the Library to keep both notes on a highlight, and a note whose highlight is gone', async () => {
+    const { server, user } = openApp();
+    server.highlights.highlights = [marked('one')];
+    server.on['GET /api/source-words/src:pdf/bags?page=1'] = () =>
+      json({ words: [{ text: 'Words', boxes: [{ x: 0.1, y: 0.5, width: 0.1, height: 0.01 }] }] });
+    let kept = 'Theirs';
+    server.on['PATCH /api/highlight/one'] = ({ note, note_before }) => {
+      if (note_before !== kept) {
+        return json({ detail: 'This note was changed in another window.' }, 409);
+      }
+      kept = String(note);
+      return json({});
+    };
+    await user.click(await (await highlights()).findByRole('button', { name: /Words of one/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note on these words' }), { target: { value: 'Mine' } });
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    server.highlights.highlights = [marked('one', { note: 'Theirs', place: null })]; // no card to do it on
+    await user.click(await screen.findByRole('button', { name: 'Keep both' }));
+    await waitFor(() => expect(kept).toBe('Theirs\n\nMine'));
+    await waitFor(() => expect(screen.queryByText(/is not saved/)).not.toBeInTheDocument());
+  });
+
+  it('starts with no highlights when a paper is added again after its removal', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { server, user } = openApp();
+    server.highlights.highlights = [marked('one')];
+    await (await highlights()).findByText('Words of one');
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    const before = server.sources;
+    await user.click(screen.getByRole('button', { name: /^Remove .*Bags/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bags' })).not.toBeInTheDocument());
+    server.sources = before;
+    server.on[`GET /api/highlights/${PAPER}`] = () => new Promise<Response>(() => undefined);
+    await user.click(goTo('Ask'));
+    await act(async () => void window.dispatchEvent(new Event('visibilitychange')));
+    await user.click(goTo('Library'));
+    await user.click(await screen.findByRole('button', { name: 'Bags' }));
+    expect((await highlights()).queryByText('Words of one')).not.toBeInTheDocument();
+  });
+
   it('keeps a lost highlight in the list, to copy or to remove', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { server, user } = openApp();

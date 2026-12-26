@@ -42,13 +42,11 @@ const PAUSE = 800; // after the last key
 const drafts = new Map<string, Draft>();
 const sending = new Set<string>();
 const listeners = new Set<() => void>();
-type Unsaved = Pick<NotesTarget, 'key' | 'sourceId' | 'isOnWords'> & NonNullable<Draft['problem']>;
+export type Unsaved = Pick<Draft, 'target' | 'text'> & NonNullable<Draft['problem']>;
 let unsaved: Unsaved[] = [];
 
 function tellAll() {
-  unsaved = [...drafts.values()].flatMap(({ target: { key, sourceId, isOnWords }, problem }) =>
-    problem ? [{ key, sourceId, isOnWords, ...problem }] : [],
-  );
+  unsaved = [...drafts.values()].flatMap(({ target, text, problem }) => (problem ? [{ target, text, ...problem }] : []));
   listeners.forEach((listener) => listener());
 }
 const subscribe = (listener: () => void) => {
@@ -89,7 +87,7 @@ export async function saveNotes(key: string) {
 }
 
 /** Puts what another window wrote before what was typed here, and saves that. */
-async function keepBoth({ key, load }: NotesTarget) {
+export async function keepBoth({ key, load }: NotesTarget) {
   try {
     const kept = await load();
     const draft = drafts.get(key);
@@ -101,6 +99,13 @@ async function keepBoth({ key, load }: NotesTarget) {
     // The save below fails for the same reason, and says so.
   }
   await saveNotes(key);
+}
+
+/** What was typed is only here: asked before it goes. */
+export function askToDiscard(key: string) {
+  if (window.confirm('Discard what you wrote? It is not saved anywhere else.')) {
+    discardNotes(key);
+  }
 }
 
 export function discardNotes(key: string) {
@@ -163,7 +168,7 @@ export function useNotes(target: NotesTarget) {
     type,
     save,
     keepBoth: () => void keepBoth(target),
-    discard: () => discardNotes(key),
+    discard: () => askToDiscard(key),
     problem: draft?.problem,
     state: draft?.problem ? 'failed' : isSending && draft ? 'saving' : draft ? 'typing' : wasTyped ? 'saved' : 'untouched',
   } as const;

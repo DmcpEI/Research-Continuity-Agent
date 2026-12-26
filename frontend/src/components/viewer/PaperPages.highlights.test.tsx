@@ -30,6 +30,7 @@ class PointerEventStandIn extends MouseEvent {
 
 describe('Highlights on the pages (step 66a-2)', () => {
   let server: ApiHighlight[];
+  let file: string;
   let sent: { method: string; url: string; body: Record<string, unknown> }[];
   let refuse: Record<string, () => Response>;
   const scrolled: ScrollIntoViewOptions[] = [];
@@ -37,13 +38,13 @@ describe('Highlights on the pages (step 66a-2)', () => {
 
   beforeEach(() => {
     vi.stubGlobal('PointerEvent', PointerEventStandIn);
-    [server, sent, refuse] = [[], [], {}];
+    [server, sent, refuse, file] = [[], [], {}, 'first'];
     scrolled.length = 0;
     Element.prototype.scrollIntoView = ((options: ScrollIntoViewOptions) => scrolled.push(options)) as never;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const [url, method] = [String(input), init?.method ?? 'GET'];
       if (url.startsWith('/api/source-words')) {
-        return json({ words: url.endsWith('page=1') ? WORDS : [] });
+        return json({ words: url.endsWith('page=1') ? WORDS : [], file_version: 'first' });
       }
       if (!url.startsWith('/api/highlight')) {
         return json({ pages: [{ width: 600, height: 800 }, { width: 600, height: 800 }], found: [] });
@@ -75,7 +76,7 @@ describe('Highlights on the pages (step 66a-2)', () => {
         server = server.filter((one) => one.id !== id);
         return json({ id });
       }
-      return json({ highlights: server, is_pdf_read: true });
+      return json({ highlights: server, is_pdf_read: true, file_version: file });
     });
     // Pages of 600 by 800 pixels, one under the other.
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -222,6 +223,10 @@ describe('Highlights on the pages (step 66a-2)', () => {
     fireEvent.change(note(), { target: { value: 'Late' } });
     fireEvent.blur(note());
     expect(await screen.findByText(/Not saved: This highlight was removed\./)).toBeInTheDocument();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await user.click(button('Discard it'));
+    expect(note()).toHaveValue('Late');
+    confirm.mockReturnValue(true);
     await user.click(button('Discard it'));
     expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
   });
@@ -265,6 +270,123 @@ describe('Highlights on the pages (step 66a-2)', () => {
     }
   });
 
+  const refocus = async () => {
+    await act(async () => void window.dispatchEvent(new Event('visibilitychange')));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  };
+
+  it('still shows a note whose highlight was removed in another window', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { user } = await open(highlight('one', 0, 1));
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    click(0);
+    fireEvent.change(note(), { target: { value: 'My long thought' } });
+    server = [];
+    refuse.PATCH = () => json({ detail: 'This highlight was removed.' }, 404);
+    await refocus();
+    expect(await screen.findByText('My long thought')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('is not saved: This highlight was removed.');
+    await user.click(button('Copy it'));
+    expect(written).toHaveBeenCalledWith('My long thought');
+    await user.click(button('Discard it'));
+    expect(screen.queryByText('My long thought')).not.toBeInTheDocument();
+  });
+
+  it('marks nothing with the places of another file than the one it shows', async () => {
+    const { count } = await open(highlight('one', 0, 1));
+    expect(count('.page-highlight')).toBe(1);
+    server = [highlight('one', 4, 5)];
+    file = 'second';
+    await refocus();
+    expect(await screen.findByText(/The PDF of this paper has changed/)).toBeInTheDocument();
+    expect(count('.page-highlight, .highlight-tag')).toBe(0);
+  });
+
+  it('closes the card when a finger presses beside it', async () => {
+    await open(highlight('one', 0, 1));
+    const tap = (index: number) => {
+      fireEvent.pointerDown(image(), { button: 0, pointerType: 'touch', ...at(index) });
+      fireEvent.click(image(), { detail: 1, ...at(index) });
+    };
+    tap(0);
+    expect(card()).not.toBeNull();
+    tap(10);
+    expect(card()).toBeNull();
+  });
+
+  it('keeps the keys with the pages when a highlight is extended', async () => {
+    const { user, view } = await open();
+    drag(1, 3);
+    await user.click(button('Highlight'));
+    await waitFor(() => expect(button('Important')).toHaveFocus());
+    await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(card()).toBeNull();
+    expect(view).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Highlight' })).not.toBeInTheDocument();
+  });
+
+  it('extends an opened highlight at its end, by mouse and by keyboard', async () => {
+    const { view } = await open(highlight('one', 1, 3));
+    click(2);
+    fireEvent.pointerDown(image(), { button: 0, shiftKey: true, ...at(6) });
+    expect(screen.getByText('Selected: b0 c0 d0 a1 b1 c1')).toBeInTheDocument();
+    click(2);
+    fireEvent.keyDown(view, { key: 'ArrowRight', shiftKey: true });
+    expect(screen.getByText('Selected: b0 c0 d0 a1')).toBeInTheDocument();
+  });
+
+  it('opens the one whose tag is pressed when two are at the same words', async () => {
+    const { user } = await open(highlight('one', 0, 1, { note: 'A' }), highlight('two', 0, 1, { kind: 'result', note: 'B' }));
+    await user.click(button(/^Result: /));
+    expect(note()).toHaveValue('B');
+    await user.click(button(/^Method: /));
+    expect(note()).toHaveValue('A');
+  });
+
+  it('does not take the end of a selection in the note for a press on the page', async () => {
+    await open(highlight('one', 0, 1), highlight('two', 8, 9, { kind: 'result' }));
+    click(0);
+    fireEvent.pointerDown(note(), { button: 0, ...at(0) });
+    fireEvent.click(image(), { detail: 1, ...at(8) }); // where browsers send it
+    expect(button('Method')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('says "Saved" only of the note that was', async () => {
+    const { user } = await open(highlight('one', 0, 1), highlight('two', 8, 9, { kind: 'result' }));
+    click(0);
+    fireEvent.change(note(), { target: { value: 'x' } });
+    fireEvent.blur(note());
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    await user.click(button(/^Result: /));
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  });
+
+  it('sends one kind after the other, so that the last one stays', async () => {
+    const { user } = await open(highlight('one', 0, 1));
+    click(0);
+    let answer = (_response: Response) => undefined as void;
+    refuse.PATCH = () => new Promise<Response>((resolve) => (answer = resolve)) as never;
+    await user.click(button('Result'));
+    await user.click(button('Limitation'));
+    expect(sent.map(({ body }) => body.kind)).toEqual(['result']);
+    refuse = {};
+    answer(json({}));
+    await waitFor(() => expect(sent.map(({ body }) => body.kind)).toEqual(['result', 'limitation']));
+    await waitFor(() => expect(button('Limitation')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('forgets what was typed when the highlight is removed with it', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { user } = await open(highlight('one', 0, 1));
+    click(0);
+    refuse.PATCH = () => json({ detail: 'Disk full.' }, 500);
+    fireEvent.change(note(), { target: { value: 'Mine' } });
+    await user.click(button('Remove'));
+    await waitFor(() => expect(button('Highlight')).toHaveFocus());
+    expect(screen.queryByText(/is not saved/)).not.toBeInTheDocument();
+  });
+
   it('draws nothing for words that are not in the paper any more', async () => {
     const { count } = await open(highlight('lost', 0, 1, { place: null }));
     expect(count('.page-highlight, .highlight-tag')).toBe(0);
@@ -272,7 +394,7 @@ describe('Highlights on the pages (step 66a-2)', () => {
 
   it('opens a highlight chosen elsewhere in the middle of the view', async () => {
     server = [highlight('one', 4, 6)];
-    render(<SourcePanel mark={server[0].place} onClose={vi.fn()} sourceId="src:pdf/a" />);
+    render(<SourcePanel mark={server[0]} onClose={vi.fn()} sourceId="src:pdf/a" />);
     await waitFor(() => expect(button('Method')).toHaveFocus());
     expect(scrolled[scrolled.length - 1]).toEqual({ block: 'center', inline: 'nearest' });
     expect(within(image().closest('figure') as HTMLElement).getByRole('group')).toBe(card());

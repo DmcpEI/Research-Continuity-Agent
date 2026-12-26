@@ -1,15 +1,18 @@
-import { type CSSProperties, type FocusEvent, type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent, type FormEvent, type SyntheticEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, type ApiHighlight, getPages, getPageUrl, locatePassage, type PassagePlace, type SelectedWords } from '../../api/client';
-import { highlightOf, toSelection, useHighlights } from './highlights';
+import { highlightOf, noteKey, useHighlights } from './highlights';
 import type { OpenPassage } from './openPassage';
 import { PageHighlights } from './PageHighlights';
 import { keepSpot, keptSpot, type Spot } from './readingPlace';
 import { SelectionBar } from './SelectionBar';
+import { UnsavedNotes } from '../paper/UnsavedNotes';
+import { useUnsavedNotes } from '../paper/useNotes';
 import { SourceText } from './SourceText';
 import { useWordSelection } from './useWordSelection';
 import { selectedBoxes, toStyle } from './wordSelection';
 
 const NO_PLACE: PassagePlace = { pages: [], found: [] };
+const NO_HIGHLIGHTS: ApiHighlight[] = [];
 const ZOOMS = [1, 1.25, 1.5, 2, 3];
 const WIDEST_AT_100 = 960; // as .paper-page in the stylesheet: 10 pt text is then 16 px
 
@@ -87,7 +90,7 @@ type PaperPagesProps = {
   title?: string;
   passage?: OpenPassage;
   /** A highlight to open. */
-  mark?: ApiHighlight['place'];
+  mark?: ApiHighlight | null;
   place: PassagePlace | Error | null;
   /** The page in view, from 1. */
   page: number;
@@ -104,8 +107,11 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
   const goneTo = useRef(0);
   // The reader moved the pages, not a passage or a highlight that was opened: that place is kept.
   const isReading = useRef(false);
-  const startReading = () => {
-    isReading.current = true;
+  const startReading = (event?: SyntheticEvent) => {
+    // Pressing or typing in the card of a highlight is not reading on.
+    if (!(event?.target instanceof Element && event.target.closest('.selection-bar, .highlight-tag'))) {
+      isReading.current = true;
+    }
   };
   const width = useRef(0); // of the view, when the spot was last taken or shown
   const [zoom, setZoom] = useState(lastZoom);
@@ -116,9 +122,16 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
   const { pages, found } = place instanceof Error || place === null ? NO_PLACE : place;
   const first = found[0]?.page ?? passage?.page ?? 1;
   const helpId = useId();
-  const { data } = useHighlights(sourceId);
-  const highlights = data?.highlights ?? [];
+  const { data, isFetching } = useHighlights(sourceId);
+  // The words read here and the places of the highlights have to be of one and the same file.
+  const [isReplaced, setIsReplaced] = useState(false);
+  const highlights = isReplaced ? NO_HIGHLIGHTS : (data?.highlights ?? NO_HIGHLIGHTS);
   const picked = useWordSelection({ sourceId, pages, page, view, highlights });
+  const files = new Set([...picked.files, ...(data?.file_version && picked.files.length > 0 ? [data.file_version] : [])]);
+  if (isReplaced !== files.size > 1) {
+    setIsReplaced(files.size > 1);
+  }
+  const unsaved = useUnsavedNotes();
   const openId = picked.selection ? highlightOf(picked.selection, highlights)?.id : undefined;
 
   // What is read stays where it is when the pages change size: with the zoom, or with the panel.
@@ -148,7 +161,7 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
     spot.current = null;
     goneTo.current = first;
     isReading.current = false;
-    const left = passage || mark || pages.length === 0 ? null : keptSpot(sourceId);
+    const left = passage || pages.length === 0 ? null : keptSpot(sourceId);
     if (view.current) {
       view.current.scrollTop = 0;
       view.current.scrollLeft = 0;
@@ -169,7 +182,7 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
   useEffect(() => {
     if (mark && pages.length > 0) {
       isReading.current = false;
-      picked.show(toSelection(mark), 'list');
+      picked.show(mark, 'list');
     }
   }, [place, mark]);
 
@@ -259,7 +272,9 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
         </div>
       </div>
       <p className="source-note" role="status">
-        {place === null
+        {isReplaced && !isFetching
+          ? 'The PDF of this paper has changed since it was opened here. Close it and open it again to see your highlights.'
+          : place === null
           ? passage
             ? 'Looking for the passage…'
             : 'Opening the paper…'
@@ -269,6 +284,9 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
               ? `Marked on page ${found.map((place) => place.page).join(' and ')} of ${pages.length}.`
               : 'This passage was not found in the PDF, so nothing is marked.'}
       </p>
+      <UnsavedNotes
+        notes={unsaved.filter(({ target }) => target.sourceId === sourceId && target.isOnWords && target.key !== noteKey(openId))}
+      />
       <p className="selection-problem" role="status">
         {picked.problem}
       </p>
@@ -281,8 +299,8 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
         className="paper-pages"
         {...picked.handlers}
         onKeyDownCapture={startReading}
-        onPointerDownCapture={() => {
-          startReading();
+        onPointerDownCapture={(event) => {
+          startReading(event);
           setTyped(null); // reading here: the number must not take the page away
         }}
         onScroll={() => {
@@ -317,7 +335,7 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
               ))}
               <PageHighlights
                 highlights={highlights}
-                onOpen={({ place }) => place && picked.show(toSelection(place), 'tag')}
+                onOpen={(highlight) => picked.show(highlight, 'tag')}
                 openId={openId}
                 page={number}
                 shownHeight={(shownWidth * height) / width}

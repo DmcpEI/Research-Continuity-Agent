@@ -12,7 +12,7 @@ type SourcePanelProps = {
   title?: string;
   passage?: OpenPassage;
   /** A highlight to open; each new object opens it again. */
-  mark?: ApiHighlight['place'];
+  mark?: ApiHighlight | null;
   /** The library knows its PDF is gone: show the text RCA read from it instead. */
   fileMissing?: boolean;
   /** The passages of the answer are behind it: closing goes back to them. */

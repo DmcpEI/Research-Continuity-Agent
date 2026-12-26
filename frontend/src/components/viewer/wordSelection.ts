@@ -4,7 +4,12 @@ import type { PageBox, PageWord } from '../../api/client';
 /** A word of a paper: the page from 1, the word from 0, in reading order. */
 export type Place = { page: number; word: number };
 /** From the word it began at to the word that moves, which can come before it. */
-export type WordSelection = { from: Place; to: Place };
+export type WordSelection = {
+  from: Place;
+  to: Place;
+  /** The highlight that was opened; not there when the words were selected. */
+  opened?: string;
+};
 export type WordsByPage = Readonly<Record<number, readonly PageWord[]>>;
 /** A page's size in points, so that near is as near across as down. */
 type Size = { width: number; height: number };

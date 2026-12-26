@@ -340,6 +340,35 @@ describe('Reading a paper (step 63d)', () => {
     expect((await read({ width: 400, height: 1000 })).pages.scrollTop).toBe(0);
   });
 
+  it('does not take a highlight, or typing on its card, for reading on', async () => {
+    const kept = '{"page":1,"down":0.5,"across":0.5,"isTop":false}';
+    window.localStorage.setItem('rca.read-at.src:pdf/a', kept);
+    restore = layOut({ width: 400, height: 600 });
+    const place = { first_page: 1, first_word: 0, last_page: 1, last_word: 0 };
+    const highlight = { id: 'one', kind: 'method', note: '', text: 'Foam', page: 1, place, created_at: '' } as const;
+    serve({
+      '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }),
+      '/highlights/src:pdf/a': () => json({ highlights: [highlight], is_pdf_read: true }),
+      'page=1': () => json({ words: [{ text: 'Foam', boxes: [{ x: 0.1, y: 0.5, width: 0.1, height: 0.01 }] }] }),
+    });
+    const { rerender } = render(<SourcePanel mark={highlight} onClose={vi.fn()} sourceId="src:pdf/a" />);
+    const note = await screen.findByRole('textbox', { name: 'Note on these words' });
+    const pages = screen.getByRole('region', { name: 'Pages' });
+    expect(pages.scrollTop).toBe(0); // at the highlight, not where it was left
+    fireEvent.pointerDown(note);
+    await userEvent.type(note, 'Mine');
+    fireEvent.scroll(pages);
+    expect(window.localStorage.getItem('rca.read-at.src:pdf/a')).toBe(kept);
+    fireEvent.wheel(pages);
+    fireEvent.scroll(pages);
+    const readTo = window.localStorage.getItem('rca.read-at.src:pdf/a');
+    expect(readTo).not.toBe(kept);
+    rerender(<SourcePanel mark={{ ...highlight }} onClose={vi.fn()} sourceId="src:pdf/a" />);
+    pages.scrollTop = 900;
+    fireEvent.scroll(pages);
+    expect(window.localStorage.getItem('rca.read-at.src:pdf/a')).toBe(readTo);
+  });
+
   it.each(['{', 'null', '{"page":"2","down":0,"across":0}', '{"page":99,"down":0,"across":0}'])(
     'opens at the top when what the browser kept is of no use: %s',
     async (kept) => {

@@ -122,7 +122,12 @@ export type ApiHighlight = {
 };
 
 /** Without its PDF nobody can say whether the words are still in it. */
-export type ApiHighlights = { highlights: ApiHighlight[]; is_pdf_read: boolean };
+export type ApiHighlights = {
+  highlights: ApiHighlight[];
+  is_pdf_read: boolean;
+  /** Places go only with the words of the same file (see getPageWords). */
+  file_version?: string | null;
+};
 
 /** '' is none. */
 export type ReadingStatus = '' | 'to_read' | 'reading' | 'read';
@@ -581,8 +586,8 @@ export async function getPages(sourceId: string): Promise<PassagePlace> {
 export type PageWord = { text: string; boxes: PageBox[] };
 
 /** The words of a page (from 1) in reading order; none when the page is only a picture. */
-export async function getPageWords(sourceId: string, page: number): Promise<PageWord[]> {
-  return (await parseJson<{ words: PageWord[] }>(await fetch(`/api/source-words/${sourceId}?page=${page}`))).words;
+export async function getPageWords(sourceId: string, page: number): Promise<{ words: PageWord[]; file_version?: string }> {
+  return parseJson(await fetch(`/api/source-words/${sourceId}?page=${page}`));
 }
 
 /** A source as RCA read it: a note, an experiment, or a paper whose file is gone. */

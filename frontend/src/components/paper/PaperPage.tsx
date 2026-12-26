@@ -76,7 +76,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
   const [readerChoice, setReaderOpen] = useState<boolean>();
   const isReaderOpen = readerChoice ?? isWide;
   const [passage, setPassage] = useState<OpenPassage>();
-  const [mark, setMark] = useState<ApiHighlight['place']>(null);
+  const [mark, setMark] = useState<ApiHighlight | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -191,8 +191,8 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
             </>
           ) : null}
           <MyHighlights
-            onOpen={(place) => {
-              setMark({ ...place }); // a new one: the same highlight can be opened again
+            onOpen={(highlight) => {
+              setMark({ ...highlight }); // a new one: the same highlight can be opened again
               setReaderOpen(true);
             }}
             sourceId={id}

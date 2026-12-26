@@ -17,7 +17,8 @@ import { PaperPage } from '../paper/PaperPage';
 import { highlightsKey } from '../viewer/highlights';
 import { forgetSpot } from '../viewer/readingPlace';
 import { paperWorkKey } from '../paper/paperWork';
-import { discardNotes, forgetNotes, hasDraft, saveNotes, useUnsavedNotes } from '../paper/useNotes';
+import { UnsavedNotes } from '../paper/UnsavedNotes';
+import { forgetNotes, hasDraft, useUnsavedNotes } from '../paper/useNotes';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { DEMO_PAPERS } from './demoPapers';
 import { SourceRow, sourceTitle, STATUS_TEXT } from './SourceRow';
@@ -478,16 +479,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
         </div>
 
         <div className="library-list" ref={list}>
-          {unsavedNotes.map(({ key, sourceId, isOnWords, isGone, reason }) => (
-            <p className="library-problem" key={key} role="alert">
-              {isOnWords
-                ? `Your note on a highlight in “${titleOf(sourceId)}” is not saved: ${reason} `
-                : `Your notes about “${titleOf(sourceId)}” are not saved: ${reason} `}
-              <button className="plain-button" onClick={() => (isGone ? discardNotes(key) : void saveNotes(key))} type="button">
-                {isGone ? 'Discard it' : 'Try again'}
-              </button>
-            </p>
-          ))}
+          <UnsavedNotes notes={unsavedNotes} titleOf={titleOf} />
           {isLoading ? <p className="library-empty">Loading your library…</p> : null}
           {isError ? (
             <p className="library-empty" role="alert">

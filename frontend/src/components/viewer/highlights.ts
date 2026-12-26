@@ -29,21 +29,22 @@ export const toPlace = (selection: WordSelection): NonNullable<ApiHighlight['pla
 
 const compare = (a: Place, b: Place) => a.page - b.page || a.word - b.word;
 
-/** The highlight of exactly these words. */
+/** The highlight of exactly these words; the one that was opened when there are two. */
 export function highlightOf(selection: WordSelection, highlights: readonly ApiHighlight[]): ApiHighlight | undefined {
   const [first, last] = inOrder(selection);
-  return highlights.find(({ place }) => {
+  const same = highlights.filter(({ place }) => {
     const own = place && toSelection(place);
     return own && isSamePlace(own.from, first) && isSamePlace(own.to, last);
   });
+  return same.find(({ id }) => id === selection.opened) ?? same[0];
 }
 
 /** The highlight a word is in; of several, the one that begins last: it lies on the others. */
-export function highlightAt(word: Place, highlights: readonly ApiHighlight[]): WordSelection | undefined {
+export function highlightAt(word: Place, highlights: readonly ApiHighlight[]): ApiHighlight | undefined {
   return highlights
-    .flatMap(({ place }) => (place ? [toSelection(place)] : []))
+    .flatMap((highlight) => (highlight.place ? [{ highlight, ...toSelection(highlight.place) }] : []))
     .filter(({ from, to }) => compare(from, word) <= 0 && compare(word, to) <= 0)
-    .sort((a, b) => compare(b.from, a.from) || compare(a.to, b.to))[0];
+    .sort((a, b) => compare(b.from, a.from) || compare(a.to, b.to))[0]?.highlight;
 }
 
 /** Shows a change that the server has kept, without asking it for all of them again. */
@@ -57,7 +58,7 @@ export async function showHighlights(
   await queryClient.cancelQueries({ queryKey });
   const now = queryClient.getQueryData<ApiHighlights>(queryKey);
   if (!now) {
-    await queryClient.invalidateQueries({ queryKey });
+    await Promise.all([queryKey, ['sources']].map((stale) => queryClient.invalidateQueries({ queryKey: stale })));
     return;
   }
   const highlights = change(now.highlights);
@@ -78,11 +79,13 @@ export const withChange = (id: string, change: Partial<ApiHighlight>) => (now: A
 
 export const withoutHighlight = (id: string) => (now: ApiHighlight[]) => now.filter((highlight) => highlight.id !== id);
 
+export const noteKey = (id?: string) => `highlight ${id}`;
+
 /** The note of a highlight, for useNotes. */
 export const noteOf = (queryClient: QueryClient, sourceId: string, { id }: ApiHighlight): NotesTarget => {
   const find = (all?: ApiHighlights) => all?.highlights.find((highlight) => highlight.id === id);
   return {
-    key: `highlight ${id}`,
+    key: noteKey(id),
     sourceId,
     isOnWords: true,
     kept: () => find(queryClient.getQueryData<ApiHighlights>(highlightsKey(sourceId)))?.note ?? '',
