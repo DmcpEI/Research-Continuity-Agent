@@ -1,5 +1,5 @@
 import { Icon } from '../Icon';
-import type { ApiSourceSummary } from '../../api/client';
+import type { ApiSourceSummary, ReadingStatus } from '../../api/client';
 import { displayTitle } from '../chat/suggestions';
 
 type SourceRowProps = {
@@ -8,6 +8,13 @@ type SourceRowProps = {
   onOpen: (sourceId: string) => void;
   onRemove: (source: ApiSourceSummary) => void;
   onAddFiles: () => void;
+};
+
+export const STATUS_TEXT: Record<ReadingStatus, string> = {
+  '': 'None',
+  to_read: 'To read',
+  reading: 'Reading',
+  read: 'Read',
 };
 
 export const sourceTitle = (source: ApiSourceSummary) => displayTitle(source.title ?? '') || source.id;
@@ -28,6 +35,7 @@ export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFil
         <button
           aria-current={selected ? 'true' : undefined}
           className="library-open"
+          data-source={source.id}
           onClick={() => onOpen(source.id)}
           type="button"
         >
@@ -50,6 +58,9 @@ export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFil
           <p className="library-warning">Not fully indexed: add it again to repair</p>
         ) : null}
       </td>
+      {isPaper ? (
+        <td className="library-reading">{source.reading_status ? STATUS_TEXT[source.reading_status] : null}</td>
+      ) : null}
       {isPaper ? <td className="library-number library-pages">{source.page_count ?? '–'}</td> : null}
       {/* A note or a run changes; what counts is when RCA last read it. */}
       <td className="library-date">

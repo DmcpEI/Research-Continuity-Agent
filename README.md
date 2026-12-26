@@ -10,6 +10,8 @@ Click a number to read the passage it stands for, on its page, with the words ma
 
 ![The Library: five papers with their pages and the date they were added.](docs/images/library.png)
 
+A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage.
+
 <sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) (CC BY 4.0), one of the demo papers.</sub>
 
 ## Results at a glance

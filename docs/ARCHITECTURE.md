@@ -140,6 +140,18 @@ Grounded answer generation with citation enforcement.
 
 **QueryTrace observability.** Each query builds a single in-memory `QueryTrace` that records the seven pipeline stages: `llm_rewrite`, `vector_search`, `graph_search`, `score_merge`, `expand_sources`, `cross_encoder_rerank`, and `llm_generate`, plus `facts_check` when a hedged reply is checked. The trace is attached to the returned `GeneratedAnswer` (and nested `RetrievalBundle` during retrieval), while persistence stays outside the core flows; the evaluation harness writes per-query trace files under `eval/results/traces/`.
 
+### SummaryFlow (`rca/flows/summary_flow.py`)
+
+Writes the summary of one paper, when asked (step 66). `POST /paper-summary` takes a `source_id` and uses the default model for answers; it answers 409 while a summary is being written and 502 with the reason when the model gave nothing usable.
+
+1. **Passages** — the first three and the last two of the body (no references or appendix), and three found in this paper for each of the five fields (`RetrieveFlow.retrieve(within=...)`), in reading order.
+2. **One call**, constrained to JSON: problem, approach, evaluation, results, limitations, each a list of at most two statements with the passages they come from.
+3. **Check** — the code decides which passages a statement stands on, not the model, which often names the passage before or after the right one. They must hold every number of the statement and at least half its content words; otherwise the statement is left out. This does not catch a right number given to the wrong thing: see [EVAL.md](EVAL.md), "Summary of a paper".
+
+An empty field means that the passages that were read do not state it. The summary is kept with its passages, their pages and hashes, so the page can say when the paper was read again since.
+
+**What the user keeps about a paper.** `GET` and `PATCH /paper-work/{source_id}`: reading status (none, to read, reading, read) and notes (at most 100,000 characters). They are kept by source ID in `paper_work`, so they survive a new version of the paper, are in the backup, and go when the paper is removed. Answers do not use the notes.
+
 ### GraphStore (`rca/store/graph_store.py`)
 
 SQLite-backed structured store. Three responsibilities:

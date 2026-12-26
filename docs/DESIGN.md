@@ -138,6 +138,19 @@ recent questions, and at the bottom the model in use with one line on whether RC
 The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
 while another one is open. Deleting a question is one click, with Undo in the same place.
 
+### A paper
+
+- A page of its own at `/library?paper=<id>`, so Back and reload work. It opens from the title in the Library and from the head of
+  the open paper in Ask. The Library link in the sidebar returns to it from another page, and to the list from the page itself.
+- At the left, 640 px: what to do ("Ask about this paper", reading status), then Summary, My notes, Questions about it. At the
+  right the same reader as everywhere, open by itself when the window has 1100 px, until it is opened or closed by hand.
+- A summary is written only when asked for. Each statement ends in its page as a small bordered button that opens the
+  reader there with the words marked. An empty field says "Not stated in the passages RCA read." Under it stands who wrote it,
+  when, and that it can misread.
+- Notes have no Save button: they are saved while typing pauses, on leaving the field and on leaving the page. "Saved" stands under
+  them, or why not, with "Try again"; what could not be saved is still there on the next visit, and the browser asks before the tab closes.
+- Notes and experiments have no page: they open beside the list.
+
 ### Settings
 
 - One column, 720 px, a heading per group. A row is the label with a line on what it does at the
@@ -242,6 +255,7 @@ whole app: `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 | Passages panel | Not shown; after a question that cites nothing, "No passages are cited here." until the next question or conversation | "The passages this answer cites will stand here." | "Could not check whether these passages changed." |
 | Source panel | not shown | "Looking for the passage…", "Opening the paper…" | The kept text, passage marked, and why the PDF is not shown |
 | Library | Each tab says what goes in it and which files it takes | "Loading your library…"; "Adding 2 of 5: name" with Stop | One line per file that was refused, with the reason; "Try again" when the list cannot be loaded |
+| Paper | What a summary holds and that it takes half a minute; "None yet." and which questions are listed | "Reading the paper and writing its summary. You can leave this page." with the seconds | The reason in one line; the earlier summary stays. "Not saved: reason" with "Try again" under the notes |
 | Settings | "Nothing needs your attention." | "Checking…", "Reading 2 of 24: title" with Stop, "Making it…" | The control goes back to what holds, with the reason under its label |
 | Agent | Clickable example tasks that work | Live step list (tool, argument, result size) | Stop reason in words |
 | Sidebar foot | "Ready" | "Loading the list of models…" | "RCA is not answering", or what is wrong in words |

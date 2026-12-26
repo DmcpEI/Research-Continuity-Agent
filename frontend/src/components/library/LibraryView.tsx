@@ -1,19 +1,22 @@
-import { type DragEvent, type FormEvent, type Ref, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { type DragEvent, type FormEvent, type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
   type ApiFetchResult,
   type ApiIngestResult,
   type ApiSourceSummary,
+  type ReadingStatus,
   deleteSource,
   errorText,
   fetchPaper,
   ingestFile,
 } from '../../api/client';
 import { useSources } from '../../hooks/useSources';
+import { Icon } from '../Icon';
+import { PaperPage } from '../paper/PaperPage';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { DEMO_PAPERS } from './demoPapers';
-import { SourceRow, sourceTitle } from './SourceRow';
+import { SourceRow, sourceTitle, STATUS_TEXT } from './SourceRow';
 import { FILE_TYPES, kindOfFile, type SourceKind, uploadOneByOne, uploadSummary } from './uploadQueue';
 
 const KINDS: { kind: SourceKind; tab: string; one: string; empty: string }[] = [
@@ -47,12 +50,18 @@ export type LibraryActions = { chooseFiles: () => void; addDemo: () => void };
 type LibraryViewProps = {
   onSourceRemoved: (sourceId: string) => void;
   actions?: Ref<LibraryActions>;
+  /** The paper whose page is open over the list, and how to open one (null: back to the list). */
+  paperId?: string | null;
+  onOpenPaper: (sourceId: string | null) => void;
 };
 
-export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
+const STATUSES = Object.keys(STATUS_TEXT).filter(Boolean) as ReadingStatus[];
+
+export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPaper }: LibraryViewProps) {
   const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [kind, setKind] = useState<SourceKind>('paper');
   const [filter, setFilter] = useState('');
+  const [readingStatus, setReadingStatus] = useState<ReadingStatus>('');
   const [message, setMessage] = useState('');
   // Its own line: a removal or a fetch can finish while files are being added.
   const [progress, setProgress] = useState('');
@@ -70,6 +79,26 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
   const queryClient = useQueryClient();
   const { data: sources = [], isLoading, isError, refetch } = useSources();
   const openSource = sources.find(({ id }) => id === openSourceId);
+
+  // Back on the list, the focus is on the paper just left.
+  const list = useRef<HTMLDivElement>(null);
+  const lastPaper = useRef(paperId);
+  useEffect(() => {
+    if (!paperId && lastPaper.current) {
+      const titles = list.current?.querySelectorAll<HTMLElement>('[data-source]') ?? [];
+      [...titles].find(({ dataset }) => dataset.source === lastPaper.current)?.focus();
+    }
+    lastPaper.current = paperId;
+  }, [paperId]);
+
+  const handleOpen = (sourceId: string) => {
+    if (sources.find(({ id }) => id === sourceId)?.kind === 'paper') {
+      setOpenSourceId(null);
+      onOpenPaper(sourceId);
+    } else {
+      setOpenSourceId(sourceId);
+    }
+  };
 
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ['sources'] });
@@ -96,6 +125,7 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
     total = items.length,
   ) => {
     setFilter(''); // or it could hide them
+    setReadingStatus('');
     const controller = new AbortController();
     setUploadController(controller);
     try {
@@ -139,6 +169,9 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
   };
 
   const addFiles = async (files: File[]) => {
+    if (files.length > 0 && paperId) {
+      onOpenPaper(null); // what becomes of them is told on the list
+    }
     if (files.length === 0 || isAdding()) {
       return;
     }
@@ -187,6 +220,7 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
       if (fetchForm.current?.contains(document.activeElement)) {
         setKind('paper');
         setFilter('');
+        setReadingStatus('');
         fetchToggle.current?.focus();
       }
       setFetchOpen(false);
@@ -240,7 +274,8 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
     // The server deletes only RCA's own copy of an added file (step 26).
     const confirmed = window.confirm(
       `Remove “${sourceTitle(source)}” from your library?\n\nAnswers will no longer use it. ` +
-        'The copy RCA made of an added file is deleted; your own file stays where it is.',
+        'The copy RCA made of an added file is deleted; your own file stays where it is.' +
+        (source.has_notes ? '\n\nYour notes about it are deleted too.' : ''),
     );
     if (confirmed) {
       clearProblems();
@@ -257,7 +292,8 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
     return (of: SourceKind) => matching.filter((source) => kindOf(source) === of);
   }, [sources, wanted]);
   const current = KINDS.find((entry) => entry.kind === kind) ?? KINDS[0];
-  const listed = byKind(kind);
+  const isByStatus = kind === 'paper' && readingStatus !== '';
+  const listed = byKind(kind).filter((source) => !isByStatus || source.reading_status === readingStatus);
 
   const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
 
@@ -286,6 +322,7 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
       <section
         aria-label="Library"
         className={isDropTarget ? 'library is-drop-target' : 'library'}
+        hidden={paperId !== null}
       >
         <header className="library-header">
           <h1>Library</h1>
@@ -400,13 +437,29 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
               </button>
             ))}
           </div>
+          {kind === 'paper' ? (
+            <label className="library-find">
+              Reading status
+              <span className="quiet-select">
+                <select onChange={(event) => setReadingStatus(event.target.value as ReadingStatus)} value={readingStatus}>
+                  <option value="">All</option>
+                  {STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {STATUS_TEXT[status]}
+                    </option>
+                  ))}
+                </select>
+                <Icon name="down" />
+              </span>
+            </label>
+          ) : null}
           <label className="library-find">
             Find
             <input onChange={(event) => setFilter(event.target.value)} type="search" value={filter} />
           </label>
         </div>
 
-        <div className="library-list">
+        <div className="library-list" ref={list}>
           {isLoading ? <p className="library-empty">Loading your library…</p> : null}
           {isError ? (
             <p className="library-empty" role="alert">
@@ -418,7 +471,11 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
           ) : null}
           {!isLoading && !isError && listed.length === 0 ? (
             <p className="library-empty">
-              {wanted ? `No ${current.one} matches “${filter.trim()}”.` : `${current.empty} You can also drop files on this page.`}
+              {wanted
+                ? `No ${current.one} matches “${filter.trim()}”.`
+                : isByStatus
+                  ? `No paper has the reading status “${STATUS_TEXT[readingStatus]}”.`
+                  : `${current.empty} You can also drop files on this page.`}
             </p>
           ) : null}
           {!isError && listed.length > 0 ? (
@@ -426,6 +483,11 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
               <thead>
                 <tr>
                   <th scope="col">Title</th>
+                  {kind === 'paper' ? (
+                    <th className="library-reading" scope="col">
+                      Reading status
+                    </th>
+                  ) : null}
                   {kind === 'paper' ? (
                     <th className="library-number library-pages" scope="col">
                       Pages
@@ -444,7 +506,7 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
                   <SourceRow
                     key={source.id}
                     onAddFiles={() => fileInput.current?.click()}
-                    onOpen={setOpenSourceId}
+                    onOpen={handleOpen}
                     onRemove={handleRemove}
                     selected={source.id === openSourceId}
                     source={source}
@@ -455,7 +517,15 @@ export function LibraryView({ onSourceRemoved, actions }: LibraryViewProps) {
           ) : null}
         </div>
       </section>
-      {openSourceId ? (
+      {paperId ? (
+        <PaperPage
+          isLoading={isLoading}
+          key={paperId}
+          onAddFiles={() => fileInput.current?.click()}
+          onBack={() => onOpenPaper(null)}
+          paper={sources.find(({ id, kind: of }) => id === paperId && of === 'paper')}
+        />
+      ) : openSourceId ? (
         <SourcePanel
           fileMissing={openSource?.file_missing}
           onClose={() => setOpenSourceId(null)}

@@ -43,6 +43,7 @@ from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
 from rca.flows.retrieve_flow import RetrieveFlow
+from rca.flows.summary_flow import SummaryError, summarise
 from rca.llm.models import (
     agent_model_choices,
     build_llm_for_model,
@@ -84,6 +85,17 @@ class LocateRequest(BaseModel):
     text: str = Field(max_length=20_000)
     quote: str = Field(default="", max_length=20_000)
     page: int | None = Field(default=None, ge=1)
+
+
+class PaperWorkChange(BaseModel):
+    """What the user keeps about a paper; what is left out stays as it is (step 66)."""
+
+    reading_status: Literal["", "to_read", "reading", "read"] | None = None
+    notes: str | None = Field(default=None, max_length=100_000)
+
+
+class SummaryRequest(BaseModel):
+    source_id: str = Field(max_length=300)
 
 
 class RereadRequest(BaseModel):
@@ -262,6 +274,8 @@ def create_app(
                 "outdated": outdated(summary, missing),
                 "page_count": summary["metadata"].get("page_count"),
                 "pages_without_text": summary["metadata"].get("pages_without_text"),
+                "reading_status": summary["reading_status"],
+                "has_notes": summary["has_notes"],
             }
             for summary, missing in rows
         ]
@@ -923,6 +937,55 @@ def create_app(
             except (EmptyDocumentError, UnreadablePDFError) as exc:
                 raise HTTPException(status_code=422, detail=exc.for_file(path.name)) from exc
             return result.model_dump(mode="json")
+
+    def paper(source_id: str) -> str:
+        node = store.get_node(source_id)
+        if node is None or node.kind is not NodeKind.paper:
+            raise HTTPException(status_code=404, detail="This paper is not in your library.")
+        return node.id
+
+    @router.get("/paper-work/{source_id:path}")
+    def get_paper_work(source_id: str) -> dict[str, Any]:
+        """The reading status, notes and summary of a paper."""
+        return store.paper_work(paper(source_id))
+
+    @router.patch("/paper-work/{source_id:path}")
+    def change_paper_work(source_id: str, change: PaperWorkChange) -> dict[str, Any]:
+        values = change.model_dump(exclude_none=True)
+        if values and not store.keep_paper_work(paper(source_id), **values):
+            raise HTTPException(status_code=404, detail="This paper is not in your library.")
+        return store.paper_work(paper(source_id))
+
+    summaries_under_way: set[str] = set()
+    summaries_lock = threading.Lock()
+
+    @router.post("/paper-summary")
+    def write_summary(payload: SummaryRequest) -> dict[str, Any]:
+        """Write the summary of a paper with the default model, and keep it in place of the last."""
+        source_id = paper(payload.source_id)
+        with summaries_lock:
+            if source_id in summaries_under_way:
+                detail = "The summary of this paper is already being written."
+                raise HTTPException(status_code=409, detail=detail)
+            summaries_under_way.add(source_id)
+        try:
+            with scheduler.answering():
+                summary = summarise(generator.retrieve_flow, generator.llm, source_id)
+            if not store.keep_paper_work(source_id, summary=summary.model_dump_json()):
+                raise LookupError(source_id)
+        except LookupError as exc:
+            detail = "This paper was removed from your library."
+            raise HTTPException(status_code=404, detail=detail) from exc
+        except SummaryError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.warning("The summary of %s failed", source_id, exc_info=True)
+            detail = f"The summary could not be written: {_exception_message(exc)}"
+            raise HTTPException(status_code=502, detail=detail) from exc
+        finally:
+            with summaries_lock:
+                summaries_under_way.discard(source_id)
+        return summary.model_dump(mode="json")
 
     @router.get("/library/backup")
     def back_up_library() -> StreamingResponse:

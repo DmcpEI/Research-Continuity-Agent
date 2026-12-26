@@ -111,7 +111,7 @@ class Edge(BaseModel):
 
 ### SQLite schema (graph.sqlite3)
 
-Three tables plus indices:
+Four tables plus indices:
 
 ```sql
 CREATE TABLE nodes (
@@ -148,6 +148,13 @@ CREATE TABLE source_revisions (              -- append-only revision history
     UNIQUE (source_id, revision_number)
 );
 
+CREATE TABLE paper_work (                    -- what the user keeps about a paper (step 66)
+    source_id       TEXT PRIMARY KEY,        -- no row: nothing kept
+    reading_status  TEXT NOT NULL DEFAULT '', -- '' | to_read | reading | read
+    notes           TEXT NOT NULL DEFAULT '',
+    summary         TEXT                     -- JSON: fields with their statements and cited passages, model, created_at
+);
+
 CREATE INDEX idx_nodes_kind    ON nodes(kind);
 CREATE INDEX idx_edges_source  ON edges(source);
 CREATE INDEX idx_edges_target  ON edges(target);
@@ -164,6 +171,8 @@ CREATE TRIGGER nodes_ai AFTER INSERT ON nodes ...;
 CREATE TRIGGER nodes_ad AFTER DELETE ON nodes ...;
 CREATE TRIGGER nodes_au AFTER UPDATE ON nodes ...;
 ```
+
+`paper_work` stands apart from `nodes`, whose rows every new version of a paper rewrites; removing the paper deletes its row.
 
 `source_revisions` is additive: existing `nodes`/`edges` are untouched, and it is indexed on `source_id`, `file_sha256`, `content_sha256`, `ingest_name`, and `path` for identity resolution during re-ingest. Source nodes carry `latest_path` and `content_sha256` in metadata.
 

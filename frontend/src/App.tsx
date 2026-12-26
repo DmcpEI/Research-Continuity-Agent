@@ -5,7 +5,7 @@ import { ChatView } from './components/chat/ChatView';
 import { type LibraryActions, LibraryView } from './components/library/LibraryView';
 import { SettingsView } from './components/settings/SettingsView';
 import { AgentView } from './components/agent/AgentView';
-import { useConversations } from './hooks/useConversations';
+import { ConversationsContext, useConversations } from './hooks/useConversations';
 import { useStatus } from './hooks/useStatus';
 
 // Every answer changes the conversations; the other pages have nothing to redraw for it.
@@ -15,12 +15,20 @@ const Settings = memo(SettingsView);
 
 const PAGES = ['/', '/library', '/agent', '/settings'];
 
+const toLibrary = (paper: string | null) => (paper ? `/library?paper=${encodeURIComponent(paper)}` : '/library');
+
 export default function App() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { data: status } = useStatus();
   const chats = useConversations();
   const navigate = useNavigate();
   const library = useRef<LibraryActions>(null);
+  // The paper whose page is open in the Library. It stays open under the other pages.
+  const lastPaper = useRef<string | null>(null);
+  if (pathname === '/library') {
+    lastPaper.current = new URLSearchParams(search).get('paper');
+  }
+  const openPaper = useCallback((id: string | null) => navigate(toLibrary(id)), [navigate]);
   const [pickerOpen, setPickerOpen] = useState(false);
   // A task can be refused after the user has gone to another page: that page's list stays shut.
   const onTasks = useRef(false);
@@ -48,11 +56,17 @@ export default function App() {
 
   // Hidden pages stay mounted, so a running question, an upload or a filter survives a visit elsewhere.
   return (
+    <ConversationsContext.Provider value={chats}>
     <div className="app">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Sidebar chats={chats} onPickerOpenChange={setPickerOpen} pickerOpen={pickerOpen} />
+      <Sidebar
+        chats={chats}
+        libraryAt={pathname === '/library' ? undefined : toLibrary(lastPaper.current)}
+        onPickerOpenChange={setPickerOpen}
+        pickerOpen={pickerOpen}
+      />
       <main id="main" tabIndex={-1}>
         <div className="page" hidden={pathname !== '/'}>
           <ChatView
@@ -61,16 +75,22 @@ export default function App() {
             // The file chooser opens only within the press itself, so not from the page shown next.
             onAddDemo={() => {
               library.current?.addDemo();
-              navigate('/library');
+              openPaper(null);
             }}
             onAddFiles={() => {
               library.current?.chooseFiles();
-              navigate('/library');
+              openPaper(null);
             }}
+            onOpenPaper={openPaper}
           />
         </div>
         <div className="page" hidden={pathname !== '/library'}>
-          <Library actions={library} onSourceRemoved={chats.forgetSource} />
+          <Library
+            actions={library}
+            onOpenPaper={openPaper}
+            onSourceRemoved={chats.forgetSource}
+            paperId={lastPaper.current}
+          />
         </div>
         <div className="page" hidden={pathname !== '/agent'}>
           <Tasks onModelRefused={openPicker} />
@@ -80,5 +100,6 @@ export default function App() {
         </div>
       </main>
     </div>
+    </ConversationsContext.Provider>
   );
 }

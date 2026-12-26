@@ -1778,9 +1778,169 @@ button.note-number {
 
 /* With a source open beside it, the title keeps the room. */
 @container (max-width: 480px) {
-  .library-list :is(.library-date, .library-pages) {
+  .library-list :is(.library-date, .library-pages, .library-reading) {
     display: none;
   }
+}
+
+.library[hidden] {
+  display: none;
+}
+
+.library-find .quiet-select {
+  color: var(--text);
+}
+
+.library-reading {
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+/* A paper of the library: what is kept about it, beside the paper. */
+.paper {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--s-4) var(--s-6) var(--s-12);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.paper-column {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.paper-back {
+  margin-left: calc(-1 * var(--s-2));
+}
+
+.paper h1 {
+  margin: var(--s-2) 0 0;
+  font-size: var(--fs-lg);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.paper h1:focus {
+  outline: none; /* it only tells where the page starts */
+}
+
+.paper h2 {
+  margin: var(--s-8) 0 var(--s-3);
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-read);
+}
+
+.paper-facts,
+.paper-empty {
+  margin: var(--s-1) 0 var(--s-3);
+  color: var(--text-2);
+}
+
+.paper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  margin-top: var(--s-4);
+}
+
+.paper-summary {
+  margin: 0;
+}
+
+.paper-summary dt {
+  margin-top: var(--s-4);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.paper-summary > :first-child dt {
+  margin-top: 0;
+}
+
+.paper-summary dd {
+  margin: var(--s-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.paper-summary .chip-button {
+  min-height: 24px;
+  margin-right: var(--s-1);
+  white-space: nowrap;
+}
+
+.paper-summary + .paper-empty {
+  margin-top: var(--s-4);
+}
+
+.paper textarea {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-read);
+  field-sizing: content; /* grows with the text where the browser can; else it scrolls */
+  resize: vertical;
+}
+
+.paper-notes-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-4);
+  margin-top: var(--s-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.paper-notes-foot .is-problem {
+  color: var(--danger);
+}
+
+.paper-questions {
+  margin: 0 calc(-1 * var(--s-2));
+  padding: 0;
+  list-style: none;
+}
+
+.paper-questions button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--s-1) var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paper-questions button:hover {
+  background: var(--raised);
+}
+
+.paper-questions span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.paper-questions small {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 
 .settings {

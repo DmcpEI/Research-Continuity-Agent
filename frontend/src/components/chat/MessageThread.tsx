@@ -224,6 +224,7 @@ export function MessageThread({
           <section
             aria-label={question ? 'Question and answer' : undefined}
             className="turn"
+            id={`turn-${id}`}
             key={id}
             ref={index === turns.length - 1 ? lastTurnRef : undefined}
           >

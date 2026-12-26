@@ -19,7 +19,7 @@ function renderLibrary(fetchReply: Reply) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <LibraryView onSourceRemoved={() => undefined} />
+      <LibraryView onOpenPaper={vi.fn()} onSourceRemoved={() => undefined} />
     </QueryClientProvider>,
   );
   return calls;

@@ -9,7 +9,7 @@ export function AskPage({ defaultAnswerLength }: { defaultAnswerLength?: AnswerL
   const chats = useConversations();
   return (
     <MemoryRouter>
-      <button onClick={chats.startNew} type="button">
+      <button onClick={() => chats.startNew()} type="button">
         New question
       </button>
       <button onClick={() => chats.forgetSource('src:pdf/gone')} type="button">

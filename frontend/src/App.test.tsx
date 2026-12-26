@@ -13,13 +13,23 @@ const source = (id: string, title: string) => ({
   content_sha256: null,
   latest_revision_created_at: null,
 });
-const sources = [source('src:pdf/a', 'Paper A'), source('src:pdf/b', 'Paper B')];
+const note = (id: string, title: string) => ({ ...source(id, title), kind: 'note' });
+const sources = [
+  source('src:pdf/a', 'Paper A'),
+  source('src:pdf/b', 'Paper B'),
+  note('src:note/a', 'Note A'),
+  note('src:note/b', 'Note B'),
+];
 
 function renderApp(path: string) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      const body = url === '/api/sources' ? sources : url.startsWith('/api/source-pages/') ? { pages: [], found: [] } : {};
+      const body = url === '/api/sources' ? sources : url.startsWith('/api/source-pages/')
+          ? { pages: [], found: [] }
+          : url.startsWith('/api/source-text/')
+            ? { text: 'We met.' }
+            : {};
       return new Response(JSON.stringify(init?.method === 'DELETE' ? {} : body), { status: 200 });
     }),
   );
@@ -74,14 +84,15 @@ describe('App without the graph (step 56)', () => {
   it('gives the keyboard back to the page when the opened row is no longer listed', async () => {
     const user = userEvent.setup();
     renderApp('/library');
-    await user.click(await screen.findByRole('button', { name: 'Paper A' }));
-    await user.click(screen.getByRole('button', { name: 'Notes 0' }));
+    await user.click(await screen.findByRole('button', { name: 'Notes 2' }));
+    await user.click(screen.getByRole('button', { name: 'Note A' }));
+    await user.click(screen.getByRole('button', { name: 'Papers 2' }));
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     expect(screen.getByRole('main')).toHaveFocus();
 
-    await user.click(screen.getByRole('button', { name: 'Papers 2' }));
+    await user.click(screen.getByRole('button', { name: 'Notes 2' }));
     (document.activeElement as HTMLElement).blur();
-    fireEvent.click(screen.getByRole('button', { name: 'Paper A' })); // a click that gives no focus
+    fireEvent.click(screen.getByRole('button', { name: 'Note A' })); // a click that gives no focus
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     expect(screen.getByRole('main')).toHaveFocus();
   });
@@ -91,20 +102,20 @@ describe('App without the graph (step 56)', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderApp('/library');
 
-    await user.click(await screen.findByRole('button', { name: 'Paper A' }));
+    await user.click(await screen.findByRole('button', { name: 'Notes 2' }));
+    await user.click(screen.getByRole('button', { name: 'Note A' }));
     const panel = screen.getByRole('complementary', { name: 'Source' });
-    expect(within(panel).getByRole('region', { name: 'Pages' })).toBeInTheDocument();
-    expect(within(panel).getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', expect.stringContaining('/src:pdf/a/pdf'));
+    expect(within(panel).getByText('Note A')).toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Close source' }));
     expect(screen.queryByRole('complementary', { name: 'Source' })).not.toBeInTheDocument();
 
     const removeRow = (title: string) => user.click(screen.getByRole('button', { name: `Remove “${title}”` }));
-    await user.click(screen.getByRole('button', { name: 'Paper A' }));
-    await removeRow('Paper B');
-    await screen.findByText('Removed “Paper B”.');
-    expect(screen.getByRole('region', { name: 'Pages' })).toBeInTheDocument(); // another paper was removed
-    await removeRow('Paper A');
-    await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Note A' }));
+    await removeRow('Note B');
+    await screen.findByText('Removed “Note B”.');
+    expect(screen.getByRole('complementary', { name: 'Source' })).toBeInTheDocument(); // another one was removed
+    await removeRow('Note A');
+    await vi.waitFor(() => expect(screen.queryByRole('complementary', { name: 'Source' })).not.toBeInTheDocument());
   });
 });

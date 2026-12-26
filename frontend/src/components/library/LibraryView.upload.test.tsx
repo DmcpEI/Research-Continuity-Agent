@@ -25,7 +25,7 @@ function renderLibrary(reply: (name: string) => Response) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { container } = render(
     <QueryClientProvider client={client}>
-      <LibraryView onSourceRemoved={() => undefined} />
+      <LibraryView onOpenPaper={vi.fn()} onSourceRemoved={() => undefined} />
     </QueryClientProvider>,
   );
   const input = container.querySelector('input[type="file"]') as HTMLInputElement;

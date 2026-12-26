@@ -1,4 +1,4 @@
-import { type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, type SetStateAction, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Message, MessagesByConversation } from './useChat';
 import type { AnswerLength } from '../api/client';
 import { ANSWER_LENGTHS } from '../components/chat/answerLength';
@@ -177,10 +177,10 @@ export function useConversations() {
     setState((previous) => ({ ...previous, activeConversationId: id }));
   };
 
-  /** Opens an empty conversation, reusing one that has no messages yet. */
-  const startNew = () => {
+  /** Opens an empty conversation, reusing one that has no messages yet; asked only of `sourceIds`. */
+  const startNew = (sourceIds?: string[]) => {
     setDeleted([]);
-    const fresh = makeConversation();
+    const fresh = { ...makeConversation(), sourceIds };
     const empty = conversations.find(({ messageCount }) => messageCount === 0);
     setState((previous) => ({
       ...previous,
@@ -312,3 +312,14 @@ export function useConversations() {
 }
 
 export type Conversations = ReturnType<typeof useConversations>;
+
+/** For a page that is not drawn again with every answer (App.tsx), and still lists questions. */
+export const ConversationsContext = createContext<Conversations | null>(null);
+
+export function useSharedConversations(): Conversations {
+  const chats = useContext(ConversationsContext);
+  if (!chats) {
+    throw new Error('No conversations are shared here');
+  }
+  return chats;
+}

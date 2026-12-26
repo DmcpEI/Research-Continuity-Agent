@@ -10,6 +10,8 @@ type SidebarProps = {
   chats: Conversations;
   pickerOpen: boolean;
   onPickerOpenChange: (open: boolean) => void;
+  /** Where the Library was left: a paper open there is open again. */
+  libraryAt?: string;
 };
 
 const PAGES = [
@@ -19,7 +21,7 @@ const PAGES = [
   { to: '/settings', name: 'Settings' },
 ];
 
-export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps) {
+export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt }: SidebarProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { data: status, isError } = useStatus();
@@ -32,7 +34,7 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange }: SidebarProps)
       <p className="sidebar-name">RCA</p>
       <nav aria-label="Pages">
         {PAGES.map(({ to, name }) => (
-          <NavLink end key={to} to={to}>
+          <NavLink end key={to} to={(to === '/library' && libraryAt) || to}>
             {name}
           </NavLink>
         ))}

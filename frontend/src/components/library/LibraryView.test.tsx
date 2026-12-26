@@ -43,7 +43,7 @@ function show(sources: ApiSourceSummary[], answer: (url: string, init?: RequestI
   const onSourceRemoved = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <LibraryView onSourceRemoved={onSourceRemoved} />
+      <LibraryView onOpenPaper={vi.fn()} onSourceRemoved={onSourceRemoved} />
     </QueryClientProvider>,
   );
   return { calls, onSourceRemoved, user: userEvent.setup() };
@@ -93,17 +93,6 @@ describe('The Library page (step 61d)', () => {
     const choose = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
     await user.click(screen.getByRole('button', { name: 'Add the PDF of “Crates for Fresh Produce” again' }));
     expect(choose).toHaveBeenCalledOnce();
-  });
-
-  it('shows the text RCA kept when the PDF is gone, and no link to it', async () => {
-    const { user } = show(LIBRARY, (url) =>
-      url.startsWith('/api/source-text/') ? json({ text: 'Crates were washed.' }) : json({}, 404),
-    );
-    await user.click(await screen.findByRole('button', { name: 'Crates for Fresh Produce' }));
-    expect(await screen.findByText('Crates were washed.')).toBeInTheDocument();
-    expect(screen.getByText(/This is the text RCA kept/)).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Open PDF' })).not.toBeInTheDocument();
   });
 
   it('removes a source after asking, says so, and keeps the keyboard on the page', async () => {
@@ -237,13 +226,40 @@ describe('The Library page (step 61d)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => (up ? json(LIBRARY) : json({}, 500))));
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <LibraryView onSourceRemoved={vi.fn()} />
+        <LibraryView onOpenPaper={vi.fn()} onSourceRemoved={vi.fn()} />
       </QueryClientProvider>,
     );
     expect(await screen.findByRole('alert')).toHaveTextContent('Your library could not be loaded.');
     up = true;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Bag All You Need')).toBeInTheDocument();
+  });
+
+  it('shows the papers with one reading status, and drops that choice when files are added', async () => {
+    const papers = [
+      source('src:pdf/bags', 'Bags', 'paper', { reading_status: 'to_read' }),
+      source('src:pdf/crates', 'Crates', 'paper', { reading_status: 'read' }),
+      source('src:pdf/old', 'From an older server', 'paper'),
+    ];
+    const { user } = show(papers, () => json({ source_id: 'src:pdf/x', ingest_status: 'created' }));
+    const status = await screen.findByRole('combobox', { name: 'Reading status' });
+    expect(within(await screen.findByRole('row', { name: /^Bags/ })).getByRole('cell', { name: 'To read' })).toBeInTheDocument();
+    await user.selectOptions(status, 'Read');
+    expect(titles()).toEqual(['Crates']);
+    await user.selectOptions(status, 'Reading');
+    expect(screen.getByText('No paper has the reading status “Reading”.')).toBeInTheDocument();
+    fireEvent.drop(screen.getByRole('region', { name: 'Library' }), {
+      dataTransfer: { types: ['Files'], files: [new File(['x'], 'x.pdf')] },
+    });
+    await waitFor(() => expect(titles()).toHaveLength(3));
+  });
+
+  it('says that the notes about a paper go with it, only when there are some', async () => {
+    const { user } = show([source('src:pdf/a', 'With', 'paper', { has_notes: true }), source('src:pdf/b', 'Without', 'paper')]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await user.click(await screen.findByRole('button', { name: 'Remove “With”' }));
+    await user.click(screen.getByRole('button', { name: 'Remove “Without”' }));
+    expect(confirm.mock.calls.map(([text]) => String(text).includes('Your notes about it are deleted too.'))).toEqual([true, false]);
   });
 
   it('opens and closes the form for an identifier by keyboard', async () => {

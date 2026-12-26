@@ -424,8 +424,11 @@ class GraphStore:
                     EXISTS (
                         SELECT 1 FROM source_revisions AS r
                         WHERE r.revision_id = json_extract(n.metadata, '$.current_revision_id')
-                    ) AS revision_committed
+                    ) AS revision_committed,
+                    w.reading_status,
+                    w.notes
                 FROM nodes AS n
+                LEFT JOIN paper_work AS w ON w.source_id = n.id
                 -- Not a chunk, written as two ranges so idx_nodes_kind is used: != scans every
                 -- node, chunk text included (550 MB at 2,492 papers).
                 WHERE n.kind < 'chunk' OR n.kind > 'chunk'
@@ -452,6 +455,8 @@ class GraphStore:
                     # As source_is_incomplete: names a revision that has no row.
                     "incomplete": bool(metadata.get("current_revision_id"))
                     and not row["revision_committed"],
+                    "reading_status": row["reading_status"] or "",
+                    "has_notes": bool((row["notes"] or "").strip()),
                 }
             )
         return summaries
@@ -599,8 +604,38 @@ class GraphStore:
                 "DELETE FROM source_revisions WHERE source_id = ?",
                 (source_id,),
             )
+            connection.execute("DELETE FROM paper_work WHERE source_id = ?", (source_id,))
 
         return chunk_ids
+
+    def paper_work(self, source_id: str) -> dict[str, Any]:
+        """The reading status, notes and summary kept of a paper; empty ones when there are none."""
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT reading_status, notes, summary FROM paper_work WHERE source_id = ?",
+                (source_id,),
+            ).fetchone()
+        return {
+            "reading_status": row["reading_status"] if row else "",
+            "notes": row["notes"] if row else "",
+            "summary": json.loads(row["summary"]) if row and row["summary"] else None,
+        }
+
+    def keep_paper_work(self, source_id: str, **values: str) -> bool:
+        """Set any of reading_status, notes and summary (JSON), leaving the others. False when the
+        source is not in the library: it can be removed while its summary is being written."""
+        names = list(values)
+        if not names or not set(names) <= {"reading_status", "notes", "summary"}:
+            raise ValueError(f"not kept about a paper: {names}")
+        with self.connect() as connection:
+            kept = connection.execute(
+                f"INSERT INTO paper_work (source_id, {', '.join(names)}) "
+                f"SELECT id, {', '.join('?' * len(names))} FROM nodes WHERE id = ? "
+                "ON CONFLICT (source_id) DO UPDATE SET "
+                + ", ".join(f"{name} = excluded.{name}" for name in names),
+                (*values.values(), source_id),
+            )
+        return kept.rowcount > 0
 
     @staticmethod
     def _escape_like(token: str) -> str:

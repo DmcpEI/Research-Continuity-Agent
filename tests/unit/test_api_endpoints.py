@@ -1916,6 +1916,8 @@ def _varied_library(store: GraphStore, tmp_path: Path, papers: int) -> None:
             store.insert_source_revision(revision)
             if n % 5 in (0, 3, 4):
                 store.set_metadata_field(source_id, "current_revision_id", revision.revision_id)
+        if n % 4 == 1:
+            store.keep_paper_work(source_id, reading_status="read", notes="Good" if n > 4 else "")
     store.upsert_node(Node(id="src:note/idea", kind=NodeKind.note, title="Idea", metadata={}))
 
 
@@ -1946,6 +1948,8 @@ def _sources_the_slow_way(store: GraphStore) -> list[dict]:
                 "outdated": False,
                 "page_count": metadata.get("page_count"),
                 "pages_without_text": metadata.get("pages_without_text"),
+                "reading_status": store.paper_work(row["id"])["reading_status"],
+                "has_notes": bool(store.paper_work(row["id"])["notes"]),
             }
         )
     return expected

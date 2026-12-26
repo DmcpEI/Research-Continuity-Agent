@@ -1,0 +1,277 @@
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import {
+  type ApiPaperWork,
+  type ApiSourceSummary,
+  changePaperWork,
+  errorText,
+  getPaperWork,
+  type ReadingStatus,
+} from '../../api/client';
+import { useSharedConversations } from '../../hooks/useConversations';
+import { useIsWide } from '../../hooks/useIsWide';
+import { Icon } from '../Icon';
+import { sourceTitle, STATUS_TEXT } from '../library/SourceRow';
+import type { OpenPassage } from '../viewer/openPassage';
+import { SourcePanel } from '../viewer/SourcePanel';
+import { PaperSummary } from './PaperSummary';
+import { paperWorkKey, toDay } from './paperWork';
+import { type AskedQuestion, questionsAbout } from './questionsAbout';
+import { useNotes } from './useNotes';
+
+type PaperPageProps = {
+  /** Not there when the library has no such paper, or is still loading. */
+  paper?: ApiSourceSummary;
+  isLoading: boolean;
+  onBack: () => void;
+  onAddFiles: () => void;
+};
+
+/** A paper of the library: what is kept about it, with the paper itself beside it. */
+export function PaperPage({ paper, isLoading, onBack, onAddFiles }: PaperPageProps) {
+  if (paper) {
+    return <OpenPaper onAddFiles={onAddFiles} onBack={onBack} paper={paper} />;
+  }
+  return (
+    <section aria-label="Paper" className="paper">
+      <BackButton onBack={onBack} />
+      <p className="library-empty">{isLoading ? 'Loading…' : 'This paper is not in your library.'}</p>
+    </section>
+  );
+}
+
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button className="text-button paper-back" onClick={onBack} type="button">
+      <Icon name="back" />
+      Library
+    </button>
+  );
+}
+
+function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onBack: () => void; onAddFiles: () => void }) {
+  const { id } = paper;
+  const title = sourceTitle(paper);
+  const chats = useSharedConversations();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const isWide = useIsWide();
+  // Beside the page where there is room, until it is opened or closed by hand.
+  const [readerChoice, setReaderOpen] = useState<boolean>();
+  const isReaderOpen = readerChoice ?? isWide;
+  const [passage, setPassage] = useState<OpenPassage>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+
+  const { data: work, isError, refetch } = useQuery({ queryKey: paperWorkKey(id), queryFn: () => getPaperWork(id) });
+
+  /** Shows what was kept, here and in the list, without asking the server for either again. */
+  const noteKept = (change: Partial<ApiPaperWork>) => {
+    queryClient.setQueryData<ApiPaperWork>(paperWorkKey(id), (now) => now && { ...now, ...change });
+    const { reading_status, notes } = change;
+    queryClient.setQueryData<ApiSourceSummary[]>(['sources'], (now) =>
+      now?.map((source) =>
+        source.id === id
+          ? {
+              ...source,
+              ...(reading_status === undefined ? {} : { reading_status }),
+              ...(notes === undefined ? {} : { has_notes: notes.trim() !== '' }),
+            }
+          : source,
+      ),
+    );
+  };
+
+  const statusChange = useMutation({
+    scope: { id: `status-${id}` }, // one after the other: the last choice is the one kept
+    mutationFn: (reading_status: ReadingStatus) => changePaperWork(id, { reading_status }),
+    onSuccess: (_kept, reading_status) => noteKept({ reading_status }),
+  });
+  const status = statusChange.isPending ? statusChange.variables : work?.reading_status;
+
+  const facts = [
+    paper.page_count ? `${paper.page_count} page${paper.page_count === 1 ? '' : 's'}` : '',
+    paper.added_at && !Number.isNaN(Date.parse(paper.added_at)) ? `added ${toDay(paper.added_at)}` : '',
+  ].filter(Boolean);
+
+  const ask = () => {
+    flushSync(() => {
+      chats.startNew([id]);
+      navigate('/');
+    });
+    document.getElementById('question')?.focus();
+  };
+
+  const openQuestion = ({ conversationId, messageId }: AskedQuestion) => {
+    flushSync(() => {
+      chats.select(conversationId);
+      navigate('/');
+    });
+    document.getElementById(`turn-${messageId}`)?.scrollIntoView({ block: 'start' });
+    document.getElementById('main')?.focus({ preventScroll: true });
+  };
+
+  return (
+    <>
+      <section aria-label="Paper" className="paper">
+        <div className="paper-column">
+          <BackButton onBack={onBack} />
+          <h1 ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
+          {facts.length > 0 ? <p className="paper-facts">{facts.join(', ')}</p> : null}
+          {paper.file_missing ? (
+            <p className="library-warning">
+              The PDF is not where RCA read it. Answers still use its text.{' '}
+              <button className="chip-button" onClick={onAddFiles} type="button">
+                Add the PDF again
+              </button>
+            </p>
+          ) : null}
+          <div className="paper-actions">
+            <button className="main-button" onClick={ask} type="button">
+              Ask about this paper
+            </button>
+            {isReaderOpen ? null : (
+              <button className="plain-button" onClick={() => setReaderOpen(true)} type="button">
+                Read the paper
+              </button>
+            )}
+            {work ? (
+              <label className="library-find">
+                Reading status
+                <span className="quiet-select">
+                  <select
+                    onChange={(event) => statusChange.mutate(event.target.value as ReadingStatus)}
+                    value={status ?? ''}
+                  >
+                    {Object.entries(STATUS_TEXT).map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="down" />
+                </span>
+              </label>
+            ) : null}
+          </div>
+          {statusChange.isError ? (
+            <p className="library-problem" role="alert">
+              {`The reading status was not saved: ${errorText(statusChange.error)}`}
+            </p>
+          ) : null}
+
+          {isError ? (
+            <p className="library-problem" role="alert">
+              Your notes and the summary could not be loaded.{' '}
+              <button className="plain-button" onClick={() => void refetch()} type="button">
+                Try again
+              </button>
+            </p>
+          ) : null}
+          {work ? (
+            <>
+              <PaperSummary
+                onOpenPassage={(next) => {
+                  setPassage(next);
+                  setReaderOpen(true);
+                }}
+                sourceId={id}
+                summary={work.summary}
+              />
+              <Notes kept={work.notes} onSaved={(notes) => noteKept({ notes })} sourceId={id} />
+            </>
+          ) : null}
+          <Questions
+            onOpen={openQuestion}
+            questions={questionsAbout(id, chats.conversations, chats.messagesByConversation)}
+          />
+        </div>
+      </section>
+      {isReaderOpen ? (
+        <SourcePanel
+          fileMissing={paper.file_missing}
+          onClose={() => {
+            setReaderOpen(false);
+            setPassage(undefined);
+          }}
+          passage={passage}
+          sourceId={id}
+          title={title}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Notes({ sourceId, kept, onSaved }: { sourceId: string; kept: string; onSaved: (notes: string) => void }) {
+  const { text, type, save, saving } = useNotes(sourceId, kept, onSaved);
+  return (
+    <section aria-labelledby="paper-notes">
+      <h2 id="paper-notes">My notes</h2>
+      <textarea
+        aria-describedby="paper-notes-help"
+        aria-labelledby="paper-notes"
+        maxLength={100_000}
+        onBlur={() => void save()}
+        onChange={(event) => type(event.target.value)}
+        placeholder="What matters in this paper for your work?"
+        rows={5}
+        value={text}
+      />
+      <div className="paper-notes-foot" id="paper-notes-help">
+        <span>Kept in your library. Answers do not use them.</span>
+        <span role="status">
+          {saving?.state === 'saved' ? 'Saved' : saving?.state === 'saving' ? 'Saving…' : ''}
+          {saving?.state === 'failed' ? (
+            <span className="is-problem">
+              {`Not saved: ${saving.reason} `}
+              <button className="chip-button" onClick={() => void save()} type="button">
+                Try again
+              </button>
+            </span>
+          ) : null}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+const FIRST = 5;
+
+function Questions({ questions, onOpen }: { questions: AskedQuestion[]; onOpen: (question: AskedQuestion) => void }) {
+  const [isWhole, setWhole] = useState(false);
+  return (
+    <section aria-labelledby="paper-questions">
+      <h2 id="paper-questions">Questions about it</h2>
+      {questions.length === 0 ? (
+        <p className="paper-empty">
+          None yet. Questions asked of this paper, or answered with a passage of it, are listed here.
+        </p>
+      ) : (
+        <ul className="paper-questions">
+          {(isWhole ? questions : questions.slice(0, FIRST)).map((question) => (
+            <li key={`${question.conversationId} ${question.messageId}`}>
+              <button onClick={() => onOpen(question)} type="button">
+                <span>{question.text}</span>
+                <small>
+                  {[question.isRefused ? 'not answered' : '', Number.isNaN(question.at.getTime()) ? '' : toDay(question.at)]
+                    .filter(Boolean)
+                    .join(', ')}
+                </small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!isWhole && questions.length > FIRST ? (
+        <button className="text-button" onClick={() => setWhole(true)} type="button">
+          {`Show all ${questions.length}`}
+        </button>
+      ) : null}
+    </section>
+  );
+}

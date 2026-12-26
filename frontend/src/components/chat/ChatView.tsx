@@ -22,9 +22,10 @@ type ChatViewProps = {
   /** The two ways to start an empty library. */
   onAddFiles?: () => void;
   onAddDemo?: () => void;
+  onOpenPaper?: (sourceId: string) => void;
 };
 
-export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: ChatViewProps) {
+export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, onOpenPaper }: ChatViewProps) {
   const { active, pendingConversationId, openSource, openSourceId } = chats;
   const { data: sources, isSuccess: sourcesLoaded } = useSources();
 
@@ -192,6 +193,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
           isOverPassages={hasPanel}
           key={active.id} // each conversation opens beside its paper, not under it
           onClose={() => openSource(null)}
+          onOpenPage={openTitle && onOpenPaper ? () => onOpenPaper(openSourceId) : undefined}
           passage={cited?.sourceId === openSourceId ? cited.passage : undefined}
           sourceId={openSourceId}
           title={openTitle && displayTitle(openTitle)}

@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS source_revisions (
     UNIQUE (source_id, revision_number)
 );
 
+-- What the user keeps about a paper, and the summary they asked for (step 66). Not in `nodes`:
+-- reading the file again writes that row anew.
+CREATE TABLE IF NOT EXISTS paper_work (
+    source_id TEXT PRIMARY KEY,
+    reading_status TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    summary TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);
 CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source);
 CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target);

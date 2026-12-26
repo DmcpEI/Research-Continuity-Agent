@@ -2854,3 +2854,32 @@ without the title) gave the same passages before and after. One question can dif
 is approximate.
 
 Measured with one-off scripts on `eval/run_qasper.py`'s functions. `tests/integration/test_chosen_sources.py` checks the promise on every run.
+
+## Summary of a paper (step 66)
+
+Can the small default model (`qwen3.5:4b`) summarise a paper so that each statement stands on a passage of it? Every statement was read against the
+passages it cites, by one reader. A statement counts as supported only when those passages say all of it. The bar, set beforehand: at least 95% supported,
+problem and approach never empty, at most 30 seconds.
+
+| | Papers | Statements | Supported | Time per paper |
+|---|---|---|---|---|
+| First version | 14 | 126 | 119 (94.4%) | 20 to 29 s |
+| **Shipped, on papers not used before** | **13** | **122** | **118 (96.7%)** | **20 to 31 s** |
+
+The first version missed the bar. Two things were changed: a number below zero is now looked for in the passages too (a "-0.681" had been cited to the passage before
+the right one), and the model is told to keep what a number or comparison is about. The second row was then measured on the 13 other papers of the library, so it is not the
+same test as the first; the difference between the rows is no proof that the changes helped. The 31 s was one paper, while tests ran on the same computer.
+
+What still goes wrong, in both runs:
+- **A right number given to the wrong thing**, mostly from tables: "100% executability on long-horizon tasks", where the table has 100% for simple tasks and 86.6% for long ones;
+  "86.3% for GLS", which is the row of MTA. The check cannot see this: the number is in the passage.
+- **A comparison the passage does not make**, or one made stronger: "beats finetuned models" for "even beats", on every task.
+- Limits of earlier work listed as limits of the paper (once in 122).
+
+So the page says under each summary that it can misread, and every statement opens on its page.
+
+What was tried first, on 8 papers: a separate question for each field took 30 to 38 s and gave limits and problems of other methods as the paper's own; one call for all fields
+took 12 to 20 s and left a field empty when nothing was stated. The passages the model names are only a hint: it often names the one before or after, so taking them as given dropped true statements.
+A statement is left out when no passages hold its numbers and half its words; that happened to 5 of 131 and 1 of 123, most of them true.
+
+Measured with one-off scripts on `rca/flows/summary_flow.py`; `tests/unit/test_summary_flow.py` checks the rules.

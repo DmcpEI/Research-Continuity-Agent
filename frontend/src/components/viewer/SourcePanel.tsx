@@ -16,10 +16,12 @@ type SourcePanelProps = {
   /** The passages of the answer are behind it: closing goes back to them. */
   isOverPassages?: boolean;
   onClose: () => void;
+  /** Goes to the page of this paper; not given there, or for what has no page. */
+  onOpenPage?: () => void;
 };
 
 /** The open source beside the chat or the library. */
-export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose }: SourcePanelProps) {
+export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose, onOpenPage }: SourcePanelProps) {
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper && !fileMissing, passage);
   const [isFullWidth, setIsFullWidth] = useState(false);
@@ -67,6 +69,17 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
           <span className="source-panel-title" title={title}>
             {title ?? 'Source'}
           </span>
+          {isPaper && onOpenPage ? (
+            <button
+              aria-label="Notes and summary"
+              className="icon-button"
+              onClick={onOpenPage}
+              title="Notes and summary of this paper"
+              type="button"
+            >
+              <Icon name="page" />
+            </button>
+          ) : null}
           {isPaper && !fileMissing && !(place instanceof Error) ? (
             <a
               aria-label="Open PDF"

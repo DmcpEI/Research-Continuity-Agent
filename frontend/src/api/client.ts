@@ -100,7 +100,24 @@ export type ApiSourceSummary = {
   pages_without_text?: number | null;
   // Read by another version of the PDF reader, with its PDF still there (step 62).
   outdated?: boolean;
+  // What the user keeps about a paper (step 66); absent from older servers.
+  reading_status?: ReadingStatus;
+  has_notes?: boolean;
 };
+
+/** '' is none. */
+export type ReadingStatus = '' | 'to_read' | 'reading' | 'read';
+
+export type ApiStatement = { text: string; passages: ApiCitedPassage[] };
+
+export type ApiPaperSummary = {
+  // problem, approach, evaluation, results, limitations; an empty one is not stated.
+  fields: Record<string, ApiStatement[]>;
+  model: string;
+  created_at: string;
+};
+
+export type ApiPaperWork = { reading_status: ReadingStatus; notes: string; summary: ApiPaperSummary | null };
 
 export type ApiRevision = {
   revision_id: string;
@@ -375,6 +392,36 @@ export async function rereadSource(sourceId: string): Promise<ApiIngestResult> {
     body: JSON.stringify({ source_id: sourceId }),
   });
   return parseJson<ApiIngestResult>(response);
+}
+
+/** The reading status, notes and summary of a paper. */
+export async function getPaperWork(sourceId: string): Promise<ApiPaperWork> {
+  return parseJson<ApiPaperWork>(await fetch(`/api/paper-work/${sourceId}`));
+}
+
+export async function changePaperWork(
+  sourceId: string,
+  change: Partial<Pick<ApiPaperWork, 'reading_status' | 'notes'>>,
+): Promise<ApiPaperWork> {
+  const body = JSON.stringify(change);
+  const response = await fetch(`/api/paper-work/${sourceId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    // So the last words are still sent when the page closes; browsers refuse it for long texts.
+    keepalive: body.length < 20_000,
+  });
+  return parseJson<ApiPaperWork>(response);
+}
+
+/** Has the default model write the summary of a paper; the server keeps it. */
+export async function writeSummary(sourceId: string): Promise<ApiPaperSummary> {
+  const response = await fetch('/api/paper-summary', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source_id: sourceId }),
+  });
+  return parseJson<ApiPaperSummary>(response);
 }
 
 /** The library and the settings as one zip file. */
