@@ -411,6 +411,16 @@ class GraphStore:
                         ORDER BY r.ingest_status = 'unchanged', r.revision_number DESC
                         LIMIT 1
                     ) AS text_extractor,
+                    -- The source last read from its file: another paper may have been saved there.
+                    (
+                        SELECT r.source_id FROM source_revisions AS r
+                        WHERE r.path = COALESCE(
+                            json_extract(n.metadata, '$.latest_path'),
+                            json_extract(n.metadata, '$.path')
+                        )
+                        ORDER BY r.created_at DESC, r.revision_number DESC
+                        LIMIT 1
+                    ) AS file_owner,
                     EXISTS (
                         SELECT 1 FROM source_revisions AS r
                         WHERE r.revision_id = json_extract(n.metadata, '$.current_revision_id')
@@ -438,6 +448,7 @@ class GraphStore:
                     "latest_revision_created_at": (
                         datetime.fromisoformat(created).isoformat() if created else None
                     ),
+                    "file_is_anothers": row["file_owner"] not in (None, row["id"]),
                     # As source_is_incomplete: names a revision that has no row.
                     "incomplete": bool(metadata.get("current_revision_id"))
                     and not row["revision_committed"],

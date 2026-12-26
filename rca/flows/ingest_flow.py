@@ -442,6 +442,12 @@ class IngestFlow:
         def is_now(revision: SourceRevision, same_name: bool) -> bool:
             return self._is_same_document(revision, source_path, kind, text_hashes, same_name)
 
+        if own is not None and kind != "pdf" and _is_upload(source_path):
+            # A browser does not say which folder it is from: of the files of this name, it is the
+            # one that has this text.
+            same = same_text(lambda revision: is_now(revision, True))
+            source_id = same[0].source_id if same is not None else source_id
+
         if source_id is not None:
             # Only compared with its own source: another note may have said the same, and this
             # file's text still belongs here.
@@ -506,24 +512,7 @@ class IngestFlow:
                 )
             if self.graph_store.list_source_revisions(candidate):
                 continue
-            # From before revisions were kept, or its first ingest failed: only the entry says
-            # which file it was.
-            seen_at = existing.metadata.get("latest_path") or existing.metadata.get("path")
-            if (
-                not isinstance(seen_at, str)
-                or existing.metadata.get("content_sha256") in text_hashes
-                or (
-                    _file_name(seen_at) == _file_name(source_path)
-                    and (
-                        _is_same_file(seen_at, source_path, by_name=kind != "pdf")
-                        or _is_gone(seen_at)
-                        or (
-                            not os.path.exists(seen_at)
-                            and _is_version_of(texts, self._text_of(candidate))
-                        )
-                    )
-                )
-            ):
+            if self._is_unrevised_source_of(existing, source_path, kind, text_hashes, texts):
                 return ResolvedSource(
                     source_id=candidate,
                     ingest_status=IngestStatus.updated,
@@ -531,6 +520,35 @@ class IngestFlow:
                     record_revision=True,
                 )
         raise AssertionError("unreachable: the numbers do not end")
+
+    def _is_unrevised_source_of(
+        self,
+        source: Node,
+        source_path: Path,
+        kind: str,
+        text_hashes: tuple[str, ...],
+        texts: tuple[str, ...],
+    ) -> bool:
+        """Whether a source from before revisions were kept, or whose first ingest failed, is this
+        file's: only its entry says which file it was."""
+        stored = self._text_of(source.id)
+        is_same_text = (
+            source.metadata.get("content_sha256") in text_hashes
+            or self._content_sha256(stored) in text_hashes
+        )
+        if kind == "pdf" and is_same_text:
+            return True
+        seen_at = source.metadata.get("latest_path") or source.metadata.get("path")
+        if isinstance(seen_at, str):
+            if _file_name(seen_at) != _file_name(source_path):
+                return False
+            if not _is_same_file(seen_at, source_path, by_name=kind != "pdf"):
+                if os.path.exists(seen_at):
+                    return False
+                if kind != "pdf" and not _is_gone(seen_at):  # its folder is not there either
+                    return is_same_text
+        # Runs share most of their settings, and notes their template: only papers are compared.
+        return kind != "pdf" or _is_version_of(texts, stored)
 
     def _files_of(self, source_id: str) -> dict[str, str]:
         """The files a source was read from, with the hash of the text last read there. Not one that
@@ -555,18 +573,29 @@ class IngestFlow:
         return " ".join(chunk.text or "" for chunk in chunks if chunk is not None)
 
     def _of_this_name(
-        self, source_path: Path, ingest_name: str, kind: str
+        self,
+        source_path: Path,
+        ingest_name: str,
+        kind: str,
+        accept: Callable[[str], bool] = lambda _path: True,
     ) -> Iterator[SourceRevision]:
-        """The latest revision of each source that has a file of this name."""
+        """The latest revision of each source that has a file of this name, at a path that is
+        accepted. That is asked first: it costs no look in the library."""
+        files: dict[str, dict[str, str]] = {}
         done: set[str] = set()
         for revision in self.graph_store.find_revisions_by_ingest_name(ingest_name, kind):
+            source_id = revision.source_id
             if (
-                revision.source_id not in done
-                and _file_name(revision.path) == _file_name(source_path)
-                and revision.path in self._files_of(revision.source_id)
+                source_id in done
+                or _file_name(revision.path) != _file_name(source_path)
+                or not accept(revision.path)
             ):
+                continue
+            if source_id not in files:
+                files[source_id] = self._files_of(source_id)
+            if revision.path in files[source_id]:
+                done.add(source_id)
                 yield revision
-                done.add(revision.source_id)
 
     def _read_here_before(
         self,
@@ -609,25 +638,18 @@ class IngestFlow:
         None when there are two: nobody can tell which it is, and a second entry can be removed
         but a text that was replaced cannot be brought back."""
         by_name = kind != "pdf" and not self._is_shared_name(source_path, ingest_name, kind)
-        found: list[SourceRevision] = []
-        done: set[str] = set()
-        for revision in self.graph_store.find_revisions_by_ingest_name(ingest_name, kind):
-            if (
-                revision.source_id in done
-                or _file_name(revision.path) != _file_name(source_path)
-                or not (
-                    _is_same_file(revision.path, source_path, by_name) or _is_gone(revision.path)
-                )
-            ):
-                continue  # most are still there, which costs no look in the library
-            done.add(revision.source_id)
-            others = self._other_files_of(revision.source_id, source_path, by_name)
-            if (
-                revision.path in self._files_of(revision.source_id)
-                and all(map(_is_gone, others))
-                and (kind != "pdf" or _is_version_of(texts, self._text_of(revision.source_id)))
-            ):
-                found.append(revision)
+        gone = self._of_this_name(
+            source_path,
+            ingest_name,
+            kind,
+            lambda path: _is_same_file(path, source_path, by_name) or _is_gone(path),
+        )
+        found = [
+            revision
+            for revision in gone
+            if all(map(_is_gone, self._other_files_of(revision.source_id, source_path, by_name)))
+            and (kind != "pdf" or _is_version_of(texts, self._text_of(revision.source_id)))
+        ]
         return found[0] if len(found) == 1 else None
 
     def _title_from_name(self, title: str, source_path: Path, source_id: str) -> str:

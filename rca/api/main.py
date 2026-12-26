@@ -213,10 +213,12 @@ def create_app(
         )
         return files if files.exists() and not workspace.exists() else workspace
 
-    def file_missing(kind: str, metadata: dict[str, Any]) -> bool:
-        """A paper whose PDF is not where RCA read it: its pages cannot be shown."""
-        path = metadata.get("latest_path") or metadata.get("path")
-        return kind == "paper" and not (isinstance(path, str) and is_file(path))
+    def file_missing(summary: dict[str, Any]) -> bool:
+        """A paper whose PDF is not where RCA read it, or where another paper is now: its pages
+        cannot be shown."""
+        path = summary["metadata"].get("latest_path") or summary["metadata"].get("path")
+        is_there = isinstance(path, str) and is_file(path) and not summary["file_is_anothers"]
+        return summary["kind"] == "paper" and not is_there
 
     def is_file(raw_path: str) -> bool:
         """False also for a path that cannot be looked at: a folder without permission, a link to
@@ -238,10 +240,7 @@ def create_app(
 
     @router.get("/sources")
     def list_sources() -> list[dict[str, Any]]:
-        rows = [
-            (summary, file_missing(summary["kind"], summary["metadata"]))
-            for summary in store.list_source_summaries()
-        ]
+        rows = [(summary, file_missing(summary)) for summary in store.list_source_summaries()]
         return [
             {
                 "id": summary["id"],
@@ -301,7 +300,9 @@ def create_app(
             if not path.is_relative_to(root) and raw_path not in read:
                 raise HTTPException(status_code=403, detail="Path outside allowed root")
 
-        if path.suffix.lower() != ".pdf" or not is_file(raw_path):
+        last = store.find_revision_by_path(raw_path)
+        is_anothers = last is not None and last.source_id != node.id
+        if path.suffix.lower() != ".pdf" or is_anothers or not is_file(raw_path):
             raise HTTPException(status_code=404, detail="PDF file not found on disk")
         return path
 

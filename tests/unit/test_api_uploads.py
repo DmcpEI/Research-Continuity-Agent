@@ -230,6 +230,11 @@ def test_an_upload_with_the_name_of_two_files_on_disk(library, tmp_path: Path) -
         assert (same["source_id"], same["ingest_status"]) == (ids[rate], "unchanged")
     third = library.add("m.json", b'{"lr": 3}').json()
     assert third["ingest_status"] == "created"
+    # One of the files on disk again, and the third again: no text is written over.
+    for lr, source_id in ((2, ids[2]), (3, third["source_id"]), (1, ids[1]), (3, None)):
+        again = library.add("m.json", f'{{"lr": {lr}}}'.encode()).json()
+        expected = (source_id or third["source_id"], "unchanged")
+        assert (again["source_id"], again["ingest_status"]) == expected
     # Then it is a file like the others: its next version is its own, and no other file's.
     assert library.add("m.json", b'{"lr": 4}').json()["source_id"] == third["source_id"]
     (tmp_path / "run3").mkdir()
@@ -251,6 +256,24 @@ def test_an_upload_that_joined_a_file_leaves_it_when_a_second_one_has_its_name(
     assert library.add("log.md", b"The new plan.").json()["ingest_status"] == "created"
     texts = {library.text(source_id) for source_id in library.listed()}
     assert texts == {"The plan of run1.", "The plan of run2.", "The new plan."}
+
+
+def test_a_paper_does_not_show_the_pages_of_another_saved_in_its_place(
+    library, tmp_path: Path
+) -> None:
+    here, there = tmp_path / "dl" / "main.pdf", tmp_path / "kept.pdf"
+    here.parent.mkdir()
+    here.write_bytes(make_pdf(["Bags seal boxes."]))
+    first = library.flow.ingest_path(here).source_id
+    here.rename(there)
+    here.write_bytes(make_pdf(["Belts move crates.", "Second page."]))
+    second = library.flow.ingest_path(here).source_id
+    missing = {source_id: row["file_missing"] for source_id, row in library.listed().items()}
+    assert missing == {first: True, second: False}
+    assert library.client.get(f"/source-pages/{first}").status_code == 404
+    assert len(library.client.get(f"/source-pages/{second}").json()["pages"]) == 2
+    library.flow.ingest_path(there)
+    assert len(library.client.get(f"/source-pages/{first}").json()["pages"]) == 1
 
 
 def test_a_name_a_file_gave_up_does_not_count_for_an_upload(library, tmp_path: Path) -> None:

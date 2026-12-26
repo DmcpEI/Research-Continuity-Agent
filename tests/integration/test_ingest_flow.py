@@ -1388,6 +1388,31 @@ def test_a_source_from_before_revisions_whose_folder_was_moved(tmp_path, ending)
     assert len(_texts(flow)) == 1
 
 
+def _without_revisions(flow: IngestFlow) -> None:
+    with flow.graph_store.connect() as db:
+        db.execute("DELETE FROM source_revisions")
+
+
+def test_a_run_whose_drive_is_away_is_not_replaced_by_one_much_like_it(tmp_path) -> None:
+    flow = _library(tmp_path)
+    run = '{"model": "yolo11n", "dataset": "bags", "epochs": 100, "optimizer": "adam", "map": %s}'
+    _add(flow, tmp_path / "usb" / "run1" / "metrics.json", run % 0.71)
+    _without_revisions(flow)
+    (tmp_path / "usb").rename(tmp_path / "away")
+    assert _add(flow, tmp_path / "disk" / "metrics.json", run % 0.42)[1] == "created"
+    assert len(_texts(flow)) == 2
+
+
+@pytest.mark.parametrize("folder", ["dl", "x"])
+def test_a_paper_from_before_revisions_is_not_replaced_by_another(tmp_path, folder) -> None:
+    flow = _library(tmp_path)
+    _add(flow, tmp_path / "dl" / "main.pdf", "Bags seal boxes.")
+    _without_revisions(flow)
+    (tmp_path / "dl" / "main.pdf").unlink()
+    assert _add(flow, tmp_path / folder / "main.pdf", "Belts move crates.")[1] == "created"
+    assert _texts(flow) == ["Bags seal boxes.", "Belts move crates."]
+
+
 def test_many_files_of_one_name_are_added_in_no_more_looks_each(tmp_path, monkeypatch) -> None:
     flow = _library(tmp_path)
     looks: list[int] = []
@@ -1404,6 +1429,12 @@ def test_many_files_of_one_name_are_added_in_no_more_looks_each(tmp_path, monkey
         _add(flow, tmp_path / "log.md", f"Day {n}.")
     looks.clear()
     _add(flow, tmp_path / "desk" / "log.md", "Another plan.")
+    assert len(looks) < 40
+    # Also when that one gave its name up.
+    (tmp_path / "log.md").rename(tmp_path / "final.md")
+    flow.ingest_path(tmp_path / "final.md")
+    looks.clear()
+    _add(flow, tmp_path / "log.md", "A third plan.")
     assert len(looks) < 40
 
 
