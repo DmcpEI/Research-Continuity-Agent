@@ -179,3 +179,13 @@ def test_rerank_scores_the_window_matching_the_question_when_configured() -> Non
     scored = seen[0][1]
     assert "YOLO+VLM version turns one water bottle" in scored
     assert len(scored) <= WINDOW_SIZE
+
+
+@patch("rca.retrieval.reranker.CrossEncoder")
+def test_a_passage_of_a_note_is_scored_with_the_week_it_is_under(mock_ce_cls) -> None:
+    mock_ce_cls.return_value.predict.return_value = [0.1, 0.2]
+    note = _make_hit("chk:note/log:0000", 0.5, "Foam tore.")
+    note.metadata["under"] = "Thesis › Week 2"
+    CrossEncoderReranker().rerank("q", [note, _make_hit("a", 0.5, "Paper.")])
+    pairs = mock_ce_cls.return_value.predict.call_args.args[0]
+    assert [pair[1] for pair in pairs] == ["Thesis › Week 2\nFoam tore.", "Paper."]

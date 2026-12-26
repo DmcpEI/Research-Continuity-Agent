@@ -8,8 +8,9 @@ import itertools
 import os
 import re
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from rca.contracts.revisions import IngestStatus, SourceRevision
 from rca.extractors.experiment_extractor import ExperimentExtractor
 from rca.extractors.git_extractor import GitExtractor
 from rca.extractors.note_extractor import NoteExtractor
+from rca.extractors.note_sections import heading_path, note_sections, period_starts
 from rca.extractors.pdf_extractor import PDFExtractor
 from rca.extractors.sections import chunk_section, section_spans
 from rca.store.graph_store import GraphStore
@@ -252,19 +254,27 @@ class IngestFlow:
 
             page_starts = self._page_starts(payload)
             spans = section_spans(payload["content"].strip())
+            whole = payload["content"].strip()
+            headings = note_sections(whole) if source_kind is NodeKind.note else []
+            borders = period_starts(whole, headings)
             for index, (chunk_text, start, end) in enumerate(
-                self._chunk_content(payload["content"])
+                self._chunk_content(payload["content"], borders)
             ):
                 chunk_id = make_chunk_id(source_id, index)
                 pages = self._pages_of(page_starts, start, end) if page_starts else {}
                 section = chunk_section(spans, chunk_text, start, end)
+                path = heading_path(whole, headings, start)
+                # Its title is said already.
+                under = " › ".join(path[path[:1] == [source_node.title] :])
                 chunk_ids.append(chunk_id)
 
                 chunk_nodes.append(
                     Node(
                         id=chunk_id,
                         kind=NodeKind.chunk,
-                        title=f"{source_node.title} #{index + 1}",
+                        title=" › ".join(
+                            filter(None, [f"{source_node.title} #{index + 1}", under])
+                        ),
                         text=chunk_text,
                         metadata={
                             "source_id": source_id,
@@ -273,6 +283,7 @@ class IngestFlow:
                             "revision_id": revision_id,
                             **pages,
                             **({"section": section} if section else {}),
+                            **({"under": under} if under else {}),
                         },
                     )
                 )
@@ -287,7 +298,7 @@ class IngestFlow:
                 )
 
                 vector_ids.append(chunk_id)
-                vector_documents.append(chunk_text)
+                vector_documents.append(f"{under}\n{chunk_text}" if under else chunk_text)
                 vector_metadatas.append(
                     {
                         "source_id": source_id,
@@ -829,12 +840,20 @@ class IngestFlow:
         )
         return metadata
 
-    def _chunk_content(self, content: str) -> list[tuple[str, int, int]]:
-        """(text, start, end) of each chunk; offsets index the stripped content, text excluded."""
+    def _chunk_content(
+        self, content: str, borders: Sequence[int] = ()
+    ) -> list[tuple[str, int, int]]:
+        """(text, start, end) of each chunk; offsets index the stripped content, text excluded.
+        No chunk goes over one of the borders."""
         normalized = content.strip()
-        if not normalized:
-            return []
+        ends = [border for border in borders if 0 < border < len(normalized)] + [len(normalized)]
+        return [
+            (text, start + first, start + last)
+            for start, end in pairwise([0, *ends])
+            for text, first, last in self._chunk_part(normalized[start:end])
+        ]
 
+    def _chunk_part(self, normalized: str) -> list[tuple[str, int, int]]:
         window = max(200, self.settings.chunk_size)
         overlap = min(self.settings.chunk_overlap, window // 2)
         cursor = 0

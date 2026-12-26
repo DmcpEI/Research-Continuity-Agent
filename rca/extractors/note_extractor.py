@@ -26,7 +26,13 @@ class NoteExtractor:
             "title": title,
             "content": text.strip(),
             "sections": sections,
-            "metadata": {"kind": "note", "path": str(note_path), "tags": tags},
+            "metadata": {
+                "kind": "note",
+                "path": str(note_path),
+                "tags": tags,
+                # Notes read before their weeks were known are read again when added again.
+                "text_extractor": "sections-1",
+            },
         }
 
     @staticmethod

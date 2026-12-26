@@ -94,6 +94,11 @@ class CrossEncoderReranker:
             return self._loaded
 
     def _input(self, terms: set[str], hit: RetrievalHit) -> str:
+        """What is scored; a passage of a note with the week or topic it is under (step 66b)."""
+        under = hit.metadata.get("under")
+        return f"{under}\n{self._part(terms, hit)}" if under else self._part(terms, hit)
+
+    def _part(self, terms: set[str], hit: RetrievalHit) -> str:
         if self.input_field == "window":
             return query_window(terms, hit.text, size=WINDOW_SIZE) if hit.text else hit.excerpt
         return getattr(hit, self.input_field) or hit.excerpt or hit.title
