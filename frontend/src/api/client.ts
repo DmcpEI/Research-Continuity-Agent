@@ -7,7 +7,14 @@ export type ApiCitedPassage = {
   page_start?: number | null;
   page_end?: number | null;
   revision_id?: string | null;
+  // Of the user's own passages: the week or topic it is under, and their note on a highlight, whose
+  // words are `text`.
+  under?: string | null;
+  note?: string | null;
 };
+
+/** Where a question looks: only in papers, or only in what the user wrote. Without one, in both. */
+export type Scope = 'papers' | 'notes';
 
 export type ApiCitation = {
   source_id: string;
@@ -271,6 +278,7 @@ export type ChatStreamOptions = {
   onStage?: (stage: ChatStage) => void;
   // Answer from these sources only; none means the whole library.
   sourceIds?: string[];
+  scope?: Scope;
   // Pieces of the draft answer while the model writes it; the final payload can still differ.
   onToken?: (text: string) => void;
   signal?: AbortSignal;
@@ -301,6 +309,7 @@ export async function sendChat(
       messages,
       ...(options.answerLength ? { answer_length: options.answerLength } : {}),
       ...(options.sourceIds ? { source_ids: options.sourceIds } : {}),
+      ...(options.scope ? { scope: options.scope } : {}),
       ...(options.selection ? { selection: options.selection } : {}),
     }),
     signal: options.signal,

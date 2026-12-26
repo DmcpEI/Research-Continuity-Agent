@@ -7,7 +7,7 @@ import { startOf } from './aboutWords';
 import { AnswerBubble } from './AnswerBubble';
 import { stripCitationMarkers } from './citations';
 import { QuestionBox } from './QuestionBox';
-import { choiceLabel, choiceNames, SourceChoice } from './SourceChoice';
+import { type Choice, choiceLabel, choiceNames, SourceChoice } from './SourceChoice';
 import { ANSWER_LENGTH_LABELS, ANSWER_LENGTHS } from './answerLength';
 import { isFailedRequest, type Message } from '../../hooks/useChat';
 
@@ -30,8 +30,8 @@ type MessageThreadProps = {
   onAddDemo?: () => void;
   // What a question can be asked of, and the ones chosen (none: all); not shown while unknown.
   sources?: ApiSourceSummary[];
-  sourceIds?: string[];
-  onSourcesChange?: (chosen: string[] | undefined) => void;
+  choice?: Choice;
+  onChoiceChange?: (choice: Choice) => void;
   // Words of a paper the next question is about, and only of that paper.
   about?: AboutWords;
   onAboutRemove?: () => void;
@@ -52,9 +52,12 @@ type MessageThreadProps = {
 
 // One empty list, so a memoised answer without citations is not re-rendered for a new [].
 const NO_CITATIONS: ApiCitation[] = [];
+const EVERYTHING: Choice = {};
+
+const isNarrowed = ({ sourceIds, scope }: Choice) => sourceIds !== undefined || scope !== undefined;
 
 const placeOf = ({ sourceId, page }: AboutWords, sources: ApiSourceSummary[]) =>
-  `${choiceNames([sourceId], sources)}, p. ${page}`;
+  `${choiceNames({ sourceIds: [sourceId] }, sources)}, p. ${page}`;
 
 const STAGE_TEXT: Record<ChatStage, string> = {
   retrieving: 'Searching your library',
@@ -119,8 +122,8 @@ export function MessageThread({
   onAddFiles,
   onAddDemo,
   sources = [],
-  sourceIds,
-  onSourcesChange,
+  choice = EVERYTHING,
+  onChoiceChange,
   about,
   onAboutRemove,
   onSearchAll,
@@ -252,8 +255,8 @@ export function MessageThread({
               </button>
             ) : null}
             {question ? <h2 className="question">{question.content}</h2> : null}
-            {question?.sourceIds && !question.about ? (
-              <p className="question-scope">{`Asked only of: ${choiceNames(question.sourceIds, sources)}`}</p>
+            {question && isNarrowed(question) && !question.about ? (
+              <p className="question-scope">{`Asked only of: ${choiceNames(question, sources)}`}</p>
             ) : null}
             {replies.map((message) =>
               message.role === 'system' ? (
@@ -271,7 +274,7 @@ export function MessageThread({
                   id={message.id}
                   isInPanel={message.id === answerInPanel}
                   key={message.id}
-                  isChosen={question?.sourceIds !== undefined}
+                  choice={question ?? undefined}
                   onSearchAll={
                     onSearchAll && canRetry && question && !question.about && message.id === latest?.id
                       ? () => onSearchAll(question.content)
@@ -321,11 +324,11 @@ export function MessageThread({
                 <Icon name="close" />
               </button>
             </div>
-          ) : isChoosing && onSourcesChange ? (
+          ) : isChoosing && onChoiceChange ? (
             <SourceChoice
-              chosen={sourceIds}
+              choice={choice}
               id="source-choice"
-              onChange={onSourcesChange}
+              onChange={onChoiceChange}
               onClose={() => {
                 setIsChoosing(false);
                 choiceButton.current?.focus();
@@ -347,7 +350,7 @@ export function MessageThread({
         submitLabel="Ask"
         value={query}
       >
-        {!about && (sources.length > 0 || sourceIds) ? (
+        {!about && (sources.length > 0 || isNarrowed(choice)) ? (
           <button
             aria-controls={isChoosing ? 'source-choice' : undefined}
             aria-expanded={isChoosing}
@@ -357,7 +360,7 @@ export function MessageThread({
             type="button"
           >
             <span className="visually-hidden">Choose sources, now </span>
-            <span>{choiceLabel(sourceIds, sources)}</span>
+            <span>{choiceLabel(choice, sources)}</span>
             <Icon name="down" />
           </button>
         ) : null}

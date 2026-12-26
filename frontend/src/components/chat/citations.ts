@@ -72,7 +72,20 @@ export function stripCitationMarkers(content: string): string {
 }
 
 export function toSourceId(id: string): string {
-  return id.startsWith('chk:') ? id.replace(/^chk:/, 'src:').replace(/:\d+$/, '') : id;
+  // "#": what the user kept about a paper, a highlight or notes, is of that paper.
+  return id.replace(/#.*$/, '').replace(/^chk:(.*?)(:\d+)?$/, 'src:$1');
+}
+
+/** What a passage is when the user wrote it: "Your highlight"; '' for one of a paper. */
+export function ownLabel({ node_id: id, under }: ApiCitedPassage): string {
+  if (id.includes('#')) {
+    return id.includes('#highlight') ? 'Your highlight' : 'Your notes on this paper';
+  }
+  if (/^(?:src|chk):pdf\//.test(id)) {
+    return '';
+  }
+  const what = /^(?:src|chk):experiment\//.test(id) ? 'Your experiment' : 'Your note';
+  return under ? `${what}, ${under}` : what;
 }
 
 // Saved answers come back from browser storage, so check the shape before trusting it. The
@@ -84,6 +97,7 @@ function isPassage(value: unknown): value is ApiCitedPassage {
     passage.node_id.length <= 300 &&
     typeof passage.text === 'string' &&
     typeof passage.text_sha256 === 'string' &&
+    [passage.under, passage.note].every((text) => text == null || typeof text === 'string') &&
     /^[0-9a-f]{64}$/.test(passage.text_sha256)
   );
 }
@@ -362,8 +376,9 @@ export function withReferences({ text, markers, notes }: CitedText): string {
   if (notes.length === 0) {
     return body;
   }
-  const list = notes.map(({ number, title, passage }) =>
-    [`[${number}] ${title}`, pagesLabel(passage)].filter(Boolean).join(', '),
-  );
+  const list = notes.map(({ number, title, passage }) => {
+    const own = passage ? ownLabel(passage) : ''; // not to be read as the paper's words
+    return [`[${number}] ${own ? `${own}: ` : ''}${title}`, pagesLabel(passage)].filter(Boolean).join(', ');
+  });
   return `${body}\n\nReferences\n${list.join('\n')}\n`;
 }

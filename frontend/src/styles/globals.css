@@ -743,6 +743,24 @@ button.note-number {
   background: var(--mark);
 }
 
+/* Whose words these are: the reader's own, not the paper's. */
+.note-own {
+  margin: 0 0 var(--s-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+/* What the reader wrote at a highlight, under its words. */
+.note-said {
+  margin: 0 0 var(--s-1);
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--border-strong);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .note-actions {
   display: flex;
   flex-wrap: wrap;
@@ -837,8 +855,36 @@ button.note-number {
   padding: 0 var(--s-2) var(--s-2) var(--s-4);
 }
 
+.scope-choice {
+  display: flex;
+  flex: 1;
+  gap: var(--s-1);
+  margin-left: calc(-1 * var(--s-2)); /* its first word starts where the question starts */
+}
+
+.scope-choice button {
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scope-choice button:hover {
+  color: var(--text);
+}
+
+.scope-choice button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+
 .source-choice-head input {
-  flex: 1 1 140px;
+  flex: 1 1 100%;
   min-width: 0;
   min-height: 32px;
   padding: 0 var(--s-2);

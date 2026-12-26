@@ -1,5 +1,5 @@
 import type { ApiCitation } from '../../api/client';
-import { citeText, closestPart, MARKER_TOKEN, sentences, stripCitationMarkers, withReferences } from './citations';
+import { citeText, closestPart, MARKER_TOKEN, sentences, stripCitationMarkers, toSourceId, withReferences } from './citations';
 
 const passage = (id: string, text = 'Text.', page: number | null = null) => ({
   node_id: id,
@@ -27,6 +27,16 @@ const read = (content: string, citations: ApiCitation[]) => {
 };
 
 describe('Citations as numbers (step 59)', () => {
+  it('counts a highlight to its paper, and drops a saved one with a broken note', () => {
+    const mark = 'src:pdf/a#highlight-1';
+    const cite = (note: unknown) => [{ ...paper('a'), passages: [{ ...passage(mark), note }] }] as ApiCitation[];
+    expect(read(`Yes [[${mark}]].`, cite('Try')).notes).toEqual([[1, 'src:pdf/a', mark]]);
+    expect(read(`Yes [[${mark}]].`, cite({ bad: 1 })).notes).toEqual([[1, 'src:pdf/a', null]]);
+    expect(['chk:pdf/a:0001', mark, 'src:note/b', 'chk:note/b'].map(toSourceId)).toEqual([
+      'src:pdf/a', 'src:pdf/a', 'src:note/b', 'src:note/b',
+    ]);
+  });
+
   it('numbers passages in reading order and gives one passage one number', () => {
     const { text, notes } = read(
       'B packs [[chk:pdf/b:0002]]. A plans [[chk:pdf/a:0001]][[chk:pdf/b:0002]].',

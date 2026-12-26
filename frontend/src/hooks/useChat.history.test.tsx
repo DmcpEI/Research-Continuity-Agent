@@ -28,9 +28,8 @@ describe('toApiHistory', () => {
       of('u3', 'Both?', ['bag', 'box']),
       reply('a3', 'From both.', 'answered'),
     ];
-    const sent = (from?: string[] | null) => toApiHistory(messages, from).map(({ content }) => content);
+    const sent = (from?: string[]) => toApiHistory(messages, from).map(({ content }) => content);
     expect(sent()).toHaveLength(6);
-    expect(sent(null)).toHaveLength(6);
     expect(sent(['bag'])).toEqual(['Bag?', 'From the bag.']);
     expect(sent(['box', 'bag'])).toEqual(['Bag?', 'From the bag.', 'Both?', 'From both.']);
     expect(sent(['box'])).toEqual([]);

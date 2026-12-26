@@ -4,6 +4,7 @@ import { citeText } from './citations';
 import { MessageThread } from './MessageThread';
 import { toOpenPassage } from './PassageNotes';
 import { PassagesPanel } from './PassagesPanel';
+import type { Choice } from './SourceChoice';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { useChat } from '../../hooks/useChat';
 import type { Conversations } from '../../hooks/useConversations';
@@ -46,7 +47,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
     conversationId: active.id,
     activeModel: active.pickedModel,
     answerLength: active.answerLength,
-    sourceIds: active.sourceIds,
+    choice: active,
     messagesByConversation: chats.messagesByConversation,
     setMessagesByConversation: chats.setMessagesByConversation,
   });
@@ -107,7 +108,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
   const hasLostSources = sourcesLoaded && chosen !== undefined && !sources.some(({ id }) => chosen.includes(id));
   const waitingElsewhere = pendingConversationId !== null && pendingConversationId !== active.id;
 
-  const handleSend = async (query: string, from?: string[] | null, about?: AboutWords) => {
+  const handleSend = async (query: string, of?: Choice, about?: AboutWords) => {
     if (waitingElsewhere) {
       return;
     }
@@ -116,7 +117,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
     chats.noteQuestion(query, about);
     chats.setPendingConversationId(conversationId);
     try {
-      await send(query, from, about);
+      await send(query, of, about);
     } finally {
       chats.setPendingConversationId((current) => (current === conversationId ? null : current));
     }
@@ -130,7 +131,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
     const question = takeFailedQuestion(errorId);
     if (question) {
       // A second failure appends a new error bubble, so there is nothing more to do here.
-      handleSend(question.content, question.sourceIds ?? null, question.about).catch(() => undefined);
+      handleSend(question.content, question, question.about).catch(() => undefined);
     }
   };
 
@@ -163,21 +164,24 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
             : hasLostSources
               ? active.about
                 ? 'The paper you selected these words in is no longer in the library.'
-                : 'The sources you chose are no longer in the library. Choose others, or use all.'
+                : 'The sources you chose are no longer in the library. Choose others, or Everything.'
               : null
         }
         showWelcomeEmptyState={active.messageCount === 0}
         suggestions={chatSuggestions(
-          (sources ?? []).filter(({ id }) => active.sourceIds?.includes(id) ?? true),
+          (sources ?? []).filter(
+            ({ id, kind }) =>
+              active.sourceIds?.includes(id) ?? (!active.scope || (kind === 'paper') === (active.scope === 'papers')),
+          ),
         )}
         sources={sources}
-        sourceIds={active.sourceIds}
-        onSourcesChange={chats.pickSources}
+        choice={active}
+        onChoiceChange={chats.pickChoice}
         about={active.about}
         onAboutRemove={() => chats.pickWords(undefined)}
         onSearchAll={(question) => {
-          chats.pickSources(undefined);
-          handleSend(question, null).catch(() => undefined);
+          chats.pickChoice({});
+          handleSend(question, {}).catch(() => undefined);
         }}
         libraryEmpty={sourcesLoaded && (sources ?? []).length === 0}
         notice={

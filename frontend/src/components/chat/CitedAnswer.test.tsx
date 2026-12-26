@@ -243,6 +243,37 @@ describe('Passages beside an answer (step 59)', () => {
     expect(await screen.findByText('Your browser did not allow copying.')).toBeInTheDocument();
   });
 
+  it('says which passages are my own words, and opens a highlight at its words', async () => {
+    const user = userEvent.setup();
+    const highlight = { ...passage('src:pdf/grippers#highlight-3f', 'Cups fail on porous boxes', [5, 5]), note: 'Try foam cups' };
+    const notes = passage('src:pdf/grippers#notes-0', 'Compare with our arm.', null);
+    const week = { ...passage('chk:note/log:0003', 'Foam tore.', null), under: 'Thesis › Week 3' };
+    show('A [[src:pdf/grippers#highlight-3f]]. B [[src:pdf/grippers#notes-0]]. C [[chk:note/log:0003]]. D [[chk:pdf/grippers:0002]].', {
+      citations: [
+        { ...citations[0], passages: [highlight, notes, citations[0].passages?.[1]] },
+        { source_id: 'src:note/log', title: 'Log', excerpt: '', passages: [week] },
+      ],
+    });
+    expect(within(note(1)).getByText('Your highlight')).toBeInTheDocument();
+    expect(within(note(1)).getByText('Try foam cups')).toBeInTheDocument();
+    expect(within(note(2)).getByText('Your notes on this paper')).toBeInTheDocument();
+    expect(within(note(3)).getByText('Your note, Thesis › Week 3')).toBeInTheDocument();
+    expect(within(note(4)).queryByText(/^Your/)).not.toBeInTheDocument();
+
+    await user.click(within(note(1)).getByRole('button', { name: /^Open/ }));
+    expect(onOpen).toHaveBeenLastCalledWith('src:pdf/grippers', { text: 'Cups fail on porous boxes', quote: '', page: 5 });
+    await user.click(within(note(2)).getByRole('button', { name: /^Open/ }));
+    expect(onOpen).toHaveBeenLastCalledWith('src:pdf/grippers', undefined);
+
+    // A reader of the copy must not take my words for the paper's.
+    await user.click(screen.getByRole('button', { name: 'Copy with references' }));
+    const copied = await navigator.clipboard.readText();
+    expect(copied).toContain('[1] Your highlight: All About Grippers, p. 5');
+    expect(copied).toContain('[2] Your notes on this paper: All About Grippers');
+    expect(copied).toContain('[3] Your note, Thesis › Week 3: Log');
+    expect(copied).toContain('[4] All About Grippers, p. 5');
+  });
+
   it('shows no notes for an answer without sources', () => {
     show('Fact.', { citations: [] });
     expect(screen.queryByRole('complementary', { name: 'Passages cited' })).not.toBeInTheDocument();

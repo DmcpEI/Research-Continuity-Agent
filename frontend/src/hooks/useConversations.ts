@@ -1,7 +1,8 @@
 import { createContext, type SetStateAction, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Message, MessagesByConversation } from './useChat';
-import { type AboutWords, type AnswerLength } from '../api/client';
+import { type AboutWords, type AnswerLength, type Scope } from '../api/client';
 import { MAX_AROUND, MAX_SELECTED, withWords } from '../components/chat/aboutWords';
+import type { Choice } from '../components/chat/SourceChoice';
 import { ANSWER_LENGTHS } from '../components/chat/answerLength';
 import { saveToStorage } from '../storage';
 
@@ -16,6 +17,8 @@ export type Conversation = {
   answerLength?: AnswerLength;
   // The only sources its questions are asked of; none means the whole library.
   sourceIds?: string[];
+  // Or only papers, or only the user's notes.
+  scope?: Scope;
   // Words selected in a paper that its next question is about.
   about?: AboutWords;
 };
@@ -95,6 +98,8 @@ function toAbout(value: unknown): AboutWords | undefined {
     : undefined;
 }
 
+const toScope = (value: unknown): Scope | undefined => (value === 'papers' || value === 'notes' ? value : undefined);
+
 /** What this browser saved, or one empty conversation. Never throws: stored data is outside data. */
 function loadState(): State {
   const first = makeConversation();
@@ -118,6 +123,7 @@ function loadState(): State {
           .map((message) => ({
             ...message,
             sourceIds: toChoice(message.sourceIds),
+            scope: toScope(message.scope),
             about: toAbout(message.about),
             timestamp: new Date(message.timestamp),
           })),
@@ -131,6 +137,7 @@ function loadState(): State {
         pickedModel: typeof item.pickedModel === 'string' ? item.pickedModel : undefined,
         answerLength: ANSWER_LENGTHS.find((length) => length === item.answerLength),
         sourceIds: toChoice(item.sourceIds),
+        scope: toScope(item.scope),
         about: toAbout(item.about),
       }));
     const kept = dropLegacySeeds(listed, messagesByConversation);
@@ -330,7 +337,7 @@ export function useConversations() {
     undoRemove,
     pickModel,
     pickAnswerLength: (answerLength: AnswerLength) => updateConversation(activeConversationId, { answerLength }),
-    pickSources: (sourceIds: string[] | undefined) => updateConversation(activeConversationId, { sourceIds }),
+    pickChoice: ({ sourceIds, scope }: Choice) => updateConversation(activeConversationId, { sourceIds, scope }),
     /** What the next question is about; nothing: the words are taken out again. */
     pickWords: (about: AboutWords | undefined) => updateConversation(activeConversationId, { about }),
     noteQuestion,

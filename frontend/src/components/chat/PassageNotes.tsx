@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
 import { Icon } from '../Icon';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
-import { closestPart, type Marker, type Note, pagesLabel } from './citations';
+import { closestPart, type Marker, type Note, ownLabel, pagesLabel } from './citations';
 import { shortTitle } from './suggestions';
 
 type PassageNotesProps = {
@@ -42,8 +42,13 @@ function splitAtClosest(stored: string, claim: string): [string, string, string]
 
 /** What to open of the passage behind a marker: its text, the words to mark, and its page. */
 export const toOpenPassage = (passage: ApiCitedPassage | null, claim: string): OpenPassage | undefined =>
-  passage
-    ? { text: passage.text, quote: splitAtClosest(passage.text, claim)[1], page: passage.page_start ?? null }
+  // Notes on a paper are not in the paper; of a highlight all its words are meant.
+  passage && !passage.node_id.includes('#notes-')
+    ? {
+        text: passage.text,
+        quote: passage.node_id.includes('#') ? '' : splitAtClosest(passage.text, claim)[1],
+        page: passage.page_start ?? null,
+      }
     : undefined;
 
 type QuoteProps = { passage: ApiCitedPassage; claim: string; whole: boolean };
@@ -143,6 +148,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
           const isWhole = whole.includes(number);
           const status = passage ? STATUS_TEXT[statuses[passage.node_id]] : undefined;
           const place = [labels.get(sourceId), pagesLabel(passage)].filter(Boolean).join(', ');
+          const own = passage ? ownLabel(passage) : '';
           const placeShown = place.replace(/ (?=[\d–]+$)/, '\u00a0'); // "p. 6" stays on one line
           return (
             <li
@@ -171,7 +177,9 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
                 </button>
               )}
               <div className="note-body">
+                {own ? <p className="note-own">{own}</p> : null}
                 {passage ? <Quote claim={markers[marker]?.claim ?? ''} passage={passage} whole={isWhole} /> : null}
+                {passage?.note ? <p className="note-said">{isWhole ? passage.note : cut(passage.note)}</p> : null}
                 <div className="note-actions">
                   {onOpenSource ? (
                     <button

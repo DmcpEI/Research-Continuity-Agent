@@ -9,8 +9,10 @@ import {
   type ChatStage,
   type NamedPaper,
   sendChat,
+  type Scope,
 } from '../api/client';
 import { withWords } from '../components/chat/aboutWords';
+import type { Choice } from '../components/chat/SourceChoice';
 import { stripCitationMarkers } from '../components/chat/citations';
 
 export type Message = {
@@ -29,6 +31,8 @@ export type Message = {
   missingPapers?: string[];
   // On a question: the only sources it was asked of. None: the whole library.
   sourceIds?: string[];
+  // On a question: only papers, or only the user's notes.
+  scope?: Scope;
   // On a question: the words of that one source it is about.
   about?: AboutWords;
   model?: string;
@@ -51,7 +55,7 @@ export function isFailedRequest(message: Message): boolean {
 // The turns the model sees as history. A failed request is not an answer, so neither it nor the
 // question it failed on is sent; refusals are answers and stay. For a question asked `from` chosen
 // sources, only turns asked of those: another one can hold facts of a paper that is not chosen.
-export function toApiHistory(messages: Message[], from?: string[] | null): ApiChatMessage[] {
+export function toApiHistory(messages: Message[], from?: string[]): ApiChatMessage[] {
   let isInside = true;
   return messages
     .filter((message) => {
@@ -83,7 +87,7 @@ type UseChatArgs = {
   conversationId?: string;
   activeModel?: string;
   answerLength?: AnswerLength;
-  sourceIds?: string[];
+  choice?: Choice;
   messagesByConversation: MessagesByConversation;
   setMessagesByConversation: Dispatch<SetStateAction<MessagesByConversation>>;
 };
@@ -92,7 +96,7 @@ export function useChat({
   conversationId,
   activeModel,
   answerLength,
-  sourceIds,
+  choice = {},
   messagesByConversation,
   setMessagesByConversation,
 }: UseChatArgs) {
@@ -114,6 +118,7 @@ export function useChat({
       signal,
       length,
       from,
+      scope,
       about,
     }: {
       query: string;
@@ -123,11 +128,13 @@ export function useChat({
       signal: AbortSignal;
       length?: AnswerLength;
       from?: string[];
+      scope?: Scope;
       about?: AboutWords;
     }) =>
       sendChat(query, cid, model, history, {
         answerLength: length,
         sourceIds: from,
+        scope,
         selection: about && { text: about.text, page: about.page, around: about.around },
         onStage: setStage,
         onToken: (text) => setDraft((previous) => previous + text),
@@ -139,8 +146,8 @@ export function useChat({
   const stop = () => abortRef.current?.abort();
 
   /** `about`: words of a paper it is about; it is then asked of that paper only. */
-  const send = async (query: string, choice: string[] | null = sourceIds ?? null, about?: AboutWords) => {
-    const from = about ? [about.sourceId] : choice;
+  const send = async (query: string, of: Choice = choice, about?: AboutWords) => {
+    const { sourceIds: from, scope }: Choice = about ? { sourceIds: [about.sourceId] } : of;
     const trimmed = query.trim();
     if (!trimmed) {
       return;
@@ -153,6 +160,7 @@ export function useChat({
       role: 'user',
       content: trimmed,
       ...(from ? { sourceIds: from } : {}),
+      ...(scope ? { scope } : {}),
       ...(about ? { about } : {}),
       timestamp: now,
     };
@@ -177,7 +185,8 @@ export function useChat({
         history: outboundHistory,
         signal: controller.signal,
         length: answerLength,
-        from: from ?? undefined,
+        from,
+        scope,
         about,
       });
       const assistantMessage: Message = {

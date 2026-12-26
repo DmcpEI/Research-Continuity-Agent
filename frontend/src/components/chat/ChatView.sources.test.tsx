@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiChatResponse, type ApiSourceSummary, getSources, sendChat } from '../../api/client';
 import { AskPage } from '../../test/AskPage';
@@ -115,14 +115,14 @@ describe('Asking only chosen sources (step 64)', () => {
     expect(await chooser()).toHaveFocus();
   });
 
-  it('goes back to all with "Use all", or when the last tick goes', async () => {
+  it('goes back to all with "Everything", or when the last tick goes', async () => {
     const user = userEvent.setup();
     save({ sourceIds: ['src:pdf/autobag'] });
     renderChat();
     await user.click(await chooser());
-    await user.click(screen.getByRole('button', { name: 'Use all' }));
+    await user.click(screen.getByRole('button', { name: 'Everything' }));
     expect(await chooser()).toHaveTextContent('All 3 sources');
-    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Everything' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('checkbox', { name: /SayPlan/ }));
     await user.click(screen.getByRole('checkbox', { name: /SayPlan/ }));
     expect(await chooser()).toHaveTextContent('All 3 sources');
@@ -136,7 +136,7 @@ describe('Asking only chosen sources (step 64)', () => {
     await chooser();
     await user.type(box(), 'How does SayPlan replan?{Enter}');
     expect(await screen.findByText('The sources you chose do not answer this.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Search all sources' }));
+    await user.click(screen.getByRole('button', { name: 'Search everything' }));
     await screen.findByText('Done.');
     expect(vi.mocked(sendChat).mock.calls[1][0]).toBe('How does SayPlan replan?');
     expect(asked(1)).toBeUndefined();
@@ -164,7 +164,7 @@ describe('Asking only chosen sources (step 64)', () => {
     await chooser();
     await user.type(box(), 'How?{Enter}');
     expect(await screen.findByText('Your library does not answer this.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Search all sources' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search everything' })).not.toBeInTheDocument();
   });
 
   it('does not widen a choice whose sources were all removed', async () => {
@@ -189,7 +189,7 @@ describe('Asking only chosen sources (step 64)', () => {
     await user.type(box(), 'How?{Enter}');
     const retry = await screen.findByRole('button', { name: /try again|retry/i });
     await user.click(await chooser());
-    await user.click(screen.getByRole('button', { name: 'Use all' }));
+    await user.click(screen.getByRole('button', { name: 'Everything' }));
     await user.click(retry);
     await screen.findByText('Done.');
     expect(asked(1)).toEqual(['src:pdf/autobag']);
@@ -213,6 +213,56 @@ describe('Asking only chosen sources (step 64)', () => {
     expect(vi.mocked(sendChat).mock.calls[1][3]).toEqual([]);
   });
 
+  it('looks only in papers or only in my notes, and says so', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderChat();
+    await user.click(await chooser());
+    await user.click(screen.getByRole('button', { name: 'My notes' }));
+    expect(await chooser()).toHaveTextContent('Only my notes');
+    expect(screen.getByRole('button', { name: 'My notes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Everything' })).toHaveAttribute('aria-pressed', 'false');
+    await user.type(box(), 'What did I do?{Enter}');
+    await screen.findByText('Done.');
+    expect(vi.mocked(sendChat).mock.calls[0][4]).toMatchObject({ scope: 'notes', sourceIds: undefined });
+    expect(screen.getByText('Asked only of: your notes and highlights')).toBeInTheDocument();
+
+    unmount();
+    renderChat();
+    expect(await chooser()).toHaveTextContent('Only my notes');
+    // One or the other: a ticked source takes the place of the scope, and back.
+    await user.click(await chooser());
+    await user.click(screen.getByRole('checkbox', { name: /AutoBag/ }));
+    expect(screen.getByRole('button', { name: 'My notes' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: 'Papers' }));
+    expect(screen.getByRole('checkbox', { name: /AutoBag/ })).not.toBeChecked();
+    await user.type(box(), 'And the papers?{Enter}');
+    await waitFor(() => expect(sendChat).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(sendChat).mock.calls[1][4]).toMatchObject({ scope: 'papers', sourceIds: undefined });
+  });
+
+  it('asks a question about my notes again of everything after a refusal, and a failed one of my notes', async () => {
+    vi.mocked(sendChat).mockRejectedValueOnce(new Error('down'));
+    vi.mocked(sendChat).mockResolvedValueOnce({ ...answer, answer: 'No.', outcome: 'not_found' });
+    const user = userEvent.setup();
+    save({ scope: 'notes' });
+    renderChat();
+    await chooser();
+    await user.type(box(), 'How?{Enter}');
+    await user.click(await screen.findByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByText('Your notes do not answer this.')).toBeInTheDocument();
+    expect(vi.mocked(sendChat).mock.calls[1][4]?.scope).toBe('notes');
+    await user.click(screen.getByRole('button', { name: 'Search everything' }));
+    await screen.findByText('Done.');
+    expect(vi.mocked(sendChat).mock.calls[2][4]?.scope).toBeUndefined();
+    expect(await chooser()).toHaveTextContent('All 3 sources');
+  });
+
+  it('drops a saved scope it does not know', async () => {
+    save({ scope: 'dreams' });
+    renderChat();
+    expect(await chooser()).toHaveTextContent('All 3 sources');
+  });
+
   it.each([
     ['does not load', () => vi.mocked(getSources).mockRejectedValue(new Error('down'))],
     ['is empty', () => vi.mocked(getSources).mockResolvedValue([])],
@@ -224,7 +274,7 @@ describe('Asking only chosen sources (step 64)', () => {
     expect(await chooser()).toHaveTextContent('1 chosen source');
     await user.click(await chooser());
     expect(screen.getByText('There is no source to choose.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Use all' }));
+    await user.click(screen.getByRole('button', { name: 'Everything' }));
     expect(screen.queryByText(/no longer in the library/)).not.toBeInTheDocument();
   });
 

@@ -220,8 +220,13 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   or a line under it.
 - The sources open as a list inside the box, above the question, with a search field and a box to tick at
   each. It draws at most 100 rows and says so. Escape or "Done" closes it and goes back to its button.
+- The list that chooses sources starts with where to look: Everything, Papers, My notes. One of them or
+  ticked sources, never both; the pressed one has a filled ground, no underline.
+- A passage that is the reader's own says so in words above it ("Your highlight", "Your note, Dissertation ›
+  Week 3"), also in "Copy with references", so that it is not taken for the paper's. A highlight shows its
+  words as the quote and the reader's note under them.
 - A question asked of chosen sources says which under it, and keeps saying so when the choice changes. If they do
-  not answer it, "Search all sources" asks it again of the whole library. When every chosen source was
+  not answer it, "Search everything" asks it again of the whole library. When every chosen source was
   removed, Ask is blocked with the reason: the choice is never widened unasked. "Retry" asks what the failed
   question was asked of. A follow-up only builds on turns asked of the chosen sources, and the suggestions
   are about those.
