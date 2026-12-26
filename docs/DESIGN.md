@@ -190,7 +190,9 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   each. It draws at most 100 rows and says so. Escape or "Done" closes it and goes back to its button.
 - A question asked of chosen sources says which under it, and keeps saying so when the choice changes. If they do
   not answer it, "Search all sources" asks it again of the whole library. When every chosen source was
-  removed, Ask is blocked with the reason: the choice is never widened unasked.
+  removed, Ask is blocked with the reason: the choice is never widened unasked. "Retry" asks what the failed
+  question was asked of. A follow-up only builds on turns asked of the chosen sources, and the suggestions
+  are about those.
 - The question box takes several lines; Enter asks, Shift+Enter breaks the line. The next question
   can be typed, not sent, while one is running.
 

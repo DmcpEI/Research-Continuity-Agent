@@ -311,8 +311,8 @@ def test_generate_answer_includes_conversation_history_in_prompt() -> None:
     assert "- Assistant: Two approaches are compared in JamPacker." in prompt
 
 
-def test_with_chosen_sources_earlier_answers_are_not_in_the_prompt() -> None:
-    # Step 64: they can hold facts of papers that are not chosen now.
+def test_with_chosen_sources_earlier_turns_are_not_in_the_prompt() -> None:
+    # Step 64: they can hold facts and names of papers that are not chosen now.
     class RecordingRetrieveFlow(StubRetrieveFlow):
         def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
             self.within = within
@@ -320,7 +320,7 @@ def test_with_chosen_sources_earlier_answers_are_not_in_the_prompt() -> None:
 
     turns = [
         {"role": "user", "content": "What approaches exist for robotic bin packing?"},
-        {"role": "Assistant ", "content": "Two approaches are compared in JamPacker."},
+        {"role": "assistant", "content": "Two approaches are compared in JamPacker."},
     ]
     question = "How does the planner of this system decide where the next box goes in a full bin?"
 
@@ -334,7 +334,7 @@ def test_with_chosen_sources_earlier_answers_are_not_in_the_prompt() -> None:
     assert "Two approaches are compared" in text and within is None
     text, within = prompt(source_ids=["src:pdf/jampacker"])
     assert "Two approaches are compared" not in text and set(within) == {"src:pdf/jampacker"}
-    assert "What approaches exist for robotic bin packing?" in text
+    assert "What approaches exist for robotic bin packing?" not in text
 
 
 def test_a_second_search_keeps_to_the_chosen_sources() -> None:

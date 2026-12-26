@@ -128,7 +128,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
     const question = takeFailedQuestion(errorId);
     if (question) {
       // A second failure appends a new error bubble, so there is nothing more to do here.
-      handleSend(question).catch(() => undefined);
+      handleSend(question.content, question.sourceIds ?? null).catch(() => undefined);
     }
   };
 
@@ -160,7 +160,9 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo }: 
               : null
         }
         showWelcomeEmptyState={active.messageCount === 0}
-        suggestions={chatSuggestions(sources ?? [])}
+        suggestions={chatSuggestions(
+          (sources ?? []).filter(({ id }) => active.sourceIds?.includes(id) ?? true),
+        )}
         sources={sources}
         sourceIds={active.sourceIds}
         onSourcesChange={chats.pickSources}

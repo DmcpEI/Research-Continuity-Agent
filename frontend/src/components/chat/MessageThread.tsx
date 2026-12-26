@@ -228,7 +228,7 @@ export function MessageThread({
             ref={index === turns.length - 1 ? lastTurnRef : undefined}
           >
             {question ? <h2 className="question">{question.content}</h2> : null}
-            {question?.sourceIds && sources.length > 0 ? (
+            {question?.sourceIds ? (
               <p className="question-scope">{`Asked only of: ${choiceNames(question.sourceIds, sources)}`}</p>
             ) : null}
             {replies.map((message) =>
@@ -305,7 +305,7 @@ export function MessageThread({
         submitLabel="Ask"
         value={query}
       >
-        {sources.length > 0 ? (
+        {sources.length > 0 || sourceIds ? (
           <button
             aria-controls={isChoosing ? 'source-choice' : undefined}
             aria-expanded={isChoosing}

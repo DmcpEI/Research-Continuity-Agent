@@ -97,7 +97,7 @@ describe('Asking only chosen sources (step 64)', () => {
 
     unmount();
     renderChat();
-    expect(await chooser()).toHaveTextContent('2 of 3 sources');
+    expect(await screen.findByRole('button', { name: /2 of 3 sources/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'New question' }));
     expect(await chooser()).toHaveTextContent('All 3 sources');
   });
@@ -178,6 +178,74 @@ describe('Asking only chosen sources (step 64)', () => {
     await user.type(box(), 'How?{Enter}');
     await screen.findByText('Done.');
     expect(asked()).toEqual(['src:pdf/sayplan']);
+  });
+
+  it('tries a failed question again of what it was asked of', async () => {
+    vi.mocked(sendChat).mockRejectedValueOnce(new Error('down'));
+    const user = userEvent.setup();
+    save({ sourceIds: ['src:pdf/autobag'] });
+    renderChat();
+    await chooser();
+    await user.type(box(), 'How?{Enter}');
+    const retry = await screen.findByRole('button', { name: /try again|retry/i });
+    await user.click(await chooser());
+    await user.click(screen.getByRole('button', { name: 'Use all' }));
+    await user.click(retry);
+    await screen.findByText('Done.');
+    expect(asked(1)).toEqual(['src:pdf/autobag']);
+    expect(screen.getByText('Asked only of: AutoBag')).toBeInTheDocument();
+  });
+
+  it('sends no earlier answer of sources that are not chosen', async () => {
+    vi.mocked(sendChat).mockResolvedValueOnce({ ...answer, answer: 'SayPlan reaches 86.7%.' });
+    const user = userEvent.setup();
+    save({ sourceIds: ['src:pdf/sayplan'] });
+    renderChat();
+    await user.click(await chooser());
+    await user.type(box(), 'What does it reach?{Enter}');
+    await screen.findByText('SayPlan reaches 86.7%.');
+    await user.click(await chooser());
+    await user.click(screen.getByRole('checkbox', { name: /AutoBag/ }));
+    await user.click(screen.getByRole('checkbox', { name: /SayPlan/ }));
+    await user.type(box(), 'And why?{Enter}');
+    await screen.findByText('Done.');
+    expect(asked(1)).toEqual(['src:pdf/autobag']);
+    expect(vi.mocked(sendChat).mock.calls[1][3]).toEqual([]);
+  });
+
+  it.each([
+    ['does not load', () => vi.mocked(getSources).mockRejectedValue(new Error('down'))],
+    ['is empty', () => vi.mocked(getSources).mockResolvedValue([])],
+  ])('still shows and clears a choice when the library %s', async (_, prepare) => {
+    prepare();
+    const user = userEvent.setup();
+    save({ sourceIds: ['src:pdf/autobag'] });
+    renderChat();
+    expect(await chooser()).toHaveTextContent('1 chosen source');
+    await user.click(await chooser());
+    expect(screen.getByText('There is no source to choose.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Use all' }));
+    expect(screen.queryByText(/no longer in the library/)).not.toBeInTheDocument();
+  });
+
+  it('suggests questions about the chosen papers only', async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await user.click(await chooser());
+    expect(screen.getByRole('button', { name: /What problem does “SayPlan/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /AutoBag/ }));
+    expect(screen.queryByRole('button', { name: /What problem does “SayPlan/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /What problem does “AutoBag/ })).toBeInTheDocument();
+  });
+
+  it('tells sources of one title apart', async () => {
+    vi.mocked(getSources).mockResolvedValue([...LIBRARY, source('src:note/lab-2', 'Lab meeting', 'note')]);
+    const user = userEvent.setup();
+    renderChat();
+    await user.click(await chooser());
+    expect(screen.getByRole('checkbox', { name: 'Lab meeting note, lab' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Lab meeting note, lab-2' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /^SayPlan: Grounding Language Models$/ })).toBeInTheDocument();
   });
 
   it('survives a damaged saved choice', async () => {

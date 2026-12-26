@@ -17,6 +17,25 @@ const reply = (id: string, content: string, outcome: Message['outcome']): Messag
 });
 
 describe('toApiHistory', () => {
+  it('for chosen sources, sends only the turns asked of those', () => {
+    // Step 64: an earlier answer can hold facts of a paper that is not chosen now.
+    const of = (id: string, content: string, sourceIds?: string[]): Message => ({ ...user(id, content), sourceIds });
+    const messages = [
+      of('u1', 'All?'),
+      reply('a1', 'From everything.', 'answered'),
+      of('u2', 'Bag?', ['bag']),
+      reply('a2', 'From the bag.', 'answered'),
+      of('u3', 'Both?', ['bag', 'box']),
+      reply('a3', 'From both.', 'answered'),
+    ];
+    const sent = (from?: string[] | null) => toApiHistory(messages, from).map(({ content }) => content);
+    expect(sent()).toHaveLength(6);
+    expect(sent(null)).toHaveLength(6);
+    expect(sent(['bag'])).toEqual(['Bag?', 'From the bag.']);
+    expect(sent(['box', 'bag'])).toEqual(['Bag?', 'From the bag.', 'Both?', 'From both.']);
+    expect(sent(['box'])).toEqual([]);
+  });
+
   it('leaves out failed requests and the question they failed on', () => {
     const history = toApiHistory([
       user('u1', 'What is JamPacker?'),
@@ -133,19 +152,19 @@ describe('useChat after a failed request', () => {
       ],
     });
 
-    let question: string | undefined;
+    let question: Message | undefined;
     act(() => {
       question = result.current.takeFailedQuestion('e1');
     });
 
-    expect(question).toBe('And its recovery module?');
+    expect(question?.content).toBe('And its recovery module?');
     expect(result.current.messages.map((message) => message.id)).toEqual(['u1', 'a1']);
   });
 
   it('takes nothing for a message that is not a failed request', () => {
     const { result } = renderChat({ c1: [user('u1', 'Q?'), reply('a1', 'A.', 'answered')] });
 
-    let question: string | undefined;
+    let question: Message | undefined;
     act(() => {
       question = result.current.takeFailedQuestion('a1');
     });

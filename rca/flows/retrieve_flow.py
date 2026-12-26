@@ -839,10 +839,12 @@ class RetrieveFlow:
             final_hits = truncate(final_hits, limit)
 
         if within is not None:
-            # "How do they differ?" needs a passage of each. On top, so no other one is lost.
-            if 1 < len(within) <= limit:
+            # "How do they differ?" needs a passage of each, unless the question names the one it is
+            # about (6f). On top, so no other one is lost.
+            if about is None and 1 < len(within) <= limit:
                 for source_id in sorted(set(within) - {_source_of(h.node_id) for h in final_hits}):
-                    for hit in demote_back_matter(self._nearest_of(source_id, query, 5), query)[:1]:
+                    near = demote_back_matter(self._nearest_of(source_id, query, 5), query)
+                    for hit in near[:1] or self._first_of(source_id):
                         hit_stages[hit.node_id] = "chosen_source"
                         final_hits.append(hit)
             # The promise, whatever a step above comes to do.
@@ -894,6 +896,12 @@ class RetrieveFlow:
         results = self.vector_store.query(search, limit=limit, within=[source_id])
         nodes = [self.graph_store.get_node(result.id) for result in results]
         return [_named_paper_hit(node) for node in nodes if node is not None]
+
+    def _first_of(self, source_id: str) -> list[RetrievalHit]:
+        """Its opening passage, for a source the search by meaning does not see (written while
+        Chroma was out)."""
+        node = self.graph_store.get_node(f"chk:{source_id.removeprefix('src:')}:0000")
+        return [_named_paper_hit(node)] if node is not None else []
 
     def _fill_named_slots(
         self,

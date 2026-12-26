@@ -304,7 +304,8 @@ Rules:
         if rewritten != query:
             trace.rewritten_query = rewritten
 
-        chosen = {} if source_ids is None else {"within": frozenset(source_ids)}
+        titles = {} if source_ids is None else self._titles_of(source_ids)
+        chosen = {} if source_ids is None else {"within": frozenset(titles)}
         bundle = self.retrieve_flow.retrieve(
             rewritten,
             limit=limit,
@@ -383,19 +384,20 @@ Rules:
         # "Shorter please" is written out as the question before it: only the user's own words say
         # how to answer.
         asked = clear if clear == query else f"{clear}\nIn the user's own words: {query}"
-        # An earlier answer can hold facts of papers that are not chosen now.
-        history = [
-            turn
-            for turn in conversation_messages or ()
-            if source_ids is None or str(turn.get("role", "")).strip().lower() == "user"
-        ]
+        # Earlier turns can hold facts and names of papers that are not chosen now; what a follow-up
+        # needs of them is in the written-out question.
+        history = conversation_messages if source_ids is None else None
+        asked_of = ""  # what "these two" or "the paper" is; a long list would say little
+        if 0 < len(titles) <= limit:
+            names = "; ".join(f'"{" ".join(title.split())}"' for title in titles.values())
+            asked_of = f"The question is asked of these sources only: {names}\n"
         messages = [
             ChatMessage(role="system", content=self.SYSTEM_PROMPT),
             ChatMessage(
                 role="user",
                 content=(
                     f"{self._build_conversation_history_block(history)}"
-                    f"Context:\n{context}\n\n{self._chosen_titles(source_ids, limit)}Question: {asked}\n\n{self.CITATION_REMINDER}"
+                    f"Context:\n{context}\n\n{asked_of}Question: {asked}\n\n{self.CITATION_REMINDER}"
                     f"{length_line}"
                 ),
             ),
@@ -621,14 +623,11 @@ Rules:
         lines += [f"- {'User' if role == 'user' else 'Assistant'}: {text}" for role, text in turns]
         return "\n".join(lines) + "\n\n"
 
-    def _chosen_titles(self, source_ids: Collection[str] | None, limit: int) -> str:
-        """A line that says what "these two" or "the paper" is; not for more than fit the prompt."""
+    def _titles_of(self, source_ids: Collection[str]) -> dict[str, str]:
+        """The chosen sources that are in the library, once each, in the order they were chosen."""
         graph = getattr(self.retrieve_flow, "graph_store", None)
-        if source_ids is None or len(source_ids) > limit or graph is None:
-            return ""
-        nodes = [graph.get_node(source_id) for source_id in dict.fromkeys(source_ids)]
-        titles = "; ".join(f'"{" ".join(node.title.split())}"' for node in nodes if node)
-        return f"The question is asked of these sources only: {titles}\n" if titles else ""
+        titles = graph.list_source_titles() if graph else dict.fromkeys(source_ids, "")
+        return {source_id: titles[source_id] for source_id in source_ids if source_id in titles}
 
     @staticmethod
     def _select_context_hits(bundle: RetrievalBundle) -> list:

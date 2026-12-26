@@ -45,14 +45,22 @@ export function isFailedRequest(message: Message): boolean {
 }
 
 // The turns the model sees as history. A failed request is not an answer, so neither it nor the
-// question it failed on is sent; refusals are answers and stay.
-export function toApiHistory(messages: Message[]): ApiChatMessage[] {
+// question it failed on is sent; refusals are answers and stay. For a question asked `from` chosen
+// sources, only turns asked of those: another one can hold facts of a paper that is not chosen.
+export function toApiHistory(messages: Message[], from?: string[] | null): ApiChatMessage[] {
+  let isInside = true;
   return messages
-    .filter((message, index) => {
+    .filter((message) => {
+      if (from && message.role === 'user') {
+        isInside = message.sourceIds !== undefined && message.sourceIds.every((id) => from.includes(id));
+      }
+      return isInside;
+    })
+    .filter((message, index, turns) => {
       if (message.role === 'system' || isFailedRequest(message)) {
         return false;
       }
-      const next = messages.slice(index + 1).find((later) => later.role !== 'system');
+      const next = turns.slice(index + 1).find((later) => later.role !== 'system');
       return !(message.role === 'user' && next !== undefined && isFailedRequest(next));
     })
     // Without passage ids: the model would copy them for passages it is not shown this time.
@@ -139,7 +147,7 @@ export function useChat({
       timestamp: now,
     };
     // Not the new question: the server gets it as the query, and the model would read it twice.
-    const outboundHistory = toApiHistory(messages);
+    const outboundHistory = toApiHistory(messages, from);
 
     setMessagesByConversation((previous) => ({
       ...previous,
@@ -213,7 +221,7 @@ export function useChat({
 
   // Removes a failed request and the question it failed on, and returns that question so the
   // caller can send it again. Returns undefined for anything that is not a failed request.
-  const takeFailedQuestion = (errorId: string): string | undefined => {
+  const takeFailedQuestion = (errorId: string): Message | undefined => {
     const errorIndex = messages.findIndex((message) => message.id === errorId);
     if (errorIndex < 0 || !isFailedRequest(messages[errorIndex])) {
       return undefined;
@@ -230,7 +238,7 @@ export function useChat({
       ...previous,
       [key]: (previous[key] ?? []).filter((message) => !drop.has(message.id)),
     }));
-    return question.content;
+    return question;
   };
 
   return {
