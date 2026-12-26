@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { render } from '../../test/render';
 import { SourcePanel } from './SourcePanel';
 import { findWords } from './SourceText';
 
@@ -35,7 +36,7 @@ describe('A passage in its source (step 60)', () => {
     const fetched = serve({ '/passages/locate': () => json(PLACE) });
     const { container } = open();
     expect(await screen.findByText('Marked on page 4 of 5.')).toHaveAttribute('role', 'status');
-    expect(JSON.parse(String(fetched.mock.calls[0][1]?.body))).toEqual({
+    expect(JSON.parse(String(fetched.mock.calls.find(([url]) => String(url).endsWith('/locate'))?.[1]?.body))).toEqual({
       source_id: 'src:pdf/a',
       text: PASSAGE.text,
       quote: PASSAGE.quote,
@@ -146,7 +147,9 @@ describe('A passage in its source (step 60)', () => {
 
   it('shows the passage chosen last when an earlier answer comes in late', async () => {
     const waiting: ((response: Response) => void)[] = [];
-    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => waiting.push(resolve)));
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      new Promise((resolve) => String(url).endsWith('/locate') && waiting.push(resolve)),
+    );
     const panel = (passage: typeof PASSAGE) => (
       <SourcePanel onClose={vi.fn()} passage={passage} sourceId="src:pdf/a" title="A paper" />
     );
@@ -163,8 +166,8 @@ describe('A passage in its source (step 60)', () => {
     const fetched = serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }) });
     const { container } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
     expect(await screen.findAllByRole('img')).toHaveLength(5);
-    expect(fetched.mock.calls.filter(([url]) => !String(url).includes('/source-words/'))).toHaveLength(1);
-    expect(String(fetched.mock.calls[0][0])).toContain('/source-pages/'); // nothing is looked for
+    const asked = fetched.mock.calls.map(([url]) => String(url)).filter((url) => !/\/(source-words|highlights)\//.test(url));
+    expect(asked).toEqual(['/api/source-pages/src:pdf/a']); // nothing is looked for
     expect(container.querySelector('.source-note')).toBeEmptyDOMElement();
     expect(container.querySelector('iframe, .page-mark')).toBeNull();
     expect(scrolled).toEqual([]);

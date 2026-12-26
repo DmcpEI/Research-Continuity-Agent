@@ -1,0 +1,280 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ApiHighlight } from '../../api/client';
+import { render } from '../../test/render';
+import { forgetNotes } from '../paper/useNotes';
+import { SourcePanel } from './SourcePanel';
+
+const word = (text: string, x: number, y: number) => ({ text, boxes: [{ x, y, width: 0.08, height: 0.0125 }] });
+const LINES = [0.4, 0.42, 0.44];
+const WORDS = LINES.flatMap((y, line) => ['a', 'b', 'c', 'd'].map((name, index) => word(`${name}${line}`, 0.1 + index * 0.09, y)));
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const highlight = (id: string, from: number, to: number, more: Partial<ApiHighlight> = {}): ApiHighlight => ({
+  id,
+  kind: 'method',
+  note: '',
+  text: WORDS.slice(from, to + 1).map(({ text }) => text).join(' '),
+  page: 1,
+  place: { first_page: 1, first_word: from, last_page: 1, last_word: to },
+  created_at: '2026-12-26T10:00:00+00:00',
+  ...more,
+});
+/** Not in jsdom, whose pointer events would come without a place. */
+class PointerEventStandIn extends MouseEvent {
+  readonly pointerType: string;
+  constructor(type: string, { pointerType = 'mouse', ...init }: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerType = pointerType;
+  }
+}
+
+describe('Highlights on the pages (step 66a-2)', () => {
+  let server: ApiHighlight[];
+  let sent: { method: string; url: string; body: Record<string, unknown> }[];
+  let refuse: Record<string, () => Response>;
+  const scrolled: ScrollIntoViewOptions[] = [];
+  const original = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    vi.stubGlobal('PointerEvent', PointerEventStandIn);
+    [server, sent, refuse] = [[], [], {}];
+    scrolled.length = 0;
+    Element.prototype.scrollIntoView = ((options: ScrollIntoViewOptions) => scrolled.push(options)) as never;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const [url, method] = [String(input), init?.method ?? 'GET'];
+      if (url.startsWith('/api/source-words')) {
+        return json({ words: url.endsWith('page=1') ? WORDS : [] });
+      }
+      if (!url.startsWith('/api/highlight')) {
+        return json({ pages: [{ width: 600, height: 800 }, { width: 600, height: 800 }], found: [] });
+      }
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (method !== 'GET') {
+        sent.push({ method, url, body });
+      }
+      if (refuse[method]) {
+        return refuse[method]();
+      }
+      const id = url.split('/').pop();
+      if (method === 'POST') {
+        const { first_word, last_word } = body.place;
+        const added = highlight(`new-${sent.length}`, first_word, last_word, { kind: body.kind, text: body.text });
+        server = [...server, added];
+        return json(added);
+      }
+      if (method === 'PATCH') {
+        const { note_before, ...change } = body;
+        const now = server.find((one) => one.id === id);
+        if (note_before !== undefined && now?.note !== note_before && now?.note !== change.note) {
+          return json({ detail: 'This note was changed in another window.' }, 409);
+        }
+        server = server.map((one) => (one.id === id ? { ...one, ...change } : one));
+        return json(server.find((one) => one.id === id));
+      }
+      if (method === 'DELETE') {
+        server = server.filter((one) => one.id !== id);
+        return json({ id });
+      }
+      return json({ highlights: server, is_pdf_read: true });
+    });
+    // Pages of 600 by 800 pixels, one under the other.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const index = this.classList.contains('paper-page') ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+      return new DOMRect(0, index * 800, 600, 800);
+    });
+  });
+  afterEach(() => {
+    forgetNotes('src:pdf/a');
+    Element.prototype.scrollIntoView = original;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const open = async (...highlights: ApiHighlight[]) => {
+    server = highlights;
+    const user = userEvent.setup();
+    const { container } = render(<SourcePanel onAsk={vi.fn()} onClose={vi.fn()} sourceId="src:pdf/a" title="A paper" />);
+    await screen.findAllByRole('img');
+    await act(async () => undefined);
+    await act(async () => undefined);
+    const count = (what: string) => container.querySelectorAll(what).length;
+    return { user, view: screen.getByRole('region', { name: 'Pages' }), count };
+  };
+  const image = () => screen.getByRole('img', { name: 'Page 1' });
+  const at = (index: number) => {
+    const [box] = WORDS[index].boxes;
+    return { clientX: (box.x + 0.04) * 600, clientY: (box.y + 0.006) * 800 };
+  };
+  const drag = (from: number, to: number) => {
+    fireEvent.pointerDown(image(), { button: 0, ...at(from) });
+    fireEvent.pointerMove(image(), { buttons: 1, ...at(to) });
+    fireEvent.pointerUp(image(), at(to));
+  };
+  const click = (index: number) => {
+    fireEvent.pointerDown(image(), { button: 0, ...at(index) });
+    fireEvent.pointerUp(image(), at(index));
+    fireEvent.click(image(), { detail: 1, ...at(index) });
+  };
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  const card = () => screen.queryByRole('group', { name: 'Kind of highlight' });
+  const note = () => screen.getByRole('textbox', { name: 'Note on these words' });
+
+  it('keeps the selected words with one press, and then the kind chosen for the next ones too', async () => {
+    const { user, count } = await open();
+    drag(1, 5);
+    await user.click(button('Highlight'));
+    expect(await screen.findByRole('group', { name: 'Kind of highlight' })).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({
+      method: 'POST',
+      url: '/api/highlights',
+      body: {
+        source_id: 'src:pdf/a',
+        kind: 'important',
+        text: 'b0 c0 d0 a1 b1',
+        place: { first_page: 1, first_word: 1, last_page: 1, last_word: 5 },
+      },
+    });
+    expect(button('Important')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('Important')).toHaveFocus();
+    expect(count('.page-highlight.is-important.is-open')).toBe(2);
+    expect(count('.page-selection')).toBe(0);
+    await user.click(button('Result'));
+    await waitFor(() => expect(count('.page-highlight.is-result')).toBe(2));
+    expect(sent[1].body).toEqual({ kind: 'result' });
+
+    drag(11, 9); // upwards
+    await user.click(button('Highlight'));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2].body).toMatchObject({ kind: 'result', place: { first_word: 9, last_word: 11 } });
+    await user.click(await screen.findByRole('button', { name: 'Important' })); // as it began
+    await waitFor(() => expect(sent).toHaveLength(4));
+  });
+
+  it('says why words could not be kept, and leaves them selected', async () => {
+    const { user, count } = await open();
+    refuse.POST = () => json({ detail: 'The PDF of this paper has changed.' }, 409);
+    drag(1, 2);
+    await user.click(button('Highlight'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not highlighted: The PDF of this paper has changed.');
+    expect(count('.page-selection')).toBe(1);
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Pages' }), { key: 'ArrowRight', shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument()); // it was about other words
+    expect(button('Highlight')).toBeEnabled();
+  });
+
+  it('opens one from its tag by keyboard, and goes back to the tag', async () => {
+    const { user } = await open(highlight('one', 0, 1, { note: 'Why?' }), highlight('two', 1, 4, { kind: 'result' }));
+    const tag = button('Method: “a0 b0”, with a note');
+    expect(tag).toHaveTextContent('M');
+    expect(tag).toHaveAttribute('title', 'Method: Why?');
+    const other = button('Result: “b0 c0 d0 a1”');
+    expect(Number.parseFloat(other.style.top)).toBeGreaterThan(Number.parseFloat(tag.style.top) + 2); // not on it
+    tag.focus();
+    await user.keyboard('{Enter}');
+    expect(button('Method')).toHaveFocus();
+    expect(scrolled).toEqual([{ block: 'nearest', inline: 'nearest' }]);
+    expect(note()).toHaveValue('Why?');
+    await user.keyboard('{Escape}');
+    expect(card()).toBeNull();
+    expect(tag).toHaveFocus();
+  });
+
+  it('opens the one that a clicked word is in, the inner one of two', async () => {
+    const { count } = await open(highlight('outer', 0, 7), highlight('inner', 2, 3, { kind: 'result' }));
+    click(2);
+    expect(button('Result')).toHaveAttribute('aria-pressed', 'true');
+    expect(scrolled).toEqual([]); // the page stays under the mouse
+    click(6);
+    expect(button('Method')).toHaveAttribute('aria-pressed', 'true');
+    click(10);
+    expect(card()).toBeNull();
+    // A second click still picks the word itself.
+    fireEvent.doubleClick(image(), at(2));
+    expect(count('.page-selection')).toBe(1);
+    expect(button('Highlight')).toBeEnabled();
+  });
+
+  it('gives the keys to the note while it is written, and saves it on the way out', async () => {
+    const { user } = await open(highlight('one', 0, 1));
+    click(0);
+    await user.click(note());
+    await user.keyboard('ab{Shift>}{ArrowLeft}{/Shift}');
+    const copying = fireEvent.keyDown(note(), { key: 'c', metaKey: true });
+    expect(copying).toBe(true); // the browser copies what is selected in the note
+    expect(card()).not.toBeNull();
+    expect(note()).toHaveValue('ab');
+    await user.keyboard('{Escape}');
+    expect(card()).toBeNull();
+    await waitFor(() => expect(server[0].note).toBe('ab'));
+    expect(sent.every(({ body }) => 'note_before' in body)).toBe(true);
+    expect(await screen.findByRole('button', { name: 'Method: “a0 b0”, with a note' })).toBeInTheDocument();
+  });
+
+  it('keeps both notes when another window wrote one, and says when the highlight is gone', async () => {
+    const { user } = await open(highlight('one', 0, 1));
+    click(0);
+    server = [{ ...server[0], note: 'Theirs' }];
+    fireEvent.change(note(), { target: { value: 'Mine' } });
+    fireEvent.blur(note());
+    await user.click(await screen.findByRole('button', { name: 'Keep both' }));
+    await waitFor(() => expect(server[0].note).toBe('Theirs\n\nMine'));
+    refuse.PATCH = () => json({ detail: 'This highlight was removed.' }, 404);
+    fireEvent.change(note(), { target: { value: 'Late' } });
+    fireEvent.blur(note());
+    expect(await screen.findByText(/Not saved: This highlight was removed\./)).toBeInTheDocument();
+    await user.click(button('Discard it'));
+    expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
+  });
+
+  it('removes one at once, asks first when there is a note, and can mark the words again', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user, count } = await open(highlight('one', 0, 1, { note: 'Mine' }), highlight('two', 8, 9));
+    click(8);
+    await user.click(button('Remove'));
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(button('Highlight')).toHaveFocus());
+    expect(count('.page-highlight')).toBe(1);
+    expect(count('.page-selection')).toBe(1);
+    click(0);
+    await user.click(button('Remove'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(server.map(({ id }) => id)).toEqual(['one']);
+    confirm.mockReturnValue(true);
+    refuse.DELETE = () => json({ detail: 'Disk full.' }, 500);
+    await user.click(button('Remove'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not removed: Disk full.');
+    refuse = {};
+    await user.click(button('Remove'));
+    await waitFor(() => expect(server).toEqual([]));
+  });
+
+  it('puts the card where the view has room for it', async () => {
+    const heights = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(170);
+    try {
+      await open(highlight('one', 0, 8));
+      const bar = () => document.querySelector('.selection-bar') as HTMLElement;
+      click(4);
+      expect(bar().style.transform).toContain('-100%'); // over the first line, at 320 of 800
+      fireEvent.keyDown(screen.getByRole('region', { name: 'Pages' }), { key: 'Escape' });
+      heights.mockReturnValue(350);
+      click(4);
+      expect(bar().style.transform).not.toContain('-100%');
+      expect(bar().style.top).toContain('45.25%'); // under the last line
+    } finally {
+      heights.mockRestore();
+    }
+  });
+
+  it('draws nothing for words that are not in the paper any more', async () => {
+    const { count } = await open(highlight('lost', 0, 1, { place: null }));
+    expect(count('.page-highlight, .highlight-tag')).toBe(0);
+  });
+
+  it('opens a highlight chosen elsewhere in the middle of the view', async () => {
+    server = [highlight('one', 4, 6)];
+    render(<SourcePanel mark={server[0].place} onClose={vi.fn()} sourceId="src:pdf/a" />);
+    await waitFor(() => expect(button('Method')).toHaveFocus());
+    expect(scrolled[scrolled.length - 1]).toEqual({ block: 'center', inline: 'nearest' });
+    expect(within(image().closest('figure') as HTMLElement).getByRole('group')).toBe(card());
+  });
+});

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import { ApiError, getPageWords, type PageWord, type PassagePlace } from '../../api/client';
+import { ApiError, type ApiHighlight, getPageWords, type PageWord, type PassagePlace } from '../../api/client';
+import { highlightAt } from './highlights';
 import {
   inOrder,
   isDirection,
@@ -26,15 +27,19 @@ type UseWordSelectionArgs = {
   /** The page in view: its words and those of the pages beside it are read. */
   page: number;
   view: RefObject<HTMLElement | null>;
+  highlights: readonly ApiHighlight[];
 };
+
+/** How the selection came: with the mouse the page stays put, with the others it follows. */
+export type Arrival = 'mouse' | 'keyboard' | 'tag' | 'list';
 
 /** The words selected on the pages of a paper, by mouse or keyboard. The browser's own selection
  * jumps by whole paragraphs between lines and columns; this one goes to the nearest word. */
-export function useWordSelection({ sourceId, pages, page, view }: UseWordSelectionArgs) {
+export function useWordSelection({ sourceId, pages, page, view, highlights }: UseWordSelectionArgs) {
   const [words, setWords] = useState<Record<number, PageWord[]>>({});
   const [selection, setSelection] = useState<WordSelection | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [isByKeyboard, setIsByKeyboard] = useState(false);
+  const [arrival, setArrival] = useState<Arrival>('mouse');
   // `until`: the page whose words make it untrue when they come.
   const [said, setSaid] = useState<{ text: string; until?: number }>({ text: '' });
   const setProblem = (text: string, until?: number) => setSaid({ text, until });
@@ -170,7 +175,7 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     return () => window.clearInterval(timer);
   }, [isDrawing, view]);
 
-  const isOnBar = (target: EventTarget) => target instanceof Element && target.closest('.selection-bar') !== null;
+  const isOnBar = (target: EventTarget) => target instanceof Element && target.closest('.selection-bar, .highlight-tag') !== null;
 
   const end = () => {
     drag.current = null;
@@ -189,6 +194,22 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
       explain(point.page);
     }
   };
+  /** Opens a highlight. The end that "moves" is its first word: its tag is beside that. */
+  const show = ({ from, to }: WordSelection, how: Arrival) => {
+    setProblem('');
+    setArrival(how);
+    setSelection({ from: to, to: from });
+  };
+  const openHighlight = (event: MouseEvent<HTMLElement>) => {
+    if (isOnBar(event.target) || event.shiftKey || press.current.hasMoved) {
+      return;
+    }
+    const word = wordAt(pointAt(event.clientX, event.clientY), CLICK_WITHIN);
+    const marked = word && highlightAt(word, highlights);
+    if (marked) {
+      show(marked, 'mouse');
+    }
+  };
   const isOwn = ({ pointerId }: PointerEvent) => drag.current?.pointerId === pointerId;
   const endOwn = (event: PointerEvent) => isOwn(event) && end();
 
@@ -201,7 +222,7 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
         return;
       }
       setProblem('');
-      setIsByKeyboard(false);
+      setArrival('mouse');
       const start = pointAt(event.clientX, event.clientY);
       if (event.shiftKey && selection) {
         const word = wordAt(start);
@@ -246,14 +267,24 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     },
     onDoubleClick: pickWord,
     // A third press has cleared the word that the second one picked.
-    onClick: (event: MouseEvent<HTMLElement>) => event.detail > 2 && pickWord(event),
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (event.detail > 2) {
+        pickWord(event);
+      } else if (event.detail === 1) {
+        openHighlight(event);
+      }
+    },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       const { key } = event;
       if (key === 'Escape' && (selection || problem)) {
         event.preventDefault();
         setProblem('');
         setSelection(null);
-        view.current?.focus({ preventScroll: true }); // the button pressed may be going with it
+        // The button pressed may be going with it: back to the tag it was opened from, or the pages.
+        const tag = view.current?.querySelector<HTMLElement>('.highlight-tag[aria-expanded="true"]');
+        (tag ?? view.current)?.focus({ preventScroll: true });
+      } else if (event.target instanceof HTMLTextAreaElement) {
+        return; // the keys are for the note
       } else if (key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && selection) {
         const text = selectedText(words, selection);
         if (text !== null) {
@@ -271,7 +302,7 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
         }
         event.preventDefault();
         setProblem('');
-        setIsByKeyboard(true);
+        setArrival('keyboard');
         if (!selection) {
           const first = firstInView();
           if (first) {
@@ -301,5 +332,5 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     return own.length > 0 ? { page, word: Math.max(seen, 0) } : null;
   };
 
-  return { words, selection, isDrawing, isByKeyboard, problem, handlers };
+  return { words, selection, isDrawing, arrival, problem, handlers, show };
 }

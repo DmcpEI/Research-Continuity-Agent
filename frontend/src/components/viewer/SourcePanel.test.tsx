@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { render } from '../../test/render';
 import { useState } from 'react';
 import { SourcePanel } from './SourcePanel';
 

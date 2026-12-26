@@ -1,10 +1,12 @@
 import { type CSSProperties, type FocusEvent, type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ApiError, getPages, getPageUrl, locatePassage, type PageBox, type PassagePlace, type SelectedWords } from '../../api/client';
+import { ApiError, type ApiHighlight, getPages, getPageUrl, locatePassage, type PassagePlace, type SelectedWords } from '../../api/client';
+import { highlightOf, toSelection, useHighlights } from './highlights';
 import type { OpenPassage } from './openPassage';
+import { PageHighlights } from './PageHighlights';
 import { SelectionBar } from './SelectionBar';
 import { SourceText } from './SourceText';
 import { useWordSelection } from './useWordSelection';
-import { selectedBoxes } from './wordSelection';
+import { selectedBoxes, toStyle } from './wordSelection';
 
 const NO_PLACE: PassagePlace = { pages: [], found: [] };
 const ZOOMS = [1, 1.25, 1.5, 2, 3];
@@ -83,17 +85,12 @@ function pageInView(view: HTMLElement, goneTo: number): number {
   return isAtEnd && shown[shown.length - 1] >= most ? shown.length : shown.findIndex((part) => part >= most) + 1;
 }
 
-const toStyle = (box: PageBox): CSSProperties => ({
-  left: `${box.x * 100}%`,
-  top: `${box.y * 100}%`,
-  width: `${box.width * 100}%`,
-  height: `${box.height * 100}%`,
-});
-
 type PaperPagesProps = {
   sourceId: string;
   title?: string;
   passage?: OpenPassage;
+  /** A highlight to open. */
+  mark?: ApiHighlight['place'];
   place: PassagePlace | Error | null;
   /** The page in view, from 1. */
   page: number;
@@ -102,7 +99,7 @@ type PaperPagesProps = {
 };
 
 /** The pages of a paper as pictures; with a passage, open where it stands, with its words marked. */
-export function PaperPages({ sourceId, title, passage, place, page, onPage, onAsk }: PaperPagesProps) {
+export function PaperPages({ sourceId, title, passage, mark, place, page, onPage, onAsk }: PaperPagesProps) {
   const view = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLElement>(null);
@@ -117,7 +114,10 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage, onAs
   const { pages, found } = place instanceof Error || place === null ? NO_PLACE : place;
   const first = found[0]?.page ?? passage?.page ?? 1;
   const helpId = useId();
-  const picked = useWordSelection({ sourceId, pages, page, view });
+  const { data } = useHighlights(sourceId);
+  const highlights = data?.highlights ?? [];
+  const picked = useWordSelection({ sourceId, pages, page, view, highlights });
+  const openId = picked.selection ? highlightOf(picked.selection, highlights)?.id : undefined;
 
   // What is read stays where it is when the pages change size: with the zoom, or with the panel.
   useLayoutEffect(() => {
@@ -158,6 +158,12 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage, onAs
     onPage(first);
     handleScroll();
   }, [place]);
+
+  useEffect(() => {
+    if (mark && pages.length > 0) {
+      picked.show(toSelection(mark), 'list');
+    }
+  }, [place, mark]);
 
   // The next number typed replaces the one shown, also right after a jump.
   useLayoutEffect(() => {
@@ -205,8 +211,9 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage, onAs
     setTyped(null);
   };
 
+  const shownWidth = Math.min(viewWidth, WIDEST_AT_100) * zoom;
   const sharpness = (width: number) =>
-    Math.min(4, Math.max(2, Math.ceil((Math.min(viewWidth, WIDEST_AT_100) * zoom * window.devicePixelRatio) / width)));
+    Math.min(4, Math.max(2, Math.ceil((shownWidth * window.devicePixelRatio) / width)));
 
   return (
     <>
@@ -290,16 +297,27 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage, onAs
                   style={toStyle(box)}
                 />
               ))}
-              {picked.selection
+              <PageHighlights
+                highlights={highlights}
+                onOpen={({ place }) => place && picked.show(toSelection(place), 'tag')}
+                openId={openId}
+                page={number}
+                shownHeight={(shownWidth * height) / width}
+                size={{ width, height }}
+                words={picked.words}
+              />
+              {picked.selection && !openId
                 ? selectedBoxes(number, picked.words, picked.selection, { width, height }).map((box, boxIndex) => (
                     <span className="page-selection" key={boxIndex} style={toStyle(box)} />
                   ))
                 : null}
               {picked.selection?.to.page === number && !picked.isDrawing ? (
                 <SelectionBar
-                  isByKeyboard={picked.isByKeyboard}
+                  arrival={picked.arrival}
+                  highlights={highlights}
                   onAsk={onAsk}
                   selection={picked.selection}
+                  sourceId={sourceId}
                   title={title}
                   words={picked.words}
                 />

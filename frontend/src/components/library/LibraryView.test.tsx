@@ -262,6 +262,20 @@ describe('The Library page (step 61d)', () => {
     expect(confirm.mock.calls.map(([text]) => String(text).includes('Your notes about it are deleted too.'))).toEqual([true, false]);
   });
 
+  it('says how many highlights go with a paper', async () => {
+    const { user } = show([
+      source('src:pdf/a', 'Many', 'paper', { highlight_count: 3 }),
+      source('src:pdf/b', 'One', 'paper', { highlight_count: 1 }),
+      source('src:pdf/c', 'None', 'paper', { highlight_count: 0 }),
+    ]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    for (const title of ['Many', 'One', 'None']) {
+      await user.click(await screen.findByRole('button', { name: `Remove “${title}”` }));
+    }
+    const told = confirm.mock.calls.map(([text]) => /Your (.*) in it, .* will be gone\./.exec(String(text))?.[1]);
+    expect(told).toEqual(['3 highlights', 'highlight', undefined]);
+  });
+
   it('opens and closes the form for an identifier by keyboard', async () => {
     const { user } = show(LIBRARY);
     const toggle = await screen.findByRole('button', { name: 'Add by arXiv ID or DOI' });

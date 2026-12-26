@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import type { ApiPaperSummary, ApiPaperWork } from './api/client';
+import type { ApiHighlight, ApiHighlights, ApiPaperSummary, ApiPaperWork } from './api/client';
 import App from './App';
 import { forgetNotes } from './components/paper/useNotes';
 
@@ -47,7 +47,8 @@ type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
 function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: ApiPaperWork; paper?: object; on?: Record<string, Answer> } = {}) {
   const calls: { method: string; url: string; body: Record<string, unknown> }[] = [];
   // The work of `PAPER`; other papers have none.
-  const server = { work, on, sources: [source(PAPER, 'Bags', { page_count: 8, ...paper }), source('src:pdf/crates', 'Crates')] };
+  const highlights: ApiHighlights = { highlights: [], is_pdf_read: true };
+  const server = { work, on, highlights, sources: [source(PAPER, 'Bags', { page_count: 8, ...paper }), source('src:pdf/crates', 'Crates')] };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -71,6 +72,13 @@ function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: Ap
       }
       if (url === '/api/sources') {
         return json(server.sources);
+      }
+      if (url === `/api/highlights/${PAPER}`) {
+        return json(server.highlights);
+      }
+      if (method === 'DELETE' && url.startsWith('/api/highlight/')) {
+        server.highlights.highlights = server.highlights.highlights.filter(({ id }) => !url.endsWith(id));
+        return json({});
       }
       if (method === 'DELETE') {
         server.sources = server.sources.filter(({ id }) => id !== PAPER);
@@ -632,5 +640,84 @@ describe('The page of a paper (step 66)', () => {
     await user.click(await screen.findByRole('button', { name: /^Open .*Bags|^Bags, p/ }));
     await user.click(await screen.findByRole('button', { name: 'Notes and summary' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Bags' })).toBeInTheDocument();
+  });
+
+  const marked = (id: string, more: Partial<ApiHighlight> = {}): ApiHighlight => ({
+    id,
+    kind: 'result',
+    note: '',
+    text: `Words of ${id}`,
+    page: 1,
+    place: { first_page: 1, first_word: 0, last_page: 1, last_word: 0 },
+    created_at: '2026-12-26T10:00:00+00:00',
+    ...more,
+  });
+  const highlights = async () => within(await screen.findByRole('region', { name: 'My highlights' }));
+
+  it('lists my highlights, and opens the paper at one', async () => {
+    const { server, user } = openApp();
+    server.highlights.highlights = [marked('one', { note: 'Ask User A' }), ...['2', '3', '4', '5', '6'].map((id) => marked(id))];
+    server.on['GET /api/source-words/src:pdf/bags?page=1'] = () =>
+      json({ words: [{ text: 'Words', boxes: [{ x: 0.1, y: 0.5, width: 0.1, height: 0.01 }] }] });
+    const list = await highlights();
+    expect(await list.findAllByRole('listitem')).toHaveLength(5);
+    const first = list.getByRole('button', { name: /Result.*Words of one.*Ask User A.*p\. 1/ });
+    await user.click(list.getByRole('button', { name: 'Show all 6' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(6);
+    await user.click(screen.getByRole('button', { name: 'Read the paper' }));
+    await user.click(first);
+    expect(await screen.findByRole('group', { name: 'Kind of highlight' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close source' }));
+    expect(first).toHaveFocus();
+  });
+
+  it('leaves the highlight when a passage is opened after it', async () => {
+    const { server, user } = openApp(AT, { work: { ...NOTHING, summary: SUMMARY } });
+    server.highlights.highlights = [marked('one')];
+    server.on['GET /api/source-words/src:pdf/bags?page=1'] = () =>
+      json({ words: [{ text: 'Words', boxes: [{ x: 0.1, y: 0.5, width: 0.1, height: 0.01 }] }] });
+    await user.click(await (await highlights()).findByRole('button', { name: /Words of one/ }));
+    expect(await screen.findByRole('group', { name: 'Kind of highlight' })).toBeInTheDocument();
+    await user.click(page().getByRole('button', { name: /p\. 2/ }));
+    expect(await screen.findByText(/This passage was not found/)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Kind of highlight' })).not.toBeInTheDocument();
+  });
+
+  it('forgets a note that was not saved when its paper is removed', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { server, user } = openApp();
+    server.highlights.highlights = [marked('one')];
+    server.on['GET /api/source-words/src:pdf/bags?page=1'] = () =>
+      json({ words: [{ text: 'Words', boxes: [{ x: 0.1, y: 0.5, width: 0.1, height: 0.01 }] }] });
+    server.on['PATCH /api/highlight/one'] = () => json({ detail: 'Disk full.' }, 500);
+    await user.click(await (await highlights()).findByRole('button', { name: /Words of one/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note on these words' }), { target: { value: 'Mine' } });
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    expect(await screen.findByText(/Your note on a highlight in “Bags” is not saved: Disk full\./)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Remove .*Bags/ }));
+    await waitFor(() => expect(screen.queryByText(/is not saved/)).not.toBeInTheDocument());
+  });
+
+  it('keeps a lost highlight in the list, to copy or to remove', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { server, user } = openApp();
+    server.highlights.highlights = [marked('lost', { place: null, page: 3, note: 'Mine' })];
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const list = await highlights();
+    expect(await list.findByText('not found, was p. 3')).toBeInTheDocument();
+    expect(list.getByText(/The PDF has changed since/)).toBeInTheDocument();
+    await user.click(list.getByRole('button', { name: 'Copy' }));
+    expect(written).toHaveBeenCalledWith('“Words of lost” (Bags, p. 3)\n\nMine');
+    await user.click(list.getByRole('button', { name: 'Remove' }));
+    expect(await list.findByText(/^None yet\./)).toBeInTheDocument();
+  });
+
+  it('does not call highlights lost when the PDF itself is gone', async () => {
+    const { server } = openApp();
+    server.highlights = { highlights: [marked('one', { place: null })], is_pdf_read: false };
+    const list = await highlights();
+    expect(await list.findByText(/cannot be read, so they cannot be shown/)).toBeInTheDocument();
+    expect(list.queryByText(/not found/)).not.toBeInTheDocument();
+    expect(list.getByText('p. 1')).toBeInTheDocument();
   });
 });

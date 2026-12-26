@@ -147,7 +147,7 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 
 - A page of its own at `/library?paper=<id>`, so Back and reload work. It opens from the title in the Library and from the head of
   the open paper in Ask. The Library link in the sidebar returns to it from another page, and to the list from the page itself.
-- At the left, 640 px: what to do ("Ask about this paper", reading status), then Summary, My notes, Questions about it. At the
+- At the left, 640 px: what to do ("Ask about this paper", reading status), then Summary, My notes, My highlights, Questions about it. At the
   right the same reader as everywhere, open by itself when the window has 1100 px, until it is opened or closed by hand.
 - A summary is written only when asked for. Each statement ends in its page as a small bordered button that opens the
   reader there with the words marked. An empty field says "Not stated in the passages RCA read." Under it stands who wrote it,
@@ -155,6 +155,14 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - Notes have no Save button: they are saved while typing pauses, on leaving the field and on leaving the page. "Saved" stands under
   them, or why not, with "Try again"; what could not be saved is still there on the next visit, is named on the list, and the browser asks
   before the tab closes. Notes changed in another window are not replaced: the page says so and offers "Keep both".
+- Selected words get a bar: Highlight, Ask about this, Copy quote. "Highlight" keeps them at once, and the bar becomes its card: the
+  four kinds by name, a note that saves itself like the others, the same two actions, Remove (asks only when there is a note; the
+  words stay selected, so Highlight brings them back). The card stands over the words when the view has room: what comes next is still to be read.
+- A highlight has the colour of its kind and, in the margin on its side of the page, the first letter of that kind on a 24 px button, with a
+  folded corner when there is a note. Names there would lie on the text: a margin is about 50 px in the panel. The colours are pale, differ from
+  the yellow of a citation and the blue of a selection, and are the same in both themes, because the page is white in both.
+- "My highlights" shows kind, words (three lines at most), note and page. Words that are not found in the PDF any more have no button
+  to the paper but their full text, Copy and Remove.
 - Notes and experiments have no page: they open beside the list.
 
 ### Settings

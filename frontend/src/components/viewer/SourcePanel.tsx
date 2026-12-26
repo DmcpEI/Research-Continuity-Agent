@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../Icon';
-import { type AboutWords, getPdfUrl } from '../../api/client';
+import { type AboutWords, type ApiHighlight, getPdfUrl } from '../../api/client';
 import { PaperPages, usePlace } from './PaperPages';
 import type { OpenPassage } from './openPassage';
 import { SidePanel } from './SidePanel';
@@ -11,6 +11,8 @@ type SourcePanelProps = {
   sourceId: string;
   title?: string;
   passage?: OpenPassage;
+  /** A highlight to open; each new object opens it again. */
+  mark?: ApiHighlight['place'];
   /** The library knows its PDF is gone: show the text RCA read from it instead. */
   fileMissing?: boolean;
   /** The passages of the answer are behind it: closing goes back to them. */
@@ -23,7 +25,7 @@ type SourcePanelProps = {
 };
 
 /** The open source beside the chat or the library. */
-export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose, onOpenPage, onAsk }: SourcePanelProps) {
+export function SourcePanel({ sourceId, title, passage, mark, fileMissing = false, isOverPassages = false, onClose, onOpenPage, onAsk }: SourcePanelProps) {
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper && !fileMissing, passage);
   const [isFullWidth, setIsFullWidth] = useState(false);
@@ -37,7 +39,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
     if (openedFrom.current?.closest('[hidden]')) {
       close.current?.focus(); // the passages it was pressed in are behind this panel now
     }
-  }, [sourceId, passage]);
+  }, [sourceId, passage, mark]);
 
   // On a resize "Back to passages" becomes "Close", or the other way round: the focus follows.
   useEffect(() => {
@@ -132,6 +134,7 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
       ) : (
         <PaperPages
           key={sourceId}
+          mark={mark}
           onAsk={
             onAsk &&
             ((words) => {

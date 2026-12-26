@@ -1077,8 +1077,11 @@ def create_app(
         with readable(path):
             words = paper_words(path)
             marked = words.mark(Place(**new.place.model_dump()))
+        if not letters(new.text):
+            detail = "There is nothing in these words to find them by again."
+            raise HTTPException(status_code=422, detail=detail)
         if marked is None or letters(marked.text) != letters(new.text):
-            detail = "These words are not at this place of the paper any more. Select them again."
+            detail = "The PDF of this paper has changed. Open it again and select the words there."
             raise HTTPException(status_code=409, detail=detail)
         # Marked before, perhaps in an older version of the paper: it only gets the new kind.
         for row in store.highlights(new.source_id):

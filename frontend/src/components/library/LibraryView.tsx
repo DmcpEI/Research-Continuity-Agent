@@ -14,8 +14,9 @@ import {
 import { useSources } from '../../hooks/useSources';
 import { Icon } from '../Icon';
 import { PaperPage } from '../paper/PaperPage';
+import { highlightsKey } from '../viewer/highlights';
 import { paperWorkKey } from '../paper/paperWork';
-import { forgetNotes, hasDraft, saveNotes, useUnsavedNotes } from '../paper/useNotes';
+import { discardNotes, forgetNotes, hasDraft, saveNotes, useUnsavedNotes } from '../paper/useNotes';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { DEMO_PAPERS } from './demoPapers';
 import { SourceRow, sourceTitle, STATUS_TEXT } from './SourceRow';
@@ -264,6 +265,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
       onSourceRemoved(source.id);
       forgetNotes(source.id);
       queryClient.removeQueries({ queryKey: paperWorkKey(source.id) });
+      queryClient.removeQueries({ queryKey: highlightsKey(source.id) });
       setMessage(`Removed “${sourceTitle(source)}”.`);
       if (!(document.activeElement instanceof HTMLInputElement)) {
         status.current?.focus(); // its row, and the button in it, are gone
@@ -281,7 +283,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
     const confirmed = window.confirm(
       `Remove “${sourceTitle(source)}” from your library?\n\nAnswers will no longer use it. ` +
         'The copy RCA made of an added file is deleted; your own file stays where it is.' +
-        (source.has_notes || hasDraft(source.id) ? '\n\nYour notes about it are deleted too.' : ''),
+        deletedToo(source),
     );
     if (confirmed) {
       clearProblems();
@@ -474,11 +476,13 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
         </div>
 
         <div className="library-list" ref={list}>
-          {unsavedNotes.map(({ sourceId, reason }) => (
-            <p className="library-problem" key={sourceId} role="alert">
-              {`Your notes about “${titleOf(sourceId)}” are not saved: ${reason} `}
-              <button className="plain-button" onClick={() => void saveNotes(sourceId)} type="button">
-                Try again
+          {unsavedNotes.map(({ key, sourceId, isOnWords, isGone, reason }) => (
+            <p className="library-problem" key={key} role="alert">
+              {isOnWords
+                ? `Your note on a highlight in “${titleOf(sourceId)}” is not saved: ${reason} `
+                : `Your notes about “${titleOf(sourceId)}” are not saved: ${reason} `}
+              <button className="plain-button" onClick={() => (isGone ? discardNotes(key) : void saveNotes(key))} type="button">
+                {isGone ? 'Discard it' : 'Try again'}
               </button>
             </p>
           ))}
@@ -558,6 +562,14 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
       ) : null}
     </div>
   );
+}
+
+/** What the reader kept about a paper goes with it. */
+function deletedToo({ id, has_notes, highlight_count: count = 0 }: ApiSourceSummary): string {
+  return [
+    has_notes || hasDraft(id) ? '\n\nYour notes about it are deleted too.' : '',
+    count > 0 ? `\n\nYour ${count === 1 ? 'highlight' : `${count} highlights`} in it, and what you noted on ${count === 1 ? 'it' : 'them'}, will be gone.` : '',
+  ].join('');
 }
 
 function fetchedText(result: ApiFetchResult): string {

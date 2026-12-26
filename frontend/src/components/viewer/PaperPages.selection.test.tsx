@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { render } from '../../test/render';
 import type { AboutWords } from '../../api/client';
 import { SourcePanel } from './SourcePanel';
 
@@ -142,6 +143,8 @@ describe('Selecting words on a page (step 66a)', () => {
     expect(screen.getByText('Selected: open here. Arms')).toHaveAttribute('role', 'status');
     await user.keyboard('{Meta>}c{/Meta}');
     expect(written).toEqual(['open here. Arms']);
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Highlight' })).toHaveFocus();
     await user.tab();
     expect(copyQuote()).toHaveFocus();
     await user.keyboard('{Escape}');

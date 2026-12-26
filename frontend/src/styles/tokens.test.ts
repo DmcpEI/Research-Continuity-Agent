@@ -197,7 +197,12 @@ describe.each([
         over(colours[tint], colours[s]),
       ]),
     );
-    expect(below(4.5, [...tinted, ['btn-text', 'btn', colours.btn], ['text', 'mark', colours.mark]])).toEqual([]);
+    const marks = ['important', 'method', 'result', 'limitation'].map((kind): [string, string, Rgba] => [
+      'mark-ink',
+      `mark-${kind}`,
+      colours[`mark-${kind}`],
+    ]);
+    expect(below(4.5, [...tinted, ['btn-text', 'btn', colours.btn], ['text', 'mark', colours.mark], ...marks])).toEqual([]);
   });
 
   it('keeps the edges of inputs and the focus ring visible', () => {
@@ -226,7 +231,7 @@ describe('theme and type rules', () => {
   });
 
   it('writes text only in the inks whose contrast is checked above', () => {
-    const inks = /^(?:inherit|var\(--(?:text|text-2|text-3|accent|ok|warn|danger|btn-text)\))$/;
+    const inks = /^(?:inherit|var\(--(?:text|text-2|text-3|accent|ok|warn|danger|btn-text|mark-ink)\))$/;
     const other = declarations(globalsCss).filter(({ property, value }) => property === 'color' && !inks.test(value));
     expect(describeAll(other)).toEqual([]);
     // The browser's own placeholder grey is under 4.5:1 on the inputs.

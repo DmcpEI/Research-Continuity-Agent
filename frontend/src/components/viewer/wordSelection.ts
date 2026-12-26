@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { PageBox, PageWord } from '../../api/client';
 
 /** A word of a paper: the page from 1, the word from 0, in reading order. */
@@ -7,6 +8,14 @@ export type WordSelection = { from: Place; to: Place };
 export type WordsByPage = Readonly<Record<number, readonly PageWord[]>>;
 /** A page's size in points, so that near is as near across as down. */
 type Size = { width: number; height: number };
+
+/** Over the picture of a page. */
+export const toStyle = (box: PageBox): CSSProperties => ({
+  left: `${box.x * 100}%`,
+  top: `${box.y * 100}%`,
+  width: `${box.width * 100}%`,
+  height: `${box.height * 100}%`,
+});
 
 const isBefore = (a: Place, b: Place) => a.page < b.page || (a.page === b.page && a.word < b.word);
 

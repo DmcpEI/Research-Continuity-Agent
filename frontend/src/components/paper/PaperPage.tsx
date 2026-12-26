@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   type AboutWords,
+  type ApiHighlight,
   type ApiSourceSummary,
   changePaperWork,
   errorText,
@@ -18,8 +19,10 @@ import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { PaperSummary } from './PaperSummary';
 import { paperWorkKey, showKept, toDay } from './paperWork';
+import { MyHighlights } from './MyHighlights';
+import { NotesState } from './NotesState';
 import { type AskedQuestion, questionsAbout } from './questionsAbout';
-import { useNotes } from './useNotes';
+import { notesOfPaper, useNotes } from './useNotes';
 
 type PaperPageProps = {
   /** Not there when the library has no such paper, or is still loading. */
@@ -73,6 +76,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
   const [readerChoice, setReaderOpen] = useState<boolean>();
   const isReaderOpen = readerChoice ?? isWide;
   const [passage, setPassage] = useState<OpenPassage>();
+  const [mark, setMark] = useState<ApiHighlight['place']>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -176,6 +180,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
               <PaperSummary
                 onOpenPassage={(next) => {
                   setPassage(next);
+                  setMark(null);
                   setReaderOpen(true);
                 }}
                 sourceId={id}
@@ -185,6 +190,14 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
               <Notes sourceId={id} />
             </>
           ) : null}
+          <MyHighlights
+            onOpen={(place) => {
+              setMark({ ...place }); // a new one: the same highlight can be opened again
+              setReaderOpen(true);
+            }}
+            sourceId={id}
+            title={title}
+          />
           <Questions
             onOpen={openQuestion}
             questions={questionsAbout(id, chats.conversations, chats.messagesByConversation)}
@@ -194,10 +207,12 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
       {isReaderOpen ? (
         <SourcePanel
           fileMissing={paper.file_missing}
+          mark={mark}
           onAsk={ask}
           onClose={() => {
             setReaderOpen(false);
             setPassage(undefined);
+            setMark(null);
           }}
           passage={passage}
           sourceId={id}
@@ -209,7 +224,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
 }
 
 function Notes({ sourceId }: { sourceId: string }) {
-  const { text, type, save, keepBoth, problem, state } = useNotes(sourceId);
+  const notes = useNotes(notesOfPaper(useQueryClient(), sourceId));
   return (
     <section aria-labelledby="paper-notes">
       <h2 id="paper-notes">My notes</h2>
@@ -218,25 +233,15 @@ function Notes({ sourceId }: { sourceId: string }) {
         aria-labelledby="paper-notes"
         maxLength={100_000}
         // Not after a failure: the button pressed under the notes would go before the press ends.
-        onBlur={() => (problem ? undefined : save())}
-        onChange={(event) => type(event.target.value)}
+        onBlur={() => (notes.problem ? undefined : notes.save())}
+        onChange={(event) => notes.type(event.target.value)}
         placeholder="What matters in this paper for your work?"
         rows={5}
-        value={text}
+        value={notes.text}
       />
       <div className="paper-notes-foot" id="paper-notes-help">
         <span>Kept in your library. Answers do not use them.</span>
-        <span role="status">
-          {state === 'saved' ? 'Saved' : state === 'saving' ? 'Saving…' : ''}
-          {problem ? (
-            <span className="is-problem">
-              {`Not saved: ${problem.reason} `}
-              <button className="chip-button" onClick={problem.isConflict ? keepBoth : save} type="button">
-                {problem.isConflict ? 'Keep both' : 'Try again'}
-              </button>
-            </span>
-          ) : null}
-        </span>
+        <NotesState {...notes} />
       </div>
     </section>
   );

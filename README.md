@@ -10,7 +10,7 @@ Click a number to read the passage it stands for, on its page, with the words ma
 
 ![The Library: five papers with their pages and the date they were added.](docs/images/library.png)
 
-A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words.
+A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result or limitation, with a note on them; the list on the paper's page opens the paper at each one.
 
 <sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) (CC BY 4.0), one of the demo papers.</sub>
 

@@ -103,7 +103,26 @@ export type ApiSourceSummary = {
   // What the user keeps about a paper (step 66); absent from older servers.
   reading_status?: ReadingStatus;
   has_notes?: boolean;
+  highlight_count?: number;
 };
+
+export type HighlightKind = 'important' | 'method' | 'result' | 'limitation';
+
+/** Words marked in a paper (step 66a-2). */
+export type ApiHighlight = {
+  id: string;
+  kind: HighlightKind;
+  note: string;
+  text: string;
+  /** Where they are now, or were when they are not found any more. */
+  page: number;
+  /** Pages from 1, words from 0 as in getPageWords; null when they are not found in the PDF. */
+  place: { first_page: number; first_word: number; last_page: number; last_word: number } | null;
+  created_at: string;
+};
+
+/** Without its PDF nobody can say whether the words are still in it. */
+export type ApiHighlights = { highlights: ApiHighlight[]; is_pdf_read: boolean };
 
 /** '' is none. */
 export type ReadingStatus = '' | 'to_read' | 'reading' | 'read';
@@ -420,6 +439,41 @@ export async function changePaperWork(
     keepalive: body.length < 20_000,
   });
   return parseJson<ApiPaperWork>(response);
+}
+
+export async function getHighlights(sourceId: string): Promise<ApiHighlights> {
+  return parseJson<ApiHighlights>(await fetch(`/api/highlights/${sourceId}`));
+}
+
+/** `text`: the words as they were shown; refused (409) when the PDF has others there. */
+export async function addHighlight(
+  highlight: { source_id: string } & Pick<ApiHighlight, 'kind' | 'place' | 'text'>,
+): Promise<ApiHighlight> {
+  const response = await fetch('/api/highlights', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(highlight),
+  });
+  return parseJson<ApiHighlight>(response);
+}
+
+export async function changeHighlight(
+  id: string,
+  /** With `note_before`, a note that is not that any more is left alone (409). */
+  change: { kind?: HighlightKind; note?: string; note_before?: string },
+): Promise<Pick<ApiHighlight, 'id' | 'kind' | 'note'>> {
+  const body = JSON.stringify(change);
+  const response = await fetch(`/api/highlight/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: body.length < 20_000, // as in changePaperWork
+  });
+  return parseJson<Pick<ApiHighlight, 'id' | 'kind' | 'note'>>(response);
+}
+
+export async function removeHighlight(id: string): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await fetch(`/api/highlight/${id}`, { method: 'DELETE' }));
 }
 
 /** Has the default model write the summary of a paper; the server keeps it. */
