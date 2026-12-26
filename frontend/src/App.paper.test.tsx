@@ -696,6 +696,7 @@ describe('The page of a paper (step 66)', () => {
     expect(await screen.findByText(/Your note on a highlight in “Bags” is not saved: Disk full\./)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Remove .*Bags/ }));
     await waitFor(() => expect(screen.queryByText(/is not saved/)).not.toBeInTheDocument());
+    expect(window.localStorage.getItem(`rca.read-at.${PAPER}`)).toBe('null'); // where it was left, too
   });
 
   it('keeps a lost highlight in the list, to copy or to remove', async () => {

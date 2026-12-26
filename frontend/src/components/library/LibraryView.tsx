@@ -15,6 +15,7 @@ import { useSources } from '../../hooks/useSources';
 import { Icon } from '../Icon';
 import { PaperPage } from '../paper/PaperPage';
 import { highlightsKey } from '../viewer/highlights';
+import { forgetSpot } from '../viewer/readingPlace';
 import { paperWorkKey } from '../paper/paperWork';
 import { discardNotes, forgetNotes, hasDraft, saveNotes, useUnsavedNotes } from '../paper/useNotes';
 import { SourcePanel } from '../viewer/SourcePanel';
@@ -264,6 +265,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
       setOpenSourceId((open) => (open === source.id ? null : open));
       onSourceRemoved(source.id);
       forgetNotes(source.id);
+      forgetSpot(source.id);
       queryClient.removeQueries({ queryKey: paperWorkKey(source.id) });
       queryClient.removeQueries({ queryKey: highlightsKey(source.id) });
       setMessage(`Removed “${sourceTitle(source)}”.`);

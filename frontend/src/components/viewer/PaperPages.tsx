@@ -3,6 +3,7 @@ import { ApiError, type ApiHighlight, getPages, getPageUrl, locatePassage, type 
 import { highlightOf, toSelection, useHighlights } from './highlights';
 import type { OpenPassage } from './openPassage';
 import { PageHighlights } from './PageHighlights';
+import { keepSpot, keptSpot, type Spot } from './readingPlace';
 import { SelectionBar } from './SelectionBar';
 import { SourceText } from './SourceText';
 import { useWordSelection } from './useWordSelection';
@@ -40,10 +41,6 @@ export function usePlace(sourceId: string, hasPages: boolean, passage?: OpenPass
   // Never the pages of the paper before, not even for the one render until the effect has run.
   return hasPages && answer?.sourceId === sourceId && answer.passage === passage ? answer.place : null;
 }
-
-/** The point of the paper in the middle of the view: a page, and how far down and across it. At the
- * very top it is the top that stays. */
-type Spot = { page: number; down: number; across: number; isTop: boolean };
 
 function spotInView(view: HTMLElement): Spot | null {
   const middle = view.scrollTop + view.clientHeight / 2;
@@ -105,6 +102,11 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
   const target = useRef<HTMLElement>(null);
   const spot = useRef<Spot | null>(null);
   const goneTo = useRef(0);
+  // The reader moved the pages, not a passage or a highlight that was opened: that place is kept.
+  const isReading = useRef(false);
+  const startReading = () => {
+    isReading.current = true;
+  };
   const width = useRef(0); // of the view, when the spot was last taken or shown
   const [zoom, setZoom] = useState(lastZoom);
   const [viewWidth, setViewWidth] = useState(0);
@@ -145,6 +147,8 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
   useEffect(() => {
     spot.current = null;
     goneTo.current = first;
+    isReading.current = false;
+    const left = passage || mark || pages.length === 0 ? null : keptSpot(sourceId);
     if (view.current) {
       view.current.scrollTop = 0;
       view.current.scrollLeft = 0;
@@ -153,6 +157,9 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
         // Words wider than the view are read from their start.
         const isWider = target.current.offsetWidth > view.current.clientWidth;
         target.current.scrollIntoView({ block: 'center', inline: isWider ? 'start' : 'center' });
+      } else if (left) {
+        goneTo.current = 0;
+        showSpot(view.current, left);
       }
     }
     onPage(first);
@@ -161,6 +168,7 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
 
   useEffect(() => {
     if (mark && pages.length > 0) {
+      isReading.current = false;
       picked.show(toSelection(mark), 'list');
     }
   }, [place, mark]);
@@ -189,6 +197,9 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
     if (view.current?.firstChild && view.current.clientHeight > 0 && isSettled) {
       spot.current = spotInView(view.current);
       onPage(pageInView(view.current, goneTo.current));
+      if (spot.current && isReading.current) {
+        keepSpot(sourceId, spot.current);
+      }
     }
   }
 
@@ -204,6 +215,7 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
     event.preventDefault();
     const number = Number.parseInt(typed ?? '', 10);
     if (number > 0) {
+      startReading();
       goneTo.current = Math.min(number, pages.length);
       view.current?.children[goneTo.current - 1]?.scrollIntoView({ block: 'start' });
       handleScroll(); // also when it was in view already, and nothing scrolled
@@ -268,11 +280,17 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
         aria-label="Pages"
         className="paper-pages"
         {...picked.handlers}
-        onPointerDownCapture={() => setTyped(null)} // reading here: the number must not take the page away
+        onKeyDownCapture={startReading}
+        onPointerDownCapture={() => {
+          startReading();
+          setTyped(null); // reading here: the number must not take the page away
+        }}
         onScroll={() => {
           setTyped(null); // reading on: a number left in the box must not pull back later
           handleScroll();
         }}
+        onTouchMove={startReading}
+        onWheel={startReading}
         ref={view}
         role="region"
         style={{ '--zoom': zoom } as CSSProperties}

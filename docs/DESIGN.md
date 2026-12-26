@@ -161,6 +161,7 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - A highlight has the colour of its kind and, in the margin on its side of the page, the first letter of that kind on a 24 px button, with a
   folded corner when there is a note. Names there would lie on the text: a margin is about 50 px in the panel. The colours are pale, differ from
   the yellow of a citation and the blue of a selection, and are the same in both themes, because the page is white in both.
+- The reader opens where one stopped reading; a passage or a highlight opens at its words and leaves that place alone.
 - "My highlights" shows kind, words (three lines at most), note and page. Words that are not found in the PDF any more have no button
   to the paper but their full text, Copy and Remove.
 - Notes and experiments have no page: they open beside the list.

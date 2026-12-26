@@ -227,6 +227,7 @@ function layOut(view: { width: number; height: number; third?: number }) {
 describe('Reading a paper (step 63d)', () => {
   let restore = () => undefined as void;
   afterEach(() => {
+    window.localStorage.clear();
     restore();
     vi.restoreAllMocks();
   });
@@ -311,6 +312,43 @@ describe('Reading a paper (step 63d)', () => {
     scrollTo(1020 + 150);
     expect(number).toHaveValue('4');
   });
+
+  it('opens where it was left, but not for what an opened passage showed', async () => {
+    const first = await read({ width: 400, height: 600 });
+    fireEvent.wheel(first.pages);
+    first.scrollTo(1500);
+    first.unmount();
+    restore();
+    const second = await read({ width: 400, height: 1000 }); // the middle of the view stays: 1800 down
+    expect(second.pages.scrollTop).toBe(1300);
+    expect(second.number).toHaveValue('4'); // the only one whole in view
+    second.unmount();
+
+    serve({ '/passages/locate': () => json(PLACE) });
+    const { unmount } = render(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
+    await screen.findByText('Marked on page 4 of 5.');
+    const pages = screen.getByRole('region', { name: 'Pages' });
+    expect(pages.scrollTop).toBe(1530); // the passage, not where it was left
+    fireEvent.scroll(pages);
+    unmount();
+    restore();
+    const third = await read({ width: 400, height: 1000 });
+    expect(third.pages.scrollTop).toBe(1300);
+    await third.user.type(third.number, '1{Enter}');
+    third.unmount();
+    restore();
+    expect((await read({ width: 400, height: 1000 })).pages.scrollTop).toBe(0);
+  });
+
+  it.each(['{', 'null', '{"page":"2","down":0,"across":0}', '{"page":99,"down":0,"across":0}'])(
+    'opens at the top when what the browser kept is of no use: %s',
+    async (kept) => {
+      window.localStorage.setItem('rca.read-at.src:pdf/a', kept);
+      const { number, pages } = await read({ width: 400, height: 600 });
+      expect(pages.scrollTop).toBe(0);
+      expect(number).toHaveValue('1');
+    },
+  );
 
   it('gives the browser the page in view', async () => {
     const { scrollTo } = await read({ width: 400, height: 600 });
