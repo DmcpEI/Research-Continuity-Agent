@@ -47,7 +47,7 @@ class StubRetrieveFlow:
         self.graph_store = None
 
     def retrieve(
-        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
     ) -> RetrievalBundle:
         self.queries.append(query)
         self.query_types.append(query_type)
@@ -75,7 +75,7 @@ class StubRetrieveFlow:
 def test_generate_answer_conversational_skips_retrieval() -> None:
     class ExplodingRetrieveFlow(StubRetrieveFlow):
         def retrieve(
-            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
         ) -> RetrievalBundle:
             raise AssertionError("retrieval should be skipped for conversational queries")
 
@@ -314,7 +314,7 @@ def test_generate_answer_includes_conversation_history_in_prompt() -> None:
 def test_with_chosen_sources_earlier_turns_are_not_in_the_prompt() -> None:
     # Step 64: they can hold facts and names of papers that are not chosen now.
     class RecordingRetrieveFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None, **_):
             self.within = within
             return super().retrieve(query, limit, trace, query_type)
 
@@ -342,7 +342,7 @@ def test_a_second_search_keeps_to_the_chosen_sources() -> None:
     searches: list[object] = []
 
     class TextlessRetrieveFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None, **_):
             searches.append(within)
             return super().retrieve(query, limit, trace, query_type)
 
@@ -404,7 +404,7 @@ def test_generate_answer_keeps_a_single_bracket_citation_copied_with_capital_let
 def test_generate_answer_lists_a_paper_once_when_the_reply_cites_several_of_its_chunks() -> None:
     class TwoChunkRetrieveFlow(StubRetrieveFlow):
         def retrieve(
-            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
         ) -> RetrievalBundle:
             bundle = super().retrieve(query, limit, trace, query_type)
             chunks = [
@@ -473,7 +473,7 @@ def test_generate_answer_resolves_chunk_citation_to_parent_source_without_source
             self.graph_store = StubGraphStore()
 
         def retrieve(
-            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+            self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
         ) -> RetrievalBundle:
             self.queries.append(query)
             self.query_types.append(query_type)
@@ -560,7 +560,7 @@ def test_the_rerank_gate_leaves_a_question_about_one_named_paper_to_the_model() 
     # Step 48: rows of numbers score as low as unrelated text, so the gate refused questions
     # about a table whose row was in the context.
     class NamedPaperRetrieveFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
             bundle = super().retrieve(query, limit, trace, query_type)
             return bundle.model_copy(update={"about_named_paper": True})
 
@@ -583,7 +583,7 @@ def test_the_rerank_gate_leaves_a_question_about_one_named_paper_to_the_model() 
 def test_an_answer_and_a_refusal_say_which_paper_a_description_was_read_as() -> None:
     # Step 54: "the Llama paper" may name a stored paper that only uses Llama.
     class ReadAsRetrieveFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
             bundle = super().retrieve(query, limit, trace, query_type)
             if not self.in_context:
                 bundle.hits[0].node_id, bundle.hits[0].score = "chk:pdf/jampacker:0001", 0.1
@@ -622,7 +622,7 @@ def test_the_retry_with_the_raw_question_decides_whether_the_gate_applies() -> N
             super().__init__(rerank_score=-11.0)
             self.about = about
 
-        def retrieve(self, query, limit=10, trace=None, query_type=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
             bundle = super().retrieve(query, limit, trace, query_type)
             if len(self.queries) == 1:  # the rewritten question: nothing for the context
                 bundle.hits[0].node_id, bundle.hits[0].score = "chk:pdf/jampacker:0001", 0.1
@@ -641,7 +641,7 @@ def test_generate_answer_rerank_gate_reads_the_best_score_of_the_whole_pool() ->
     # A named paper's passages can replace the hit that held the best score (step 21); the gate
     # asks whether retrieval found anything related, so it reads the pool's best score.
     class PassagesRetrieveFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
             bundle = super().retrieve(query, limit, trace, query_type)
             return bundle.model_copy(update={"rerank_max": 3.0})
 
@@ -690,7 +690,7 @@ def test_conversational_prompt_has_no_citation_reminder() -> None:
 class LongTextRetrieveFlow(StubRetrieveFlow):
     TAIL = "Its fallback routine re-plans whenever a grasp slips."
 
-    def retrieve(self, query, limit=10, trace=None, query_type=None):
+    def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
         bundle = super().retrieve(query, limit=limit, trace=trace, query_type=query_type)
         hit = bundle.hits[0]
         full = hit.excerpt + " " + "filler " * 40 + self.TAIL
@@ -743,7 +743,7 @@ _CONCEPTUAL = "what approaches exist for robotic bin packing?"  # rewritten, so 
 
 class _NoHitsRetrieveFlow(StubRetrieveFlow):
     def retrieve(
-        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
     ) -> RetrievalBundle:
         return RetrievalBundle(query=query, hits=[], related_edges=[], trace=trace)
 
@@ -752,7 +752,7 @@ class _WeakChunkRetrieveFlow(StubRetrieveFlow):
     """Only a low-scoring chunk comes back, so no hit is selected as context."""
 
     def retrieve(
-        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
     ) -> RetrievalBundle:
         hit = RetrievalHit(node_id="chk:pdf/jampacker:0001", score=0.30, title="", excerpt="x")
         return RetrievalBundle(query=query, hits=[hit], related_edges=[], trace=trace)
@@ -1191,7 +1191,7 @@ def test_an_answer_built_without_the_reranker_says_so() -> None:
     """Without rerank scores the no-match gate cannot fire; the answer must carry that."""
 
     class UnrankedRetrieveFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
             bundle = super().retrieve(query, limit=limit, trace=trace, query_type=query_type)
             return bundle.model_copy(update={"rerank_error": "OSError: offline"})
 
@@ -1334,7 +1334,7 @@ class _ThreeBlockRetrieveFlow(StubRetrieveFlow):
     """The paper's source node and two of its chunks: context blocks 1, 2 and 3."""
 
     def retrieve(
-        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
     ) -> RetrievalBundle:
         bundle = super().retrieve(query, limit, trace, query_type)
         chunks = [
@@ -1534,7 +1534,7 @@ class _PagedRetrieveFlow(StubRetrieveFlow):
         )()
 
     def retrieve(
-        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None
+        self, query: str, limit: int = 10, trace=None, query_type: QueryType | None = None, **_
     ) -> RetrievalBundle:
         def chunk(n: int, score: float, text: str, **metadata) -> RetrievalHit:
             return RetrievalHit(
@@ -1915,7 +1915,7 @@ def ask_about(
     **options,
 ):
     class SearchFlow(StubRetrieveFlow):
-        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None, **_):
             bundle = super().retrieve(query, limit, trace, query_type)
             return bundle.model_copy(update=options)
 
@@ -2023,3 +2023,33 @@ def test_the_facts_check_knows_the_selected_words() -> None:
     hedge = "The context does not say how often the Compress action changes the bag [[1]]."
     _result, _search, llm = ask_about(selection, replies=[hedge, '{"facts": [], "status": "x"}'])
     assert "This action changes the side of the bag" in llm.last_messages[-1].content
+
+
+def _note_flow(rerank_score: float) -> tuple[GenerateFlow, StubLLMClient]:
+    """A library whose best passage is one of the user's own, with this score."""
+
+    class NoteFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **options):
+            self.options = options
+            bundle = super().retrieve(query, limit, trace, query_type)
+            bundle.hits[0].node_id = "chk:note/log:0001"
+            return bundle
+
+    llm = StubLLMClient("JamPacker uses planning and recovery modules. [[1]]")
+    flow = NoteFlow(rerank_score=rerank_score)
+    return GenerateFlow(settings=Settings(), retrieve_flow=flow, llm_client=llm), llm
+
+
+@pytest.mark.parametrize(
+    ("question", "score", "is_refused"),
+    [
+        # Short notes score low also when they answer; unrelated ones lower still.
+        ("Does JamPacker plan and recover?", -5.0, False),
+        ("Does JamPacker plan and recover?", -7.5, True),
+        ("Did my JamPacker plan and recover?", -7.5, False),
+    ],
+)
+def test_the_rerank_gate_is_lower_for_the_users_own_notes(question, score, is_refused) -> None:
+    flow, llm = _note_flow(score)
+    assert (flow.generate_answer(question).outcome == "not_found") is is_refused
+    assert (llm.calls == 0) is is_refused

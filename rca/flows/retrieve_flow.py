@@ -4,17 +4,26 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator
-from itertools import pairwise
+from collections.abc import Callable, Collection, Iterator, Sequence
+from itertools import pairwise, takewhile
 from time import perf_counter
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from rca.config.settings import Settings, get_settings
-from rca.contracts.ids import is_chunk_id, make_chunk_id
+from rca.contracts.ids import is_chunk_id, is_source_id, make_chunk_id
 from rca.contracts.nodes import Edge, EdgeKind, Node
 from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
+from rca.retrieval.own_notes import (
+    Scope,
+    asks_about_me,
+    is_own,
+    kept_passages,
+    nearest_by_words,
+    paper_of,
+    weeks_of,
+)
 from rca.retrieval.query_classifier import QueryType
 from rca.retrieval.reranker import CrossEncoderReranker
 from rca.retrieval.table_rows import with_column_names
@@ -22,6 +31,11 @@ from rca.retrieval.terms import name_terms, query_terms, term_in_text
 from rca.store.graph_store import GraphStore
 from rca.store.vector_store import VectorQueryResult, VectorStore
 
+# For a question about the user: passages of their notes, which are short, and of papers that rank
+# above all of those (step 66b).
+OWN_PASSAGES = 7
+PAPERS_BESIDE = 2
+OWN_POOL = 10
 TITLE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
 LEXICAL_BASE_SCORE = 0.45
 LEXICAL_TITLE_WEIGHT = 0.12
@@ -70,7 +84,9 @@ def lexical_overlaps(query_tokens: set[str], title: str, text: str) -> tuple[int
 
 
 def _source_of(node_id: str) -> str:
-    """Logical paper for a hit: chunk IDs resolve to their parent src: ID."""
+    """Logical paper for a hit: chunk IDs, and what the user kept about a paper, resolve to its
+    src: ID."""
+    node_id = paper_of(node_id)
     if node_id.startswith("chk:"):
         return "src:" + node_id[len("chk:") :].rsplit(":", 1)[0]
     return node_id
@@ -130,6 +146,34 @@ def reserve_new_source(
 
     fresh = next((hit for hit in hits[n - 1 :] if qualifies(hit)), None)
     return [*head, hits[n - 1] if fresh is None else fresh]
+
+
+def merged(own: list[RetrievalHit], hits: list[RetrievalHit]) -> list[RetrievalHit]:
+    """The user's passages among the others, best first: by the reranker's score, or by the
+    search's when there is none. One that both found is taken once, as scored for the user."""
+    ids = {hit.node_id for hit in own}
+    together = [*own, *(hit for hit in hits if hit.node_id not in ids)]
+    is_reranked = all("rerank_score" in hit.metadata for hit in together)
+    return sorted(
+        together,
+        key=lambda hit: hit.metadata["rerank_score"] if is_reranked else hit.score,
+        reverse=True,
+    )
+
+
+def own_first(
+    ranked: list[RetrievalHit], named: Sequence[RetrievalHit] = (), asked: str = ""
+) -> list[RetrievalHit]:
+    """For a question about the user: their passages, those of a week it names before the others;
+    then those of a paper it names, or else the papers that rank above all of the user's. Not a
+    note as a source, whose text is its opening again."""
+    weeks = weeks_of(asked)
+    own = [hit for hit in ranked if is_own(hit.node_id) and not is_source_id(hit.node_id)]
+    own.sort(key=lambda hit: not weeks & weeks_of(hit.title))  # keeps the order within each
+    papers = [hit for hit in named if not is_own(hit.node_id)] or [
+        *takewhile(lambda hit: not is_own(hit.node_id), ranked)
+    ]
+    return [*own[:OWN_PASSAGES], *papers[:PAPERS_BESIDE]]
 
 
 # "the VLM survey", "the freight packing review": 1 to 5 words (no "the") before a document kind.
@@ -602,11 +646,19 @@ class RetrieveFlow:
         trace: QueryTrace | None = None,
         query_type: QueryType | None = None,
         within: Collection[str] | None = None,
+        asked: str | None = None,
+        scope: Scope | None = None,
     ) -> RetrievalBundle:
         """The passages for a question; with `within`, only of these sources (step 64). The
-        searches themselves are limited, so a chosen paper does not lose its place to others."""
+        searches themselves are limited, so a chosen paper does not lose its place to others.
+
+        `asked`, the question as the user put it: their own notes are then searched too, apart,
+        because a few short notes do not get past the passages of many papers, and the keywords
+        added to `query` are of papers (step 66b). `scope` leaves out the notes or the papers."""
+        sources = set(self.graph_store.list_source_titles()) if scope and within is None else set()
+        looked_in = {s for s in sources if is_own(s) == (scope == "notes")} if sources else within
         # Passed on only when set, so a store without the option still answers.
-        chosen = {} if within is None else {"within": within}
+        chosen = {} if looked_in is None else {"within": looked_in}
         hit_map: dict[str, RetrievalHit] = {}
         hit_stages: dict[str, str] = {}
         related_edges: list[Edge] = []
@@ -713,6 +765,20 @@ class RetrieveFlow:
         for hit in source_hits_new:
             hit_stages[hit.node_id] = "expansion"
 
+        own: list[RetrievalHit] = []
+        own_come_first = False
+        if asked is not None and scope != "papers":
+            own_started = perf_counter()
+            about_me = scope == "notes" or asks_about_me(asked)
+            # Fewer when it is not about the user: each one ranked takes time from every question.
+            most = fetch_limit if about_me else min(fetch_limit, OWN_POOL)
+            own = self._own_hits(asked, most, within, about_me)
+            own_come_first = bool(own) and about_me and within is None
+            hit_stages.update({hit.node_id: "own_notes" for hit in own})
+            if trace is not None:
+                self._append_stage(
+                    trace, name="own_notes", started_at=own_started, hit_count=len(own), query=asked
+                )
         rerank_started = perf_counter() if trace is not None else None
         reserve = getattr(settings, "retrieval_reserve_new_source", True)
         reserve_floor = getattr(settings, "retrieval_reserve_min_rerank_score", None)
@@ -726,7 +792,8 @@ class RetrieveFlow:
         titles: dict[str, str] = {}
         described: tuple[str, str] | None = None  # (paper, the description that named it)
         missing: list[str] = []
-        if list_titles is not None and (
+        # Not in the user's notes only: a paper named there is not one to bring in, or to miss.
+        if (list_titles is not None and scope != "notes") and (
             _DOCUMENT_REFERENCE.search(query)
             or _QUOTED_TITLE.search(query)
             or _CAMEL_NAME.search(query)
@@ -734,7 +801,7 @@ class RetrieveFlow:
             titles = {
                 source_id: title
                 for source_id, title in list_titles().items()
-                if within is None or source_id in within
+                if looked_in is None or source_id in looked_in
             }
             reference = named_reference(query, titles)
             named = [(*reference, False)] if reference else []
@@ -814,8 +881,13 @@ class RetrieveFlow:
             try:
                 # Rerank the whole pool so the reserved slot can come from below the cut.
                 ranked = reranker.rerank(query, final_hits, top_k=None)
+                own = reranker.rerank(asked, own, top_k=None) if own else own
                 rerank_max = max(
-                    (h.metadata["rerank_score"] for h in ranked if "rerank_score" in h.metadata),
+                    (
+                        h.metadata["rerank_score"]
+                        for h in (*ranked, *own)
+                        if "rerank_score" in h.metadata
+                    ),
                     default=None,
                 )
             except Exception as exc:
@@ -826,6 +898,7 @@ class RetrieveFlow:
                         trace,
                         f"cross-encoder reranker unavailable: {type(exc).__name__}: {exc}",
                     )
+            ranked = merged(own, ranked) if own else ranked
             final_hits = truncate(ranked, rerank_limit)
             if trace is not None:
                 self._append_stage(
@@ -836,7 +909,12 @@ class RetrieveFlow:
                     query=query,
                 )
         else:
-            final_hits = truncate(final_hits, limit)
+            ranked = merged(own, final_hits) if own else final_hits
+            final_hits = truncate(ranked, limit)
+        if own_come_first:
+            ids = {source_id for source_id, *_ in named}
+            placed = [hit for hit in final_hits if _source_of(hit.node_id) in ids]
+            final_hits = own_first(ranked, placed, asked)
 
         if within is not None:
             # "How do they differ?" needs a passage of each, unless the question names the one it is
@@ -849,6 +927,8 @@ class RetrieveFlow:
                         final_hits.append(hit)
             # The promise, whatever a step above comes to do.
             final_hits = [hit for hit in final_hits if _source_of(hit.node_id) in within]
+        if scope is not None:
+            final_hits = [hit for hit in final_hits if is_own(hit.node_id) == (scope == "notes")]
 
         for hit in final_hits:
             hit.named_text = with_column_names(hit.text, self._passages_before(hit.node_id))
@@ -896,6 +976,51 @@ class RetrieveFlow:
         results = self.vector_store.query(search, limit=limit, within=[source_id])
         nodes = [self.graph_store.get_node(result.id) for result in results]
         return [_named_paper_hit(node) for node in nodes if node is not None]
+
+    def _own_hits(
+        self, asked: str, limit: int, within: Collection[str] | None, about_me: bool
+    ) -> list[RetrievalHit]:
+        """The passages of the user's own notes nearest to the question, by meaning and by word,
+        and what they kept about papers."""
+        list_titles = getattr(self.graph_store, "list_source_titles", None)
+        if list_titles is None:
+            return []
+        # Notes chosen by name are in the search of the chosen sources already.
+        notes = {s for s in list_titles() if is_own(s)} if within is None else set()
+        scores: dict[str, float] = {}
+        nodes: dict[str, Node] = {}
+        if notes:
+            nodes = {n.id: n for n in self.graph_store.search_nodes(asked, limit, within=notes)}
+            for result in self.vector_store.query(asked, limit=limit, within=notes):
+                scores[result.id] = result.score
+                if result.id not in nodes and (node := self.graph_store.get_node(result.id)):
+                    nodes[node.id] = node
+        kept = kept_passages(*self.graph_store.kept_about_papers(within), with_plain=about_me)
+        words = self._tokenize(asked)
+        return [
+            RetrievalHit(
+                node_id=node.id,
+                score=max(
+                    scores.get(node.id, 0.0),
+                    self._lexical_score(words, node.title, node.text or ""),
+                ),
+                title=node.title,
+                excerpt=(node.text or "")[:240],
+                text=node.text or "",
+                metadata=node.metadata,
+            )
+            for node in nodes.values()
+        ] + [
+            RetrievalHit(
+                node_id=passage["id"],
+                score=self._lexical_score(words, passage["title"], passage["text"]),
+                title=passage["title"],
+                excerpt=passage["text"][:240],
+                text=passage["text"],
+                metadata={k: v for k, v in passage.items() if k not in ("id", "title", "text")},
+            )
+            for passage in nearest_by_words(kept, asked, STOPWORDS)
+        ]
 
     def _first_of(self, source_id: str) -> list[RetrievalHit]:
         """Its opening passage, for a source the search by meaning does not see (written while

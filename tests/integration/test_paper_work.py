@@ -76,7 +76,7 @@ class Library:
         vectors = VectorStore(self.settings.vector_dir, "test")
         parts = {"settings": self.settings, "graph_store": store, "vector_store": vectors}
         self.ingest = IngestFlow(**parts)
-        retrieve = RetrieveFlow(**parts)
+        self.retrieve = retrieve = RetrieveFlow(**parts)
         generate = GenerateFlow(
             settings=self.settings, retrieve_flow=retrieve, llm_client=self.model
         )

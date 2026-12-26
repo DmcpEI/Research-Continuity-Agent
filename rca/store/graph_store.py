@@ -666,6 +666,27 @@ class GraphStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def kept_about_papers(
+        self, within: Collection[str] | None = None
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The highlights and the notes the user kept, with the paper's title, newest first; with
+        `within`, only about these papers."""
+        chosen = "" if within is None else "AND n.id IN (SELECT value FROM json_each(?))"
+        values = [] if within is None else [json.dumps(list(within))]
+        with self.connect() as connection:
+            highlights = connection.execute(
+                "SELECT h.*, n.title FROM highlights AS h JOIN nodes AS n ON n.id = h.source_id "
+                f"WHERE 1 {chosen} ORDER BY h.updated_at DESC, h.id",
+                values,
+            ).fetchall()
+            notes = connection.execute(
+                "SELECT w.source_id, w.notes, n.title FROM paper_work AS w "
+                f"JOIN nodes AS n ON n.id = w.source_id WHERE w.notes != '' {chosen} "
+                "ORDER BY w.source_id",
+                values,
+            ).fetchall()
+        return [dict(row) for row in highlights], [dict(row) for row in notes]
+
     def highlight(self, highlight_id: str) -> dict[str, Any] | None:
         with self.connect() as connection:
             row = connection.execute(

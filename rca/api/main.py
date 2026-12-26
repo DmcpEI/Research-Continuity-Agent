@@ -55,6 +55,7 @@ from rca.llm.models import (
     tool_capability,
     tool_refusal_reason,
 )
+from rca.retrieval.own_notes import Scope, kept_passages, paper_of
 from rca.store.backup import write_backup
 from rca.store.graph_store import GraphStore, NotesChangedError
 from rca.store.vector_store import VectorStore, backend_status
@@ -156,6 +157,8 @@ class ChatRequest(BaseModel):
     source_ids: list[Annotated[str, Field(max_length=300)]] | None = Field(
         default=None, min_length=1, max_length=2000
     )
+    # Step 66b: only papers, or only what the user wrote; None means both.
+    scope: Scope | None = None
     # Step 66a: the words of that one source the question is about.
     selection: SelectedText | None = None
 
@@ -163,6 +166,8 @@ class ChatRequest(BaseModel):
     def _selection_has_its_source(self) -> ChatRequest:
         if self.selection is not None and len(self.source_ids or []) != 1:
             raise ValueError("a selection needs source_ids with the one source it was made in")
+        if self.scope is not None and self.source_ids is not None:
+            raise ValueError("choose sources, or a scope, not both")
         return self
 
 
@@ -172,6 +177,7 @@ def _chosen_kwargs(payload: ChatRequest) -> dict[str, Any]:
         "answer_length": payload.answer_length,
         "source_ids": payload.source_ids,
         "selection": payload.selection,
+        "scope": payload.scope,
     }
     return {name: value for name, value in chosen.items() if value is not None}
 
@@ -1203,12 +1209,18 @@ def create_app(
         is a revert to the cited text. `changed`: the id now holds other text (ids are positions,
         reused on a re-read). `removed`: no such passage now.
         """
+        # What the user kept about these papers has no passage of its own (step 66b).
+        papers = {paper_of(p.node_id) for p in payload.passages if p.node_id != paper_of(p.node_id)}
+        kept = kept_passages(*store.kept_about_papers(papers), with_plain=True) if papers else []
+        texts = {passage["id"]: passage["text"] for passage in kept}
         results = []
         for ref in payload.passages:
-            node = store.get_node(ref.node_id)
-            if node is None:
+            text = texts.get(ref.node_id)
+            if text is None and (node := store.get_node(ref.node_id)) is not None:
+                text = node.text or ""
+            if text is None:
                 status = "removed"
-            elif text_sha256(node.text or "") == ref.text_sha256:
+            elif text_sha256(text) == ref.text_sha256:
                 status = "same"
             else:
                 status = "changed"
@@ -1301,6 +1313,7 @@ def _active_source_ids(generated: GeneratedAnswer) -> list[str]:
 
 
 def _to_source_id(node_id: str) -> str:
+    node_id = paper_of(node_id)
     if node_id.startswith("chk:"):
         base = node_id.rsplit(":", 1)[0]
         return "src:" + base.split(":", 1)[1]

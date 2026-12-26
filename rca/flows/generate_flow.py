@@ -48,6 +48,14 @@ from rca.llm.client import (
     stopped_at_length,
 )
 from rca.llm.factory import get_llm_client
+from rca.retrieval.own_notes import (
+    Scope,
+    asks_about_me,
+    asks_for_papers,
+    is_own,
+    paper_of,
+    weeks_of,
+)
 from rca.retrieval.query_classifier import QueryType, classify_query
 from rca.retrieval.table_rows import with_column_names
 
@@ -67,6 +75,10 @@ class CitedPassage(BaseModel):
     node_id: str
     text: str
     text_sha256: str
+    # Of the user's own passages (step 66b): the week or topic it is under, and their note on the
+    # words of a highlight, which are `text`.
+    under: str | None = None
+    note: str | None = None
     page_start: int | None = None
     page_end: int | None = None
     revision_id: str | None = None
@@ -171,6 +183,14 @@ Rules:
         "with the [[n]] of the block it came from. If the context does not "
         "answer the question, say so and use no [[...]]."
     )
+    # Only when a passage of the user's own is among them (step 66b).
+    OWN_NOTES = (
+        'The user wrote the blocks marked "The user\'s own note". In them and in the question, '
+        '"I", "my" and "we" are the user: write "you noted" or "you did" for what they give, and '
+        "name the paper for what a paper gives: words the user highlighted in it are the paper's. "
+        "The headings after the title say when a note was written; where two of them differ, the "
+        "later one holds.\n"
+    )
     # Step 34: one more line after the reminder (the last thing the model reads) for a short or a
     # thorough answer; "balanced" adds nothing, so it is the prompt as it was. Detailed has a word
     # bound: without it 17 of 57 dev answers (median 330 words) hit the 512-token limit.
@@ -211,6 +231,8 @@ Rules:
     # -3.47 sits 0.78 below the lowest correctly answered dev question read that way (480
     # characters). "text" was never calibrated and keeps the excerpt's floor.
     _RERANK_ABSTENTION_THRESHOLDS = {"excerpt": -7.0, "text": -7.0, "window": -3.47}
+    # Short notes score lower than papers: the right one down to -4.4 (step 66b).
+    _OWN_NOTES_FLOOR = -7.0
     NO_EVIDENCE_ANSWER = "I couldn't find evidence for this in your knowledge base."
     UNSUPPORTED_ANSWER = (
         "The passages I found don't support an answer, so I'm not showing the one I drafted. "
@@ -257,7 +279,9 @@ Rules:
         answer_length: str | None = None,
         source_ids: Collection[str] | None = None,
         selection: SelectedText | None = None,
+        scope: Scope | None = None,
     ) -> GeneratedAnswer:
+        # scope: only papers, or only what the user wrote (step 66b); None means both.
         # source_ids: answer from these sources only (step 64); None means the whole library.
         # selection: words of the one source in source_ids that the question is about (step 66a).
         if selection is not None and (source_ids is None or len(source_ids) != 1):
@@ -324,7 +348,12 @@ Rules:
             if query_type is QueryType.conversational:  # only the user's own words can be that
                 query_type = QueryType.conceptual
             trace.query_type = query_type.value
-        if selection is not None:
+        # The keywords a model adds are those of papers: they lead away from the user's own words.
+        about_me = scope == "notes" or (scope is None and asks_about_me(search))
+        is_scoped = scope is not None
+        if scope is None and source_ids is None and asks_for_papers(search):
+            scope = "papers"
+        if selection is not None or about_me:
             rewritten = search
         elif query_type is QueryType.proper_noun:
             rewritten = search
@@ -336,6 +365,8 @@ Rules:
 
         titles = {} if source_ids is None else self._titles_of(source_ids)
         chosen = {} if source_ids is None else {"within": frozenset(titles)}
+        if selection is None:
+            chosen |= {"asked": search, "scope": scope}
         bundle = self.retrieve_flow.retrieve(
             rewritten,
             limit=limit,
@@ -369,7 +400,9 @@ Rules:
         # The score limits here and at 2c tell whether the library holds an answer at all. The user
         # who chose sources has said where to look: general questions ("What are the main
         # ideas?") score below both, so the model decides.
-        context_hits = self._select_context_hits(bundle) if source_ids is None else bundle.hits
+        context_hits = (
+            self._select_context_hits(bundle, about_me) if source_ids is None else bundle.hits
+        )
         context = self._build_context(context_hits)
         trace.context_node_ids = [hit.node_id for hit in context_hits]
 
@@ -381,7 +414,9 @@ Rules:
             bundle = self.retrieve_flow.retrieve(
                 search, limit=limit, trace=trace, query_type=query_type, **chosen
             )
-            context_hits = self._select_context_hits(bundle) if source_ids is None else bundle.hits
+            context_hits = (
+                self._select_context_hits(bundle, about_me) if source_ids is None else bundle.hits
+            )
             context = self._build_context(context_hits)
             trace.context_node_ids = [hit.node_id for hit in context_hits]
 
@@ -404,7 +439,10 @@ Rules:
         # unrelated text, so the model decides, as for any question above the gate (step 48).
         top_rerank = bundle.top_rerank_score()
         gate = rerank_gate_threshold(self.settings.reranker_input)
-        is_placed = bundle.about_named_paper or source_ids is not None
+        has_own = is_own(bundle.hits[0].node_id)
+        if has_own:
+            gate = min(gate, self._OWN_NOTES_FLOOR)
+        is_placed = bundle.about_named_paper or source_ids is not None or (about_me and has_own)
         if top_rerank is not None and top_rerank <= gate and not is_placed:
             self._append_warning(trace, f"rerank gate: max rerank score {top_rerank:.3f}")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
@@ -422,9 +460,9 @@ Rules:
         # "Shorter please" is written out as the question before it: only the user's own words say
         # how to answer.
         asked = clear if clear == query else f"{clear}\nIn the user's own words: {query}"
-        # Earlier turns can hold facts and names of papers that are not chosen now; what a follow-up
+        # Earlier turns can hold facts of papers or notes that are not chosen now; what a follow-up
         # needs of them is in the written-out question.
-        history = conversation_messages if source_ids is None else None
+        history = conversation_messages if source_ids is None and not is_scoped else None
         asked_of = ""  # what "these two" or "the paper" is; a long list would say little
         if 0 < len(titles) <= limit:
             names = "; ".join(f'"{" ".join(title.split())}"' for title in titles.values())
@@ -436,6 +474,16 @@ Rules:
                 "The question is about them: they are what it calls this, these, it or here.\n"
             )
             checked = f'{clear}\n(asked about these words of a paper: "{quoted}")'
+        if any(is_own(hit.node_id) for hit in context_hits):
+            asked_of += self.OWN_NOTES
+            # Else the notes of another week are given as those of the one asked for.
+            weeks = weeks_of(search) if about_me else set()
+            if weeks and not any(weeks & weeks_of(f"{h.title}\n{h.text}") for h in context_hits):
+                named = " or ".join(str(week) for week in sorted(weeks)[:5])
+                asked_of += (
+                    f"No block is of week {named}: if it asks about that week, say that the "
+                    "context does not contain a note of it, and use no [[...]].\n"
+                )
         messages = [
             ChatMessage(role="system", content=self.SYSTEM_PROMPT),
             ChatMessage(
@@ -603,11 +651,25 @@ Rules:
         not the 240-character excerpt: answers often sit past that cut.
         """
         lines = []
+        has_own = any(is_own(hit.node_id) for hit in hits)
         for number, hit in enumerate(hits, start=1):
-            lines.append(f"[{number}] {hit.title} (cite as [[{number}]])")
+            lines.append(
+                f"[{number}] {self._whose(hit) if has_own else hit.title} (cite as [[{number}]])"
+            )
             lines.append(hit.shown_text())
             lines.append("")
         return "\n".join(lines)
+
+    @staticmethod
+    def _whose(hit: RetrievalHit) -> str:
+        """The title of a block when papers and the user's own notes can stand side by side."""
+        if not is_own(hit.node_id):
+            return f"Paper: {hit.title}"
+        if paper_of(hit.node_id) == hit.node_id:
+            return f"The user's own note: {hit.title}"
+        if "words" in hit.metadata:
+            return f"Paper: {hit.title}. {hit.metadata['under']} by the user"
+        return f'The user\'s own note on the paper "{hit.title}"'
 
     @classmethod
     def _expand_numbered_citations(cls, answer_text: str, hits: list) -> str:
@@ -702,12 +764,19 @@ Rules:
             for index in held
         ]
 
-    @staticmethod
-    def _select_context_hits(bundle: RetrievalBundle) -> list:
+    def _select_context_hits(self, bundle: RetrievalBundle, about_me: bool = False) -> list:
+        # A note earns its place by the reranker: its fused score is of a search of its own.
+        gate = rerank_gate_threshold(self.settings.reranker_input)
         return [
             hit
             for hit in bundle.hits
-            if hit.node_id.startswith("src:") or hit.score > 0.55 or hit.metadata.get("named_paper")
+            if hit.score > 0.55
+            or hit.metadata.get("named_paper")
+            or (
+                about_me or hit.metadata.get("rerank_score", gate) > gate
+                if is_own(hit.node_id)
+                else hit.node_id.startswith("src:")
+            )
         ]
 
     # Matches the numeric chunk suffix, e.g. ":0009" at the end of an ID
@@ -783,7 +852,7 @@ Rules:
             if hit:
                 citations.append(
                     Citation(
-                        source_id=hit.node_id,
+                        source_id=paper_of(hit.node_id),
                         title=hit.title,
                         excerpt=hit.excerpt[:150],
                     )
@@ -812,13 +881,15 @@ Rules:
             citation = next((c for c in citations if c.source_id in owners), None)
             if citation is None:
                 continue
-            text = self._hit_text(hit)
             metadata = hit.metadata
+            text = self._hit_text(hit)
             citation.passages.append(
                 CitedPassage(
                     node_id=cited_id,
-                    text=text,
+                    text=metadata.get("words") or text,
                     text_sha256=text_sha256(text),
+                    under=metadata.get("under"),
+                    note=metadata.get("note"),
                     page_start=metadata.get("page_start"),
                     page_end=metadata.get("page_end"),
                     revision_id=metadata.get("revision_id") or metadata.get("current_revision_id"),
@@ -1090,6 +1161,7 @@ Rules:
 
     @classmethod
     def _resolve_source_id(cls, node_id: str) -> str:
+        node_id = paper_of(node_id)
         if node_id.startswith("src:"):
             return node_id
         if cls._CHUNK_SUFFIX.search(node_id):

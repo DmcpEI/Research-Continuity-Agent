@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from rca.config.settings import Settings
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.contracts.trace import QueryTrace
 from rca.flows.retrieve_flow import RetrievalHit, RetrieveFlow, missing_papers
@@ -1260,7 +1261,12 @@ def test_placed_passages_are_kept_by_the_context_filter_whatever_their_slot_scor
 
     bundle = flow.retrieve("SGVL and the VLM survey?", limit=5)
 
-    assert [h.node_id for h in GenerateFlow._select_context_hits(bundle)] == [f"{survey}:0042"]
+    assert [
+        h.node_id
+        for h in GenerateFlow(
+            settings=Settings(), retrieve_flow=object(), llm_client=object()
+        )._select_context_hits(bundle)
+    ] == [f"{survey}:0042"]
 
 
 def test_a_failed_pool_rerank_leaves_the_placed_passages_unscored() -> None:

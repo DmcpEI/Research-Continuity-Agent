@@ -1151,7 +1151,7 @@ def test_chat_model_is_per_request_and_changes_nothing_shared(tmp_path: Path, mo
         graph_store = None
         calls = 0
 
-        def retrieve(self, query, limit=10, trace=None, query_type=None):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
             BlockingRetrieve.calls += 1
             if BlockingRetrieve.calls == 1:  # hold the first request inside retrieval
                 first_entered.set()

@@ -64,7 +64,7 @@ class Library:
     def __init__(self) -> None:
         self.searched: list[str] = []
 
-    def retrieve(self, query, limit=10, trace=None, query_type=None):
+    def retrieve(self, query, limit=10, trace=None, query_type=None, **_):
         self.searched.append(query)
         hit = RetrievalHit(
             node_id="chk:pdf/boxbot:0001",

@@ -1,0 +1,202 @@
+"""The user's own notes in answers (step 66b), over real stores and the API."""
+
+from __future__ import annotations
+
+import pytest
+
+from rca.llm.client import ChatResponse
+from tests.integration.test_paper_work import LONGER, Library, library  # noqa: F401
+
+NOTE = """Thesis
+Week 1
+Work
+
+* Chose the foam gripper for porous boxes
+
+Week 2
+Work
+
+* Gave up on the foam gripper: it tore on box 9
+"""
+PLACE = {"first_page": 6, "first_word": 2, "last_page": 6, "last_word": 4}
+
+
+class _Model:
+    """Keeps the prompt, and cites the block that holds `cites`."""
+
+    def __init__(self, cites: str = "") -> None:
+        self.cites, self.prompts = cites, []
+
+    def chat(self, messages, **_):
+        text = messages[-1].content
+        if "Keywords:" in text:
+            return ChatResponse(text="boxbot porous boxes gripper", raw={})
+        self.prompts.append(text)
+        blocks = text.split("Context:\n", 1)[1].split("\n\n[")
+        number = next((i for i, b in enumerate(blocks, 1) if self.cites in b), 1)
+        words = " ".join(blocks[number - 1].split("\n", 1)[1].split()[:12])
+        return ChatResponse(text=f"{words} [[{number}]].", raw={})
+
+
+@pytest.fixture
+def asked(library: Library):  # noqa: F811
+    """Ask a question; its answer and the prompt."""
+
+    def ask(question: str, cites: str = "", **options):
+        model = _Model(cites)
+        library.model.chat = model.chat
+        reply = library.client.post("/chat", json={"query": question, **options})
+        assert reply.status_code == 200, reply.text
+        return reply.json(), (model.prompts or [""])[-1]
+
+    return ask
+
+
+def test_a_question_about_the_user_is_answered_from_their_notes(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    library.add("thesis.md", NOTE)
+    answer, prompt = asked("Why did I give up on the foam gripper?", cites="Gave up")
+    assert "[1] The user's own note: thesis #" in prompt
+    assert "› Thesis › Week 2 (cite as" in prompt
+    assert 'write "you noted"' in prompt
+    assert answer["trace"]["rewritten_query"] is None  # no keywords of papers
+    [citation] = answer["citations"]
+    assert (citation["source_id"], citation["passages"][0]["under"]) == (
+        "src:note/thesis",
+        "Thesis › Week 2",
+    )
+
+
+def test_what_is_kept_about_a_paper_is_cited_with_the_paper_and_page(library, asked) -> None:  # noqa: F811
+    paper = library.add("boxbot.pdf", LONGER)
+    new = {"source_id": paper, "kind": "limitation", "place": PLACE, "text": "moved crate 28"}
+    mark = library.client.post("/highlights", json=new).json()["id"]
+    library.client.patch(f"/highlight/{mark}", json={"note": "Too heavy for our arm"})
+    library.client.patch(f"/paper-work/{paper}", json={"notes": "Compare with my foam idea"})
+
+    answer, prompt = asked("What did I note about crate 28?", cites="Too heavy")
+    # A highlight is the paper's words: its results are not the user's.
+    assert "Paper: boxbot. Highlighted as a limitation on page 6 by the user (cite as" in prompt
+    assert "The paper's words: “moved crate 28”" in prompt
+    assert 'The user\'s own note on the paper "boxbot" (cite as' in prompt
+    assert "Compare with my foam idea" in prompt
+    [citation] = answer["citations"]
+    [passage] = citation["passages"]
+    assert (citation["source_id"], answer["active_source_ids"][0]) == (paper, paper)
+    assert (passage["text"], passage["note"]) == ("moved crate 28", "Too heavy for our arm")
+    assert (passage["page_start"], passage["node_id"]) == (6, f"{paper}#highlight-{mark}")
+
+    def status() -> str:
+        ref = {key: passage[key] for key in ("node_id", "text_sha256")}
+        reply = library.client.post("/passages/check", json={"passages": [ref]})
+        return reply.json()["results"][0]["status"]
+
+    assert status() == "same"
+    library.client.patch(f"/highlight/{mark}", json={"note": "Fine after all"})
+    assert status() == "changed"
+    library.client.delete(f"/highlight/{mark}")
+    assert status() == "removed"
+
+
+def test_only_papers_or_only_notes(library, asked) -> None:  # noqa: F811
+    paper = library.add("boxbot.pdf", LONGER)
+    library.add("thesis.md", NOTE)
+    library.client.patch(f"/paper-work/{paper}", json={"notes": "Foam gripper, porous boxes"})
+    question = "foam gripper for porous boxes"
+    _, both = asked(question)
+    assert "own note" in both and "Paper: " in both
+    _, papers = asked(question, scope="papers")
+    assert "BoxBot packs" in papers and "own note" not in papers and "Week" not in papers
+    _, notes = asked(question, scope="notes")
+    assert "Week 1" in notes and "own note on the paper" in notes and "BoxBot packs" not in notes
+    _, asked_papers = asked("What do the papers say about a gripper for porous boxes?")
+    assert "BoxBot packs" in asked_papers and "own note" not in asked_papers
+
+
+def test_a_week_without_a_note_is_said_to_have_none(library, asked) -> None:  # noqa: F811
+    library.add("thesis.md", NOTE)
+    _, prompt = asked("What did I do in week 40?")
+    assert "No block is of week 40: " in prompt
+    _, prompt = asked("What did I do in week 2?")
+    assert "No block is of week" not in prompt
+    assert prompt.index("Week 2") < prompt.index("Week 1")
+
+
+def test_a_paper_named_in_the_question_keeps_to_the_scope(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    question = "How does my work differ from the BoxBot paper?"
+    answer, prompt = asked(question, scope="notes")  # no note yet
+    assert (answer["outcome"], prompt, answer["missing_papers"]) == ("not_found", "", [])
+    library.add("thesis.md", NOTE)
+    answer, prompt = asked(question, scope="notes")
+    assert "Week 1" in prompt and "BoxBot packs" not in prompt
+    assert answer["missing_papers"] == []
+    _, both = asked(question)
+    assert "own note" in both and "BoxBot packs" in both
+
+
+def test_a_choice_of_sources_and_a_scope_do_not_go_together(library) -> None:  # noqa: F811
+    for extra in ({"scope": "papers", "source_ids": ["src:pdf/a"]}, {"scope": "all"}):
+        assert library.client.post("/chat", json={"query": "q", **extra}).status_code == 422
+
+
+def test_of_a_chosen_paper_only_what_was_kept_about_it(library, asked) -> None:  # noqa: F811
+    paper = library.add("boxbot.pdf", LONGER)
+    other = library.add("other.pdf", LONGER.replace("BoxBot", "CrateBot").replace("crate", "tray"))
+    library.add("thesis.md", NOTE)
+    for source, text in ((paper, "gripper tears"), (other, "gripper slips")):
+        library.client.patch(f"/paper-work/{source}", json={"notes": text})
+    _, prompt = asked("What did I note about the gripper?", source_ids=[paper])
+    assert "gripper tears" in prompt and "BoxBot packs" in prompt
+    assert "slips" not in prompt and "Week" not in prompt
+
+
+def test_without_own_notes_the_prompt_is_what_it_was(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    for question in (
+        "How does BoxBot pack porous boxes?",
+        "Why did I choose BoxBot for porous boxes?",
+    ):
+        _, prompt = asked(question)
+        assert "] boxbot #1 (cite as [[1]])" in prompt
+        assert "own note" not in prompt and "Paper: " not in prompt
+
+
+def test_an_empty_library_or_scope_finds_nothing(library, asked) -> None:  # noqa: F811
+    for scope in (None, "papers", "notes"):
+        answer, _ = asked("What did I note?", **({"scope": scope} if scope else {}))
+        assert answer["outcome"] == "not_found"
+    library.add("boxbot.pdf", LONGER)
+    answer, _ = asked("What about porous boxes?", scope="notes")
+    assert (answer["outcome"], answer["citations"]) == ("not_found", [])
+
+
+def test_no_paper_in_an_answer_from_notes_whatever_the_search_gives(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    library.add("thesis.md", NOTE)
+    vectors = library.retrieve.vector_store
+    query = vectors.query
+    vectors.query = lambda text, limit=5, within=None: query(text, limit)
+    question = "foam gripper for porous boxes"
+    assert "BoxBot packs" not in asked(question, scope="notes")[1]
+    assert "own note" not in asked(question, scope="papers")[1]
+
+
+def test_a_note_is_not_the_paper_a_question_names(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    library.add("thesis.md", NOTE)
+    question = 'In the paper "thesis": what does it say about a parallel gripper for boxes?'
+    bundle = library.retrieve.retrieve(question, limit=3, asked=question, scope="papers")
+    assert [hit.node_id for hit in bundle.hits] == ["chk:pdf/boxbot:0000"]
+    assert not bundle.about_named_paper and bundle.named_paper is None
+
+
+def test_earlier_turns_stay_out_of_an_answer_with_a_scope(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    turns = [
+        {"role": "user", "content": "What did I test?"},
+        {"role": "assistant", "content": "You noted that turquoise foam tore."},
+    ]
+    question = "How does BoxBot pack porous boxes?"
+    assert "turquoise" in asked(question, messages=turns)[1]
+    assert "turquoise" not in asked(question, messages=turns, scope="papers")[1]
