@@ -2906,3 +2906,17 @@ Bars set beforehand: 95% of selections give the intended words; 95% of real drag
 The questions do not say what they are about ("Why?", "Which value?", "What are the two cases?").
 They were written and judged by one person (the same one who built it), so this shows that it works,
 not a rate for other papers. A selection saves the call that rewrites the question.
+
+## Highlights found again (step 66a-2)
+21 thesis papers of up to 45 pages, 20 random marks each (1 to 60 words), eight random sets, no model. No two PDF versions of one paper were at hand, so the versions are made from the real PDFs, and "one word in 50 changed" from their words. "Lost" is said to the user and nothing is drawn; "wrong" would be other words marked without a word.
+
+| Version of the paper | Marks still in it | Found at the same words | Lost | Wrong, of all marks |
+|---|---|---|---|---|
+| Unchanged | 3,360 | 3,360 | 0 | 0 |
+| Unchanged, the kept place made useless | 3,360 | 3,349 (99.7%) | 11 | 0 |
+| An empty page in front | 3,360 | 3,349 (99.7%) | 11 | 0 |
+| A page taken out | 2,917 | 2,905 (99.6%) | 12 | 1 of 3,360 |
+| Two pages swapped | 3,342 | 3,317 (99.3%) | 23 | 4 of 3,360 |
+| One word in 50 changed | 2,551 | 2,525 (99.0%) | 26 | 0 |
+
+The bar was none wrong, so it is missed by 5 of about 10,000: four are marks of a download notice printed on every page, one is two words at the top of a swapped page. The rule was made on the first of the eight sets and corrected after looking at the others, so none of them is untouched. Time for 100 marks in a paper of 50 pages: 0.4 s to read its words the first time, 9 ms after, 23 ms when all must be searched.

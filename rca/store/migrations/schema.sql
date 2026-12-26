@@ -41,6 +41,27 @@ CREATE TABLE IF NOT EXISTS paper_work (
     summary TEXT
 );
 
+-- Words the user marked in a paper (step 66a-2). The place is the one they were marked at, and is
+-- never changed: where they are now is worked out from the words (rca/extractors/marks.py).
+CREATE TABLE IF NOT EXISTS highlights (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    text_before TEXT NOT NULL,
+    text_after TEXT NOT NULL,
+    alike INTEGER NOT NULL,
+    version TEXT NOT NULL,
+    first_page INTEGER NOT NULL,
+    first_word INTEGER NOT NULL,
+    last_page INTEGER NOT NULL,
+    last_word INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_highlights_source_id ON highlights(source_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);
 CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source);
 CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target);

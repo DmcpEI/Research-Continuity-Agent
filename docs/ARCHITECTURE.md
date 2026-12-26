@@ -153,6 +153,8 @@ An empty field means that the passages that were read do not state it. The summa
 
 **What the user keeps about a paper.** `GET` and `PATCH /paper-work/{source_id}`: reading status (none, to read, reading, read) and notes (at most 100,000 characters). They are kept by source ID in `paper_work`, so they survive a new version of the paper, are in the backup, and go when the paper is removed. Answers do not use the notes.
 
+**Highlights (step 66a-2).** `GET /highlights/{source_id}`, `POST /highlights`, `PATCH` and `DELETE /highlight/{id}`. The app sends the place (first and last word, counted as `/source-words` counts them) and the words it saw; the server reads the words from the PDF itself and refuses (409) when they differ. Where a highlight is now is worked out on every look and never written over the place first kept (`rca/extractors/marks.py`): the kept place while the text of the PDF is unchanged; otherwise the one place that has the words with at least 45% of the 60 words around them (75% for a mark under 40 letters) and is clearly the likest. When none is, or when a passage printed twice has lost a copy, `place` is null and the reader says that the words are not found any more. `is_pdf_read` is false when the PDF is gone: then nobody can say. Answers do not use highlights.
+
 ### GraphStore (`rca/store/graph_store.py`)
 
 SQLite-backed structured store. Three responsibilities:

@@ -155,6 +155,24 @@ CREATE TABLE paper_work (                    -- what the user keeps about a pape
     summary         TEXT                     -- JSON: fields with their statements and cited passages, model, created_at
 );
 
+CREATE TABLE highlights (                    -- words the user marked in a paper (step 66a-2)
+    id              TEXT PRIMARY KEY,
+    source_id       TEXT NOT NULL,           -- indexed
+    kind            TEXT NOT NULL,           -- important | method | result | limitation
+    note            TEXT NOT NULL DEFAULT '',
+    text            TEXT NOT NULL,           -- the words, as the PDF had them
+    text_before     TEXT NOT NULL,           -- up to 30 words before, and after: they tell it from the same words elsewhere
+    text_after      TEXT NOT NULL,
+    alike           INTEGER NOT NULL,        -- how many places looked like this one then
+    version         TEXT NOT NULL,           -- hash of the words of all pages then
+    first_page      INTEGER NOT NULL,        -- the place then: page from 1, word of it from 0; never changed
+    first_word      INTEGER NOT NULL,
+    last_page       INTEGER NOT NULL,
+    last_word       INTEGER NOT NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
 CREATE INDEX idx_nodes_kind    ON nodes(kind);
 CREATE INDEX idx_edges_source  ON edges(source);
 CREATE INDEX idx_edges_target  ON edges(target);
@@ -172,7 +190,7 @@ CREATE TRIGGER nodes_ad AFTER DELETE ON nodes ...;
 CREATE TRIGGER nodes_au AFTER UPDATE ON nodes ...;
 ```
 
-`paper_work` stands apart from `nodes`, whose rows every new version of a paper rewrites; removing the paper deletes its row.
+`paper_work` and `highlights` stand apart from `nodes`, whose rows every new version of a paper rewrites; removing the paper deletes its rows.
 
 `source_revisions` is additive: existing `nodes`/`edges` are untouched, and it is indexed on `source_id`, `file_sha256`, `content_sha256`, `ingest_name`, and `path` for identity resolution during re-ingest. Source nodes carry `latest_path` and `content_sha256` in metadata.
 

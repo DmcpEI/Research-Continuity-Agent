@@ -1950,6 +1950,7 @@ def _sources_the_slow_way(store: GraphStore) -> list[dict]:
                 "pages_without_text": metadata.get("pages_without_text"),
                 "reading_status": store.paper_work(row["id"])["reading_status"],
                 "has_notes": bool(store.paper_work(row["id"])["notes"]),
+                "highlight_count": len(store.highlights(row["id"])),
             }
         )
     return expected

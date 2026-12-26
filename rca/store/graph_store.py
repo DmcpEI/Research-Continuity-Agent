@@ -6,9 +6,10 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from rca.contracts.nodes import Edge, Node
 from rca.contracts.revisions import SourceRevision
@@ -431,7 +432,10 @@ class GraphStore:
                     ) AS revision_committed,
                     w.reading_status,
                     -- Not the notes: they can be long, and the list only says that there are some.
-                    trim(w.notes, char(9, 10, 11, 12, 13, 32)) <> '' AS has_notes
+                    trim(w.notes, char(9, 10, 11, 12, 13, 32)) <> '' AS has_notes,
+                    (
+                        SELECT count(*) FROM highlights AS h WHERE h.source_id = n.id
+                    ) AS highlight_count
                 FROM nodes AS n
                 LEFT JOIN paper_work AS w ON w.source_id = n.id
                 -- Not a chunk, written as two ranges so idx_nodes_kind is used: != scans every
@@ -462,6 +466,7 @@ class GraphStore:
                     and not row["revision_committed"],
                     "reading_status": row["reading_status"] or "",
                     "has_notes": bool(row["has_notes"]),
+                    "highlight_count": row["highlight_count"],
                 }
             )
         return summaries
@@ -610,6 +615,7 @@ class GraphStore:
                 (source_id,),
             )
             connection.execute("DELETE FROM paper_work WHERE source_id = ?", (source_id,))
+            connection.execute("DELETE FROM highlights WHERE source_id = ?", (source_id,))
 
         return chunk_ids
 
@@ -651,6 +657,75 @@ class GraphStore:
                 (*values.values(), source_id),
             )
         return kept.rowcount > 0
+
+    def highlights(self, source_id: str) -> list[dict[str, Any]]:
+        """The words marked in a paper, as they were kept."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM highlights WHERE source_id = ? ORDER BY created_at, id", (source_id,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def highlight(self, highlight_id: str) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM highlights WHERE id = ?", (highlight_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_highlight(self, source_id: str, kind: str, marked: dict[str, Any]) -> str | None:
+        """Keep marked words, and give their id; that of the same words marked before, which get
+        this kind, when the request came twice. None when the source is not in the library."""
+        now = datetime.now(UTC).isoformat()
+        same = " AND ".join(f"{name} = ?" for name in marked)
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")  # the second of two waits for the first
+            row = connection.execute(
+                f"SELECT id FROM highlights WHERE source_id = ? AND {same}",
+                (source_id, *marked.values()),
+            ).fetchone()
+            if row:
+                connection.execute(
+                    "UPDATE highlights SET kind = ?, updated_at = ? WHERE id = ?",
+                    (kind, now, row["id"]),
+                )
+                return row["id"]
+            values = {"id": uuid4().hex, "kind": kind, "created_at": now, "updated_at": now}
+            values |= marked
+            added = connection.execute(
+                f"INSERT INTO highlights (source_id, {', '.join(values)}) "
+                f"SELECT id, {', '.join('?' * len(values))} FROM nodes WHERE id = ?",
+                (*values.values(), source_id),
+            )
+        return values["id"] if added.rowcount else None
+
+    def change_highlight(
+        self, highlight_id: str, *, note_before: str | None = None, **values: str
+    ) -> bool:
+        """Set the kind or the note, leaving the other. False when it was removed;
+        NotesChangedError when the note is neither `note_before` nor the new one already."""
+        if not values or not set(values) <= {"kind", "note"}:
+            raise ValueError(f"not kept about a highlight: {list(values)}")
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT note FROM highlights WHERE id = ?", (highlight_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            if "note" in values and note_before is not None:
+                if row["note"] not in (note_before, values["note"]):
+                    raise NotesChangedError(highlight_id)
+            connection.execute(
+                f"UPDATE highlights SET {', '.join(f'{name} = ?' for name in values)}, "
+                "updated_at = ? WHERE id = ?",
+                (*values.values(), datetime.now(UTC).isoformat(), highlight_id),
+            )
+        return True
+
+    def remove_highlight(self, highlight_id: str) -> None:
+        with self.connect() as connection:
+            connection.execute("DELETE FROM highlights WHERE id = ?", (highlight_id,))
 
     @staticmethod
     def _escape_like(token: str) -> str:

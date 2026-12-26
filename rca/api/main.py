@@ -36,6 +36,7 @@ from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
+from rca.extractors.marks import Marked, PaperWords, Place, letters, paper_words
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
 from rca.extractors.plain_files import UnreadableFileError
@@ -87,6 +88,13 @@ class LocateRequest(BaseModel):
     page: int | None = Field(default=None, ge=1)
 
 
+def _whole_characters(value: object) -> object:
+    """Half an emoji, left where a text is cut, cannot be stored: every save would fail."""
+    if not isinstance(value, str):
+        return value
+    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 class PaperWorkChange(BaseModel):
     """What the user keeps about a paper; what is left out stays as it is (step 66)."""
 
@@ -95,13 +103,37 @@ class PaperWorkChange(BaseModel):
     # What the notes were when typing began. Notes that differ from it are not replaced.
     notes_before: str | None = Field(default=None, max_length=100_000)
 
-    @field_validator("notes", "notes_before", mode="before")
-    @classmethod
-    def whole_characters(cls, value: object) -> object:
-        """Half an emoji, left where a text is cut, cannot be stored: every save would fail."""
-        if not isinstance(value, str):
-            return value
-        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    _whole = field_validator("notes", "notes_before", mode="before")(_whole_characters)
+
+
+HighlightKind = Literal["important", "method", "result", "limitation"]
+
+
+class HighlightPlace(BaseModel):
+    """The first and the last word: a page from 1, and a word of it from 0 (/source-words)."""
+
+    first_page: int = Field(ge=1, le=100_000)
+    first_word: int = Field(ge=0, le=1_000_000)
+    last_page: int = Field(ge=1, le=100_000)
+    last_word: int = Field(ge=0, le=1_000_000)
+
+
+class NewHighlight(BaseModel):
+    source_id: str = Field(max_length=300)
+    kind: HighlightKind
+    place: HighlightPlace
+    # The words as the reader saw them. The PDF may have changed since.
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class HighlightChange(BaseModel):
+    """What is left out stays as it is."""
+
+    kind: HighlightKind | None = None
+    note: str | None = Field(default=None, max_length=10_000)
+    note_before: str | None = Field(default=None, max_length=10_000)
+
+    _whole = field_validator("note", "note_before", mode="before")(_whole_characters)
 
 
 class SummaryRequest(BaseModel):
@@ -298,6 +330,7 @@ def create_app(
                 "pages_without_text": summary["metadata"].get("pages_without_text"),
                 "reading_status": summary["reading_status"],
                 "has_notes": summary["has_notes"],
+                "highlight_count": summary["highlight_count"],
             }
             for summary, missing in rows
         ]
@@ -999,6 +1032,92 @@ def create_app(
             detail = "Your notes were changed in another window."
             raise HTTPException(status_code=409, detail=detail) from exc
         return get_paper_work(source_id)
+
+    def words_of(source_id: str) -> PaperWords | None:
+        """The words of a paper, or None when its PDF is gone or cannot be read."""
+        try:
+            return paper_words(source_pdf(source_id))
+        except (HTTPException, UnreadablePDFError, OSError):
+            return None
+
+    def shown_highlight(row: dict[str, Any], words: PaperWords | None) -> dict[str, Any]:
+        """A highlight with the place its words have now: null when they are not found."""
+        kept = Place(*(row[name] for name in Place._fields))
+        marked = Marked(
+            row["text"], row["text_before"], row["text_after"], row["alike"], row["version"]
+        )
+        try:
+            now = words.find(marked, kept) if words else None
+        except (UnreadablePDFError, OSError):  # gone since it was opened
+            now = None
+        return {
+            **{name: row[name] for name in ("id", "kind", "note", "text", "created_at")},
+            "page": (now or kept).first_page,
+            "place": now._asdict() if now else None,
+        }
+
+    @router.get("/highlights/{source_id:path}")
+    def get_highlights(source_id: str) -> dict[str, Any]:
+        """The words marked in a paper, in reading order."""
+        words = words_of(paper(source_id))
+        rows = store.highlights(source_id)
+        shown = [(shown_highlight(row, words), row) for row in rows]
+
+        def order(item: tuple[dict[str, Any], dict[str, Any]]) -> tuple[int, int]:
+            place = item[0]["place"] or item[1]
+            return place["first_page"], place["first_word"]
+
+        shown.sort(key=order)
+        # Without its PDF nobody can say whether the words are still in it.
+        return {"highlights": [item for item, _ in shown], "is_pdf_read": words is not None}
+
+    @router.post("/highlights")
+    def add_highlight(new: NewHighlight) -> dict[str, Any]:
+        path = source_pdf(paper(new.source_id))
+        with readable(path):
+            words = paper_words(path)
+            marked = words.mark(Place(**new.place.model_dump()))
+        if marked is None or letters(marked.text) != letters(new.text):
+            detail = "These words are not at this place of the paper any more. Select them again."
+            raise HTTPException(status_code=409, detail=detail)
+        # Marked before, perhaps in an older version of the paper: it only gets the new kind.
+        for row in store.highlights(new.source_id):
+            if shown_highlight(row, words)["place"] == new.place.model_dump():
+                store.change_highlight(row["id"], kind=new.kind)
+                return shown_highlight(row | {"kind": new.kind}, words)
+        kept = {
+            "text": marked.text,
+            "text_before": marked.before,
+            "text_after": marked.after,
+            "alike": marked.alike,
+            "version": marked.version,
+            **new.place.model_dump(),
+        }
+        highlight_id = store.add_highlight(new.source_id, new.kind, kept)
+        row = store.highlight(highlight_id) if highlight_id else None
+        if row is None:
+            raise HTTPException(status_code=404, detail="This paper is not in your library.")
+        return shown_highlight(row, words)
+
+    @router.patch("/highlight/{highlight_id}")
+    def change_highlight(highlight_id: str, change: HighlightChange) -> dict[str, Any]:
+        values = change.model_dump(exclude_none=True, exclude={"note_before"})
+        try:
+            if values:
+                store.change_highlight(highlight_id, note_before=change.note_before, **values)
+        except NotesChangedError as exc:
+            detail = "This note was changed in another window."
+            raise HTTPException(status_code=409, detail=detail) from exc
+        row = store.highlight(highlight_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="This highlight was removed.")
+        return {name: row[name] for name in ("id", "kind", "note")}
+
+    @router.delete("/highlight/{highlight_id}")
+    def remove_highlight(highlight_id: str) -> dict[str, Any]:
+        """Also fine when it is gone already: two windows can remove the same one."""
+        store.remove_highlight(highlight_id)
+        return {"id": highlight_id}
 
     @router.post("/paper-summary")
     def write_summary(payload: SummaryRequest) -> dict[str, Any]:
