@@ -146,7 +146,7 @@ Writes the summary of one paper, when asked (step 66). `POST /paper-summary` tak
 
 1. **Passages** — the first three and the last two of the body (no references or appendix), and three found in this paper for each of the five fields (`RetrieveFlow.retrieve(within=...)`), in reading order.
 2. **One call**, constrained to JSON: problem, approach, evaluation, results, limitations, each a list of at most two statements with the passages they come from.
-3. **Check** — the code decides which passages a statement stands on, not the model, which often names the passage before or after the right one. They must hold every number of the statement and at least half its content words; otherwise the statement is left out. This does not catch a right number given to the wrong thing: see [EVAL.md](EVAL.md), "Summary of a paper".
+3. **Check** — the code decides which passages a statement stands on, not the model, which often names the passage before or after the right one. They must hold every number of the statement, in any of its forms (85% and 0.85, 800K and 800,000, 5 and five), and at least half its content words; otherwise the statement is left out. The numbers of tables, figures and references do not count. A sentence saying that nothing is stated is left out too. This does not catch a wrong unit, a lost "not", or a right number given to the wrong thing: see [EVAL.md](EVAL.md), "Summary of a paper".
 
 An empty field means that the passages that were read do not state it. The summary is kept with its passages, their pages and hashes, so the page can say when the paper was read again since.
 

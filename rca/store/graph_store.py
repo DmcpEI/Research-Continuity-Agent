@@ -41,6 +41,10 @@ STOPWORDS = {
 }
 
 
+class NotesChangedError(RuntimeError):
+    """The notes of a paper were changed elsewhere since they were shown."""
+
+
 class GraphStore:
     """Persist nodes and edges in a local SQLite database."""
 
@@ -426,7 +430,8 @@ class GraphStore:
                         WHERE r.revision_id = json_extract(n.metadata, '$.current_revision_id')
                     ) AS revision_committed,
                     w.reading_status,
-                    w.notes
+                    -- Not the notes: they can be long, and the list only says that there are some.
+                    trim(w.notes, char(9, 10, 11, 12, 13, 32)) <> '' AS has_notes
                 FROM nodes AS n
                 LEFT JOIN paper_work AS w ON w.source_id = n.id
                 -- Not a chunk, written as two ranges so idx_nodes_kind is used: != scans every
@@ -456,7 +461,7 @@ class GraphStore:
                     "incomplete": bool(metadata.get("current_revision_id"))
                     and not row["revision_committed"],
                     "reading_status": row["reading_status"] or "",
-                    "has_notes": bool((row["notes"] or "").strip()),
+                    "has_notes": bool(row["has_notes"]),
                 }
             )
         return summaries
@@ -621,13 +626,23 @@ class GraphStore:
             "summary": json.loads(row["summary"]) if row and row["summary"] else None,
         }
 
-    def keep_paper_work(self, source_id: str, **values: str) -> bool:
+    def keep_paper_work(
+        self, source_id: str, *, notes_before: str | None = None, **values: str
+    ) -> bool:
         """Set any of reading_status, notes and summary (JSON), leaving the others. False when the
-        source is not in the library: it can be removed while its summary is being written."""
+        source is not in the library: it can be removed while its summary is being written.
+        NotesChangedError when the notes are neither `notes_before` nor the new ones already."""
         names = list(values)
         if not names or not set(names) <= {"reading_status", "notes", "summary"}:
             raise ValueError(f"not kept about a paper: {names}")
         with self.connect() as connection:
+            if notes_before is not None and "notes" in values:
+                connection.execute("BEGIN IMMEDIATE")  # nobody writes between the look and the save
+                row = connection.execute(
+                    "SELECT notes FROM paper_work WHERE source_id = ?", (source_id,)
+                ).fetchone()
+                if (row["notes"] if row else "") not in (notes_before, values["notes"]):
+                    raise NotesChangedError(source_id)
             kept = connection.execute(
                 f"INSERT INTO paper_work (source_id, {', '.join(names)}) "
                 f"SELECT id, {', '.join('?' * len(names))} FROM nodes WHERE id = ? "

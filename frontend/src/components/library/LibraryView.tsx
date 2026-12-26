@@ -14,6 +14,8 @@ import {
 import { useSources } from '../../hooks/useSources';
 import { Icon } from '../Icon';
 import { PaperPage } from '../paper/PaperPage';
+import { paperWorkKey } from '../paper/paperWork';
+import { forgetNotes, hasDraft, saveNotes, useUnsavedNotes } from '../paper/useNotes';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { DEMO_PAPERS } from './demoPapers';
 import { SourceRow, sourceTitle, STATUS_TEXT } from './SourceRow';
@@ -82,11 +84,13 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
 
   // Back on the list, the focus is on the paper just left.
   const list = useRef<HTMLDivElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
   const lastPaper = useRef(paperId);
   useEffect(() => {
     if (!paperId && lastPaper.current) {
       const titles = list.current?.querySelectorAll<HTMLElement>('[data-source]') ?? [];
-      [...titles].find(({ dataset }) => dataset.source === lastPaper.current)?.focus();
+      const row = [...titles].find(({ dataset }) => dataset.source === lastPaper.current);
+      (row ?? listHeading.current)?.focus(); // the filter can leave it out by now
     }
     lastPaper.current = paperId;
   }, [paperId]);
@@ -258,6 +262,8 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
     onSuccess: (_result, source) => {
       setOpenSourceId((open) => (open === source.id ? null : open));
       onSourceRemoved(source.id);
+      forgetNotes(source.id);
+      queryClient.removeQueries({ queryKey: paperWorkKey(source.id) });
       setMessage(`Removed “${sourceTitle(source)}”.`);
       if (!(document.activeElement instanceof HTMLInputElement)) {
         status.current?.focus(); // its row, and the button in it, are gone
@@ -275,13 +281,19 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
     const confirmed = window.confirm(
       `Remove “${sourceTitle(source)}” from your library?\n\nAnswers will no longer use it. ` +
         'The copy RCA made of an added file is deleted; your own file stays where it is.' +
-        (source.has_notes ? '\n\nYour notes about it are deleted too.' : ''),
+        (source.has_notes || hasDraft(source.id) ? '\n\nYour notes about it are deleted too.' : ''),
     );
     if (confirmed) {
       clearProblems();
       setMessage(`Removing “${sourceTitle(source)}”…`);
       removeMutation.mutate(source);
     }
+  };
+
+  const unsavedNotes = useUnsavedNotes();
+  const titleOf = (sourceId: string) => {
+    const source = sources.find(({ id }) => id === sourceId);
+    return source ? sourceTitle(source) : sourceId;
   };
 
   const wanted = filter.trim().toLowerCase();
@@ -325,7 +337,9 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
         hidden={paperId !== null}
       >
         <header className="library-header">
-          <h1>Library</h1>
+          <h1 ref={listHeading} tabIndex={-1}>
+            Library
+          </h1>
           <div className="library-add">
             <button
               aria-expanded={isFetchOpen}
@@ -460,6 +474,14 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
         </div>
 
         <div className="library-list" ref={list}>
+          {unsavedNotes.map(({ sourceId, reason }) => (
+            <p className="library-problem" key={sourceId} role="alert">
+              {`Your notes about “${titleOf(sourceId)}” are not saved: ${reason} `}
+              <button className="plain-button" onClick={() => void saveNotes(sourceId)} type="button">
+                Try again
+              </button>
+            </p>
+          ))}
           {isLoading ? <p className="library-empty">Loading your library…</p> : null}
           {isError ? (
             <p className="library-empty" role="alert">
@@ -520,6 +542,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
       {paperId ? (
         <PaperPage
           isLoading={isLoading}
+          onRetry={isError ? () => void refetch() : undefined}
           key={paperId}
           onAddFiles={() => fileInput.current?.click()}
           onBack={() => onOpenPaper(null)}

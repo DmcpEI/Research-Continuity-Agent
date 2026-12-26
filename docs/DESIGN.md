@@ -148,7 +148,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   reader there with the words marked. An empty field says "Not stated in the passages RCA read." Under it stands who wrote it,
   when, and that it can misread.
 - Notes have no Save button: they are saved while typing pauses, on leaving the field and on leaving the page. "Saved" stands under
-  them, or why not, with "Try again"; what could not be saved is still there on the next visit, and the browser asks before the tab closes.
+  them, or why not, with "Try again"; what could not be saved is still there on the next visit, is named on the list, and the browser asks
+  before the tab closes. Notes changed in another window are not replaced: the page says so and offers "Keep both".
 - Notes and experiments have no page: they open beside the list.
 
 ### Settings

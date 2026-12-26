@@ -117,7 +117,7 @@ export type ApiPaperSummary = {
   created_at: string;
 };
 
-export type ApiPaperWork = { reading_status: ReadingStatus; notes: string; summary: ApiPaperSummary | null };
+export type ApiPaperWork = { reading_status: ReadingStatus; notes: string; summary: ApiPaperSummary | null; is_being_summarised: boolean };
 
 export type ApiRevision = {
   revision_id: string;
@@ -401,7 +401,8 @@ export async function getPaperWork(sourceId: string): Promise<ApiPaperWork> {
 
 export async function changePaperWork(
   sourceId: string,
-  change: Partial<Pick<ApiPaperWork, 'reading_status' | 'notes'>>,
+  /** With `notes_before`, notes that are not that any more are left alone (409). */
+  change: { reading_status?: ReadingStatus; notes?: string; notes_before?: string },
 ): Promise<ApiPaperWork> {
   const body = JSON.stringify(change);
   const response = await fetch(`/api/paper-work/${sourceId}`, {

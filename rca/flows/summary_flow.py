@@ -81,28 +81,98 @@ class SummaryError(RuntimeError):
     """The model gave nothing that can be shown."""
 
 
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
-# In "GPT-4" or "Phase 2b" the digit is part of a name, in "-0.681" it is not; "3D" is found in the
-# passage as a 3.
-_STATED_NUMBER = re.compile(r"(?<![\w.])(?<!\w-)\d+(?:\.\d+)?")
+# "Table 2" and "[47]" number a table and a reference: they say nothing about what was found.
+_LABEL = re.compile(
+    r"\b(?:tables?|tab\.|fig(?:ures?|s?\.)|sec(?:tions?|\.)|eq(?:uations?|s?\.)|algorithms?)"
+    r"\s*\(?\d+(?:\.\d+)*|\[\d{1,3}\]",
+    re.IGNORECASE,
+)
+# A number, as 10^7 or as digits with an exponent, then what multiplies it. In "GPT-4" or "Phase 2b"
+# a digit is part of a name; in "-0.681" and "10-90%" it is not.
+_NUMBER = re.compile(
+    r"(?<![\w.])(?:10\^\{?(?P<power>[-\u2212]?\d{1,3})\}?"
+    r"|(?P<digits>\d+(?:\.\d+)?|\.\d+)(?P<exponent>e[-+\u2212]?\d{1,3}\b)?)"
+    r"(?:\s?(?P<percent>%|percent\b|per cent\b)"
+    r"|\s?(?P<scale>thousand|million|billion)\b|(?P<kilo>k)\b)?",
+    re.IGNORECASE,
+)
+_IN_A_NAME = re.compile(r"[A-Za-z]-")
+_SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
+_SMALL = "one two three four five six seven eight nine ten eleven twelve"
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety"
+_NUMBER_WORDS = {word: float(n) for n, word in enumerate(_SMALL.split(), 1)} | {
+    word: float(n * 10) for n, word in enumerate(_TENS.split(), 2)
+}
+# A value, and whether it was written as a percentage.
+_Number = tuple[float, bool]
+
+_SAYING = r"(?:state|mention|discuss|specif|describ|report|list|detail)"
+_NOTHING = r"(?:limitations?|limits|information|details)"
 _NO_STATEMENT = re.compile(
-    r"\W*(?:not (?:stated|mentioned|specified)\b|none\W*$|n/a\b"
-    r"|(?:the )?(?:\w+ )?(?:passages?|text|excerpts?|context)\b[^.]{0,40}\b(?:do|does|did) not\b"
-    r"|(?:the )?(?:paper|authors?) (?:do|does|did) not (?:explicitly )?(?:state|mention)\b)",
+    rf"\W*(?:none\W*$|n/a\b|not (?:\w+ly )?{_SAYING}\w*\b"
+    # The authors do not discuss ... / The given passages do not contain ...
+    rf"|(?:the )?(?:paper|authors?|study) (?:do|does|did) not (?:\w+ly )?{_SAYING}"
+    rf"|(?:the )?(?:\w+ )?(?:passages?|text|excerpts?|context)(?: \w+)? "
+    rf"(?:(?:do|does|did) not (?:\w+ly )?(?:{_SAYING}|contain|provide|include|give)"
+    rf"|(?:contain|provide|include|give|{_SAYING})\w* no\b)"
+    # No limitations are stated / There is no mention of ... / Limitations are not discussed
+    rf"|there (?:is|are|was|were) no (?:\w+ )?(?:mention|discussion|description|{_NOTHING})\b"
+    rf"|no (?:\w+ )?{_NOTHING}\b.{{0,60}}\b(?:is|are|was|were) (?:\w+ly )?{_SAYING}"
+    rf"|(?:\w+ )?{_NOTHING}\b.{{0,60}}\b(?:is|are|was|were) not (?:\w+ly )?{_SAYING})",
     re.IGNORECASE,
 )
 
 
-def _plain_numbers(text: str) -> str:
-    """ "800,000", "800 000" and "10^7" as PDF text and models write them: one number each."""
-    return re.sub(r"(?<=\d)[,\s](?=\d{3}(?!\d))", "", text).replace("^", "")
+def _joined(text: str) -> str:
+    """ "800,000" and "800 000", as PDF text and models write them, as one number."""
+    return re.sub(r"(?<=\d)[,\s](?=\d{3}(?!\d))", "", text)
 
 
-def _numbers(text: str) -> set[float]:
-    """The numbers of a passage; its 0.85 can be a statement's 85%, and the other way round."""
-    # With and without joining: "Table 2 300 runs" holds a 300 too.
-    found = {float(n) for n in _NUMBER.findall(f"{text} {_plain_numbers(text)}")}
-    return found | {round(n * 100, 6) for n in found} | {round(n / 100, 6) for n in found}
+def _numbers(text: str) -> set[_Number]:
+    """The numbers written in digits, by their value."""
+    found = set()
+    for match in _NUMBER.finditer(text):
+        if _IN_A_NAME.match(text, max(0, match.start() - 2), match.start()):
+            continue
+        if match["power"]:
+            value = float("1e" + match["power"].replace("\u2212", "-"))
+        else:
+            value = float(match["digits"] + (match["exponent"] or "").replace("\u2212", "-"))
+        value *= _SCALES.get((match["scale"] or "").lower(), 1000 if match["kilo"] else 1)
+        found.add((float(f"{value:.12g}"), bool(match["percent"])))
+    return found
+
+
+def _spelled_numbers(text: str) -> set[_Number]:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return {(value, False) for word, value in _NUMBER_WORDS.items() if word in words}
+
+
+def _stated_numbers(text: str) -> set[_Number]:
+    """The numbers a statement gives."""
+    # "One of" and "two-stage" are mostly no count.
+    counts = {(value, False) for value, _ in _spelled_numbers(text) if value > 2}
+    return _numbers(_joined(_LABEL.sub(" ", text))) | counts
+
+
+def _known_numbers(text: str) -> set[_Number]:
+    """The numbers a passage gives, in every form a statement can give them in."""
+    text = _LABEL.sub(" ", text)
+    # With and without joining: in a table, "2 300" can be two numbers.
+    numbers = _numbers(text) | _numbers(_joined(text))
+    # The digit of a name counts here ("3D"), and "107" can be a 10^7 that lost its superscript.
+    numbers |= {(float(n), False) for n in re.findall(r"(?<![\d.])\d+(?:\.\d+)?", text)}
+    for sign, power in re.findall(r"(?<![\d.])10([-\u2212]?)(\d{1,2})(?!\d)", text):
+        numbers.add((float(f"1e{'-' if sign else ''}{power}"), False))
+    known = numbers | _spelled_numbers(text)
+    for value, is_percent in numbers:
+        if is_percent:
+            known |= {(value, False), (round(value / 100, 8), False)}
+        else:
+            known.add((value, True))  # the sign can stand in the head of the table
+    # 0.85 is 85%, but the 3 of "3 cameras" is not 300%.
+    fractions = re.findall(r"(?<![\d.])(?:0?\.\d+|1\.0+)(?!\d)", text)
+    return known | {(round(float(n) * 100, 6), True) for n in fractions}
 
 
 def _words(text: str) -> set[str]:
@@ -114,10 +184,10 @@ def supporting(text: str, shown: list[RetrievalHit], named: Collection[int]) -> 
     """The passages that hold a statement's numbers and most of its words, best first; none when
     they do not. `named` are the places in `shown` the model gave: a hint, since it often names the
     passage before or after the right one."""
-    numbers = {float(n) for n in _STATED_NUMBER.findall(_plain_numbers(text))}
+    numbers = _stated_numbers(text)
     words = _words(text)
-    left: list[tuple[int, set[str], set[float]]] = [
-        (place, words & _words(hit.shown_text()), numbers & _numbers(hit.shown_text()))
+    left: list[tuple[int, set[str], set[_Number]]] = [
+        (place, words & _words(hit.shown_text()), numbers & _known_numbers(hit.shown_text()))
         for place, hit in enumerate(shown)
     ]
     chosen: list[int] = []
@@ -215,14 +285,12 @@ def summarise(flow: RetrieveFlow, llm: LLMClient, source_id: str) -> PaperSummar
     written = json_object(reply.text)
     if written is None:
         raise SummaryError("The model did not finish the summary. Try again, or another model.")
-    fields = {
-        name: [
-            statement
-            for item in (written.get(name) if isinstance(written.get(name), list) else [])
-            if (statement := _checked(item, shown))
-        ][:2]
-        for name in QUESTIONS
-    }
+    fields = {}
+    for name in QUESTIONS:
+        items = written.get(name)
+        checked = [_checked(item, shown) for item in (items if isinstance(items, list) else [])]
+        once = {statement.text: statement for statement in checked if statement}
+        fields[name] = list(once.values())[:2]
     if not any(fields.values()):
         raise SummaryError(
             "The model wrote no statement that a passage of the paper supports. Try another model."

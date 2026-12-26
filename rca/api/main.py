@@ -28,7 +28,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
@@ -55,7 +55,7 @@ from rca.llm.models import (
     tool_refusal_reason,
 )
 from rca.store.backup import write_backup
-from rca.store.graph_store import GraphStore
+from rca.store.graph_store import GraphStore, NotesChangedError
 from rca.store.vector_store import VectorStore, backend_status
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,16 @@ class PaperWorkChange(BaseModel):
 
     reading_status: Literal["", "to_read", "reading", "read"] | None = None
     notes: str | None = Field(default=None, max_length=100_000)
+    # What the notes were when typing began. Notes that differ from it are not replaced.
+    notes_before: str | None = Field(default=None, max_length=100_000)
+
+    @field_validator("notes", "notes_before", mode="before")
+    @classmethod
+    def whole_characters(cls, value: object) -> object:
+        """Half an emoji, left where a text is cut, cannot be stored: every save would fail."""
+        if not isinstance(value, str):
+            return value
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 class SummaryRequest(BaseModel):
@@ -944,20 +954,29 @@ def create_app(
             raise HTTPException(status_code=404, detail="This paper is not in your library.")
         return node.id
 
+    summaries_under_way: set[str] = set()
+    summaries_lock = threading.Lock()
+
     @router.get("/paper-work/{source_id:path}")
     def get_paper_work(source_id: str) -> dict[str, Any]:
-        """The reading status, notes and summary of a paper."""
-        return store.paper_work(paper(source_id))
+        """The reading status, notes and summary of a paper, and whether one is being written."""
+        # Asked first: a summary that ends in between is then in the answer, or asked for again.
+        is_being_summarised = paper(source_id) in summaries_under_way
+        return {**store.paper_work(source_id), "is_being_summarised": is_being_summarised}
 
     @router.patch("/paper-work/{source_id:path}")
     def change_paper_work(source_id: str, change: PaperWorkChange) -> dict[str, Any]:
-        values = change.model_dump(exclude_none=True)
-        if values and not store.keep_paper_work(paper(source_id), **values):
-            raise HTTPException(status_code=404, detail="This paper is not in your library.")
-        return store.paper_work(paper(source_id))
-
-    summaries_under_way: set[str] = set()
-    summaries_lock = threading.Lock()
+        values = change.model_dump(exclude_none=True, exclude={"notes_before"})
+        paper(source_id)
+        try:
+            if values and not store.keep_paper_work(
+                source_id, notes_before=change.notes_before, **values
+            ):
+                raise HTTPException(status_code=404, detail="This paper is not in your library.")
+        except NotesChangedError as exc:
+            detail = "Your notes were changed in another window."
+            raise HTTPException(status_code=409, detail=detail) from exc
+        return get_paper_work(source_id)
 
     @router.post("/paper-summary")
     def write_summary(payload: SummaryRequest) -> dict[str, Any]:

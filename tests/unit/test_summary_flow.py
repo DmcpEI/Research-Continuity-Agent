@@ -166,8 +166,8 @@ def test_a_reply_without_a_statement_is_an_error_and_no_empty_summary(reply) -> 
 
 
 def test_at_most_two_statements_a_field() -> None:
-    fails = said("BoxBot fails on wet boxes.", 5)
-    assert len(written(fields(limitations=[fails] * 5))["limitations"]) == 2
+    fails = [said(f"BoxBot fails on {kind} boxes.", 5) for kind in ("wet", "all wet", "many wet")]
+    assert len(written(fields(limitations=fails))["limitations"]) == 2
 
 
 def test_the_model_reads_the_opening_the_end_and_what_was_found_but_no_references() -> None:
@@ -191,3 +191,133 @@ def test_only_a_paper_with_text_has_a_summary() -> None:
         summarise(Flow(Store()), Model(fields()), "src:pdf/none")
     with pytest.raises(SummaryError, match="no text"):
         written(fields(), texts=[])
+
+
+SAID = "BoxBot packed {} boxes in warehouse trials."
+
+
+def is_kept(stated: str, passage: str, said_as: str = SAID) -> bool:
+    text = f"BoxBot packed boxes in the warehouse trials: {passage}"
+    hit = RetrievalHit(node_id="a", score=0, title="t", excerpt=text, text=text)
+    return bool(supporting(said_as.format(stated), [hit], {0}))
+
+
+@pytest.mark.parametrize(
+    ("stated", "passage"),
+    [
+        ("300", "3 cameras."),  # only a percentage is the same as a fraction
+        ("0.05", "5 cameras."),
+        ("300%", "3 cameras."),
+        ("5", "see Figure 5 and Table 5."),
+        ("47", "as others did [47]."),
+        ("10-90%", "10% of them."),
+        (".92", ".85 of them."),
+        ("1e-9", "an error of 1e-3."),
+        ("107", "10^7 of them."),
+        ("2,300", "Table 2 300 runs."),
+        ("5 billion", "5 thousand of them."),
+        ("fifty", "two of them."),
+        ("3%", "three cameras."),  # seen: the abstract was cited and not the results
+    ],
+)
+def test_a_number_that_no_passage_has_is_not_accepted_for_another(stated, passage) -> None:
+    assert not is_kept(stated, passage)
+
+
+@pytest.mark.parametrize(
+    ("stated", "passage"),
+    [
+        ("85%", "0.85 of them."),
+        ("0.85", "85% of them."),
+        ("85%", "| SR (%) | 85 |"),  # the sign stands in the head of the table
+        ("100%", "a rate of 1.0."),
+        ("10-90%", "10\u201390% of them."),
+        (".92", "0.92 of them."),
+        ("1e-3", "10^{-3} of them."),
+        ("10^7", "107 of them."),  # PDF text has lost the superscript
+        ("10^-3", "10\u22123 of them."),
+        ("1.2 million", "1,200,000 of them."),
+        ("4.10 million", "4,100,000 of them."),  # 4.10 * 1e6 is not a whole number in floats
+        ("800K", "800 000 of them."),
+        ("5", "five of them."),
+        ("five", "5 of them."),
+        ("3D", "a 3D camera."),
+        ("40", "Table 2 reports 40 trials [3]."),
+    ],
+)
+def test_a_number_is_known_in_its_other_forms(stated, passage) -> None:
+    assert is_kept(stated, passage)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The authors do not discuss limitations of BoxBot.",
+        "The paper does not explicitly state any limitations of BoxBot.",
+        "The provided passages contain no limitations of BoxBot.",
+        "No limitations of BoxBot are discussed by the authors.",
+        "No limitations of BoxBot are stated.",
+        "There is no discussion of limitations of BoxBot.",
+        "There is no mention of wet boxes.",
+        "Limitations of BoxBot are not discussed.",
+        "Specific limitations are not explicitly mentioned.",
+    ],
+)
+def test_that_nothing_is_stated_is_no_statement(text) -> None:
+    texts = ["BoxBot has limitations that the authors discuss: wet boxes, the passages and paper."]
+    kept = said("BoxBot has limitations.", 1)
+    result = written(fields(problem=[kept], limitations=[said(text, 1)]), texts=texts)
+    assert result["limitations"] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The text encoder does not handle long documents.",
+        "Text prompts do not transfer to new robots.",
+        "The context window did not cover long documents.",
+        "The authors do not address wet boxes.",
+        "No failures were observed in long documents.",
+        "The robot does not state its confidence.",
+    ],
+)
+def test_a_limit_that_only_sounds_like_nothing_is_kept(text) -> None:
+    result = written(fields(limitations=[said(text, 1)]), texts=[f"Limits. {text}"])
+    assert [statement.text for statement in result["limitations"]] == [text]
+
+
+def test_a_statement_mostly_of_other_words_is_left_out() -> None:
+    text = (
+        "BoxBot packs boxes, outperforms people, prevents injuries, saves energy and lowers cost."
+    )
+    kept = said("BoxBot packs porous boxes.", 2)
+    assert written(fields(approach=[kept], results=[said(text, 2)]))["results"] == []
+
+
+def test_the_passage_the_model_names_decides_between_two_alike() -> None:
+    texts = ["BoxBot packs boxes.", "BoxBot packs boxes."]
+    for named in (1, 2):
+        [statement] = written(fields(approach=[said("BoxBot packs boxes.", named)]), texts=texts)[
+            "approach"
+        ]
+        assert pages(statement) == [named]
+
+
+def test_the_same_statement_twice_is_shown_once() -> None:
+    fails = said("BoxBot fails on wet boxes.", 5)
+    leaves = said("Wet boxes are left to future work.", 5)
+    shown = written(fields(limitations=[fails, fails, leaves]))["limitations"]
+    assert [statement.text for statement in shown] == [fails["text"], leaves["text"]]
+
+
+def test_references_are_not_read_before_the_body() -> None:
+    def hit(name: str, **metadata):
+        return RetrievalHit(
+            node_id=name, score=1, title="t", excerpt=name, text=name, metadata=metadata
+        )
+
+    found = [hit("REF", section="references"), hit("ONE"), hit("TWO"), hit("THREE")]
+    model = Model(fields(problem=[said("BoxBot packs boxes.", 1)]))
+    summarise(Flow(Store(texts=["BoxBot packs boxes."]), found), model, PAPER)
+    assert "THREE" in model.prompt
+    assert "REF" not in model.prompt

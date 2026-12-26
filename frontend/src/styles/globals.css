@@ -1822,7 +1822,9 @@ button.note-number {
   overflow-wrap: anywhere;
 }
 
-.paper h1:focus {
+.paper h1:focus,
+.paper h2:focus,
+.library h1:focus {
   outline: none; /* it only tells where the page starts */
 }
 

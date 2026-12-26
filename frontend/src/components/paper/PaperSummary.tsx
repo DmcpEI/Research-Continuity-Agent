@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ApiError,
   type ApiPaperSummary,
-  type ApiPaperWork,
   type ApiStatement,
   checkPassages,
   errorText,
@@ -11,7 +11,7 @@ import {
 import { pagesLabel } from '../chat/citations';
 import { toOpenPassage } from '../chat/PassageNotes';
 import type { OpenPassage } from '../viewer/openPassage';
-import { paperWorkKey, toDay } from './paperWork';
+import { paperWorkKey, showKept, toDay } from './paperWork';
 
 const FIELDS = [
   { name: 'problem', title: 'Problem' },
@@ -24,23 +24,37 @@ const FIELDS = [
 type PaperSummaryProps = {
   sourceId: string;
   summary: ApiPaperSummary | null;
+  /** The server is writing it, whoever asked. */
+  isBeingWritten: boolean;
   onOpenPassage: (passage: OpenPassage | undefined) => void;
 };
 
 /** The summary of a paper, written only when it is asked for. */
-export function PaperSummary({ sourceId, summary, onOpenPassage }: PaperSummaryProps) {
+export function PaperSummary({ sourceId, summary, isBeingWritten, onOpenPassage }: PaperSummaryProps) {
   const queryClient = useQueryClient();
   const mutationKey = ['paper-summary', sourceId];
   const { mutate } = useMutation({
     mutationKey,
     mutationFn: () => writeSummary(sourceId),
-    onSuccess: (written) =>
-      queryClient.setQueryData<ApiPaperWork>(paperWorkKey(sourceId), (now) => now && { ...now, summary: written }),
+    onSuccess: (written) => showKept(queryClient, sourceId, { summary: written, is_being_summarised: false }),
+    onError: () => queryClient.invalidateQueries({ queryKey: paperWorkKey(sourceId) }),
   });
   // Asked of the cache, not of this component: the page can be left while it is written.
   const runs = useMutationState({ filters: { mutationKey }, select: ({ state }) => state });
   const last = runs[runs.length - 1];
-  const isWriting = last?.status === 'pending';
+  const isMine = last?.status === 'pending';
+  const isWriting = isMine || isBeingWritten;
+  const wasTaken = last?.error instanceof ApiError && last.error.status === 409; // written for another window
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  const wasWriting = useRef(isWriting);
+  const [isNew, setNew] = useState(false);
+  useEffect(() => {
+    if (wasWriting.current !== isWriting) {
+      setNew(!isWriting && summary !== null && last?.status !== 'error');
+    }
+    wasWriting.current = isWriting;
+  }, [isWriting, summary, last?.status]);
 
   const passages = summary ? FIELDS.flatMap(({ name }) => summary.fields[name] ?? []).flatMap((item) => item.passages) : [];
   const { data: checked } = useQuery({
@@ -52,7 +66,9 @@ export function PaperSummary({ sourceId, summary, onOpenPassage }: PaperSummaryP
 
   return (
     <section aria-labelledby="paper-summary">
-      <h2 id="paper-summary">Summary</h2>
+      <h2 id="paper-summary" ref={heading} tabIndex={-1}>
+        Summary
+      </h2>
       {summary ? (
         <>
           {hasChanged ? (
@@ -62,8 +78,8 @@ export function PaperSummary({ sourceId, summary, onOpenPassage }: PaperSummaryP
             {FIELDS.map(({ name, title }) => (
               <div key={name}>
                 <dt>{title}</dt>
-                {(summary.fields[name] ?? []).map((statement) => (
-                  <dd key={statement.text}>
+                {(summary.fields[name] ?? []).map((statement, index) => (
+                  <dd key={index}>
                     <Statement onOpenPassage={onOpenPassage} statement={statement} />
                   </dd>
                 ))}
@@ -83,14 +99,22 @@ export function PaperSummary({ sourceId, summary, onOpenPassage }: PaperSummaryP
           paper, its end and the passages found for each; that takes about half a minute.
         </p>
       )}
-      <div aria-live="polite">{isWriting ? <Writing since={last.submittedAt} /> : null}</div>
-      {!isWriting && last?.status === 'error' ? (
+      <div aria-live="polite">
+        {isWriting ? <Writing since={isMine ? last.submittedAt : undefined} /> : null}
+        {isNew ? <span className="visually-hidden">The summary is ready.</span> : null}
+      </div>
+      {!isWriting && last?.status === 'error' && !wasTaken ? (
         <p className="library-problem" role="alert">
           {errorText(last.error)}
         </p>
       ) : null}
       {isWriting ? null : (
-        <button className="plain-button" onClick={() => mutate()} type="button">
+        <button className="plain-button" onClick={() => {
+            mutate();
+            heading.current?.focus(); // this button goes
+          }}
+          type="button"
+        >
           {summary ? 'Write it again' : 'Write a summary'}
         </button>
       )}
@@ -122,7 +146,7 @@ function Statement({ statement, onOpenPassage }: { statement: ApiStatement; onOp
   );
 }
 
-function Writing({ since }: { since: number }) {
+function Writing({ since }: { since?: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -131,7 +155,7 @@ function Writing({ since }: { since: number }) {
   return (
     <p className="paper-empty">
       Reading the paper and writing its summary. You can leave this page.{' '}
-      <span aria-hidden="true">{`${Math.max(0, Math.floor((now - since) / 1000))} s`}</span>
+      {since ? <span aria-hidden="true">{`${Math.max(0, Math.floor((now - since) / 1000))} s`}</span> : null}
     </p>
   );
 }

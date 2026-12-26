@@ -26,7 +26,7 @@ export default function App() {
   // The paper whose page is open in the Library. It stays open under the other pages.
   const lastPaper = useRef<string | null>(null);
   if (pathname === '/library') {
-    lastPaper.current = new URLSearchParams(search).get('paper');
+    lastPaper.current = new URLSearchParams(search).get('paper') || null;
   }
   const openPaper = useCallback((id: string | null) => navigate(toLibrary(id)), [navigate]);
   const [pickerOpen, setPickerOpen] = useState(false);

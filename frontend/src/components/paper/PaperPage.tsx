@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
-  type ApiPaperWork,
   type ApiSourceSummary,
   changePaperWork,
   errorText,
@@ -17,7 +16,7 @@ import { sourceTitle, STATUS_TEXT } from '../library/SourceRow';
 import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { PaperSummary } from './PaperSummary';
-import { paperWorkKey, toDay } from './paperWork';
+import { paperWorkKey, showKept, toDay } from './paperWork';
 import { type AskedQuestion, questionsAbout } from './questionsAbout';
 import { useNotes } from './useNotes';
 
@@ -25,19 +24,30 @@ type PaperPageProps = {
   /** Not there when the library has no such paper, or is still loading. */
   paper?: ApiSourceSummary;
   isLoading: boolean;
+  /** Asks for the library again, when it could not be loaded. */
+  onRetry?: () => void;
   onBack: () => void;
   onAddFiles: () => void;
 };
 
 /** A paper of the library: what is kept about it, with the paper itself beside it. */
-export function PaperPage({ paper, isLoading, onBack, onAddFiles }: PaperPageProps) {
+export function PaperPage({ paper, isLoading, onRetry, onBack, onAddFiles }: PaperPageProps) {
   if (paper) {
     return <OpenPaper onAddFiles={onAddFiles} onBack={onBack} paper={paper} />;
   }
   return (
     <section aria-label="Paper" className="paper">
       <BackButton onBack={onBack} />
-      <p className="library-empty">{isLoading ? 'Loading…' : 'This paper is not in your library.'}</p>
+      {onRetry ? (
+        <p className="library-problem" role="alert">
+          <span>Your library could not be loaded.</span>{' '}
+          <button className="plain-button" onClick={onRetry} type="button">
+            Try again
+          </button>
+        </p>
+      ) : (
+        <p className="library-empty">{isLoading ? 'Loading…' : 'This paper is not in your library.'}</p>
+      )}
     </section>
   );
 }
@@ -65,29 +75,17 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
-  const { data: work, isError, refetch } = useQuery({ queryKey: paperWorkKey(id), queryFn: () => getPaperWork(id) });
-
-  /** Shows what was kept, here and in the list, without asking the server for either again. */
-  const noteKept = (change: Partial<ApiPaperWork>) => {
-    queryClient.setQueryData<ApiPaperWork>(paperWorkKey(id), (now) => now && { ...now, ...change });
-    const { reading_status, notes } = change;
-    queryClient.setQueryData<ApiSourceSummary[]>(['sources'], (now) =>
-      now?.map((source) =>
-        source.id === id
-          ? {
-              ...source,
-              ...(reading_status === undefined ? {} : { reading_status }),
-              ...(notes === undefined ? {} : { has_notes: notes.trim() !== '' }),
-            }
-          : source,
-      ),
-    );
-  };
+  const { data: work, isError, refetch } = useQuery({
+    queryKey: paperWorkKey(id),
+    queryFn: () => getPaperWork(id),
+    // Being summarised for another window, or for this one before it was reloaded.
+    refetchInterval: ({ state }) => (state.data?.is_being_summarised ? 2000 : false),
+  });
 
   const statusChange = useMutation({
     scope: { id: `status-${id}` }, // one after the other: the last choice is the one kept
     mutationFn: (reading_status: ReadingStatus) => changePaperWork(id, { reading_status }),
-    onSuccess: (_kept, reading_status) => noteKept({ reading_status }),
+    onSuccess: (_kept, reading_status) => showKept(queryClient, id, { reading_status }),
   });
   const status = statusChange.isPending ? statusChange.variables : work?.reading_status;
 
@@ -180,9 +178,10 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
                   setReaderOpen(true);
                 }}
                 sourceId={id}
+                isBeingWritten={work.is_being_summarised}
                 summary={work.summary}
               />
-              <Notes kept={work.notes} onSaved={(notes) => noteKept({ notes })} sourceId={id} />
+              <Notes sourceId={id} />
             </>
           ) : null}
           <Questions
@@ -207,8 +206,8 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
   );
 }
 
-function Notes({ sourceId, kept, onSaved }: { sourceId: string; kept: string; onSaved: (notes: string) => void }) {
-  const { text, type, save, saving } = useNotes(sourceId, kept, onSaved);
+function Notes({ sourceId }: { sourceId: string }) {
+  const { text, type, save, keepBoth, problem, state } = useNotes(sourceId);
   return (
     <section aria-labelledby="paper-notes">
       <h2 id="paper-notes">My notes</h2>
@@ -216,7 +215,8 @@ function Notes({ sourceId, kept, onSaved }: { sourceId: string; kept: string; on
         aria-describedby="paper-notes-help"
         aria-labelledby="paper-notes"
         maxLength={100_000}
-        onBlur={() => void save()}
+        // Not after a failure: the button pressed under the notes would go before the press ends.
+        onBlur={() => (problem ? undefined : save())}
         onChange={(event) => type(event.target.value)}
         placeholder="What matters in this paper for your work?"
         rows={5}
@@ -225,12 +225,12 @@ function Notes({ sourceId, kept, onSaved }: { sourceId: string; kept: string; on
       <div className="paper-notes-foot" id="paper-notes-help">
         <span>Kept in your library. Answers do not use them.</span>
         <span role="status">
-          {saving?.state === 'saved' ? 'Saved' : saving?.state === 'saving' ? 'Saving…' : ''}
-          {saving?.state === 'failed' ? (
+          {state === 'saved' ? 'Saved' : state === 'saving' ? 'Saving…' : ''}
+          {problem ? (
             <span className="is-problem">
-              {`Not saved: ${saving.reason} `}
-              <button className="chip-button" onClick={() => void save()} type="button">
-                Try again
+              {`Not saved: ${problem.reason} `}
+              <button className="chip-button" onClick={problem.isConflict ? keepBoth : save} type="button">
+                {problem.isConflict ? 'Keep both' : 'Try again'}
               </button>
             </span>
           ) : null}

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApiPaperSummary, ApiPaperWork } from './api/client';
 import App from './App';
+import { forgetNotes } from './components/paper/useNotes';
 
 const PAPER = 'src:pdf/bags';
 const AT = `/library?paper=${encodeURIComponent(PAPER)}`;
@@ -38,31 +39,43 @@ const SUMMARY: ApiPaperSummary = {
   model: 'default:4b',
   created_at: '2026-12-26T10:00:00+00:00',
 };
-const NOTHING: ApiPaperWork = { reading_status: '', notes: '', summary: null };
+const NOTHING: ApiPaperWork = { reading_status: '', notes: '', summary: null, is_being_summarised: false };
 
 type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
 
 /** The app over a server that holds one paper's work; `on` replaces an answer. */
 function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: ApiPaperWork; paper?: object; on?: Record<string, Answer> } = {}) {
   const calls: { method: string; url: string; body: Record<string, unknown> }[] = [];
-  let kept = work;
-  const sources = [source(PAPER, 'Bags', { page_count: 8, ...paper }), source('src:pdf/crates', 'Crates')];
+  // The work of `PAPER`; other papers have none.
+  const server = { work, on, sources: [source(PAPER, 'Bags', { page_count: 8, ...paper }), source('src:pdf/crates', 'Crates')] };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       calls.push({ method, url, body });
-      const special = on[`${method} ${url}`];
+      const special = server.on[`${method} ${url}`];
       if (special) {
         return special(body);
       }
+      if (url === `/api/paper-work/${PAPER}`) {
+        const { notes_before, ...change } = body;
+        if (notes_before !== undefined && notes_before !== server.work.notes && change.notes !== server.work.notes) {
+          return json({ detail: 'Your notes were changed in another window.' }, 409);
+        }
+        server.work = { ...server.work, ...change };
+        return json(server.work);
+      }
       if (url.startsWith('/api/paper-work/')) {
-        kept = method === 'PATCH' ? { ...kept, ...body } : kept;
-        return json(kept);
+        return json(NOTHING);
       }
       if (url === '/api/sources') {
-        return json(sources);
+        return json(server.sources);
+      }
+      if (method === 'DELETE') {
+        server.sources = server.sources.filter(({ id }) => id !== PAPER);
+        server.work = NOTHING;
+        return json({});
       }
       if (url.startsWith('/api/source-pages') || url === '/api/passages/locate') {
         return json({ pages: [{ width: 600, height: 800 }], found: [] });
@@ -80,10 +93,12 @@ function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: Ap
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  // What was sent to be kept, with the notes it was written over.
   const saved = () => calls.filter(({ method }) => method === 'PATCH').map(({ body }) => body);
-  return { calls, saved, user: userEvent.setup(), ...view };
+  return { calls, saved, server, user: userEvent.setup(), ...view };
 }
 const goTo = (name: string) => screen.getByRole('link', { name });
+const page = () => within(screen.getByRole('region', { name: 'Paper' }));
 const notes = () => screen.findByRole('textbox', { name: 'My notes' });
 
 describe('The page of a paper (step 66)', () => {
@@ -97,6 +112,7 @@ describe('The page of a paper (step 66)', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     window.localStorage.clear();
+    [PAPER, 'src:pdf/crates'].forEach(forgetNotes); // unsaved notes outlive the page
   });
 
   it('opens from the list, says what is known, and goes back to the same row', async () => {
@@ -154,7 +170,7 @@ describe('The page of a paper (step 66)', () => {
     fireEvent.change(box, { target: { value: 'Use the shaking' } });
     expect(saved()).toEqual([]);
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(saved()).toEqual([{ notes: 'Use the shaking' }]);
+    expect(saved()).toEqual([{ notes: 'Use the shaking', notes_before: '' }]);
     expect(screen.getByText('Saved')).toBeInTheDocument();
   });
 
@@ -162,7 +178,7 @@ describe('The page of a paper (step 66)', () => {
     const { saved, user } = openApp();
     fireEvent.change(await notes(), { target: { value: 'Left early' } });
     await user.click(screen.getByRole('button', { name: 'Library' }));
-    await waitFor(() => expect(saved()).toEqual([{ notes: 'Left early' }]));
+    await waitFor(() => expect(saved()).toEqual([{ notes: 'Left early', notes_before: '' }]));
     await user.click(screen.getByRole('button', { name: 'Bags' }));
     expect(await notes()).toHaveValue('Left early');
   });
@@ -182,7 +198,7 @@ describe('The page of a paper (step 66)', () => {
     fireEvent.blur(box);
     expect(saved()).toHaveLength(1); // not two at once: the older could arrive last
     await act(async () => waiting[0]());
-    await waitFor(() => expect(saved()).toEqual([{ notes: 'one' }, { notes: 'one two' }]));
+    await waitFor(() => expect(saved().map(({ notes }) => notes)).toEqual(['one', 'one two']));
     await act(async () => waiting[1]());
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
@@ -206,7 +222,7 @@ describe('The page of a paper (step 66)', () => {
     up = true;
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Saved')).toBeInTheDocument();
-    expect(saved().pop()).toEqual({ notes: 'Precious' });
+    expect(saved().pop()).toEqual({ notes: 'Precious', notes_before: '' });
   });
 
   it('shows each statement with its page, and says what is not stated', async () => {
@@ -360,5 +376,229 @@ describe('The page of a paper (step 66)', () => {
     up = true;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await notes()).toBeInTheDocument();
+  });
+
+  it('shows what another window wrote, when the paper is opened again', async () => {
+    const { server, saved, user } = openApp();
+    fireEvent.change(await notes(), { target: { value: 'first' } });
+    fireEvent.blur(await notes());
+    await screen.findByText('Saved');
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    server.work = { ...server.work, notes: 'first, and more' };
+    await user.click(screen.getByRole('button', { name: 'Bags' }));
+    await waitFor(async () => expect(await notes()).toHaveValue('first, and more'));
+    fireEvent.change(await notes(), { target: { value: 'first, and more!' } });
+    fireEvent.blur(await notes());
+    await waitFor(() => expect(saved().pop()).toEqual({ notes: 'first, and more!', notes_before: 'first, and more' }));
+  });
+
+  it('does not save over notes changed meanwhile in another window, and can keep both', async () => {
+    const { server, user } = openApp();
+    const box = await notes();
+    server.work = { ...server.work, notes: 'Theirs' };
+    await user.type(box, 'Mine'); // and stays in the field
+    expect(await page().findByText(/changed in another window/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect([server.work.notes, (await notes() as HTMLTextAreaElement).value]).toEqual(['Theirs', 'Mine']);
+    await user.click(screen.getByRole('button', { name: 'Keep both' }));
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(server.work.notes).toBe('Theirs\n\nMine');
+    expect(box).toHaveValue('Theirs\n\nMine');
+  });
+
+  it('is not put back by an older answer that arrives after a save', async () => {
+    const { server, user } = openApp(AT, { work: { ...NOTHING, notes: 'A' } });
+    await notes();
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    let release = () => undefined as void;
+    const old = json(server.work);
+    server.on[`GET /api/paper-work/${PAPER}`] = () => new Promise((resolve) => (release = () => resolve(old)));
+    await user.click(screen.getByRole('button', { name: 'Bags' }));
+    fireEvent.change(await notes(), { target: { value: 'A and B' } });
+    fireEvent.blur(await notes());
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reading status' }), 'Read');
+    await screen.findByText('Saved');
+    await waitFor(() => expect(server.work.reading_status).toBe('read'));
+    await act(async () => release());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(await notes()).toHaveValue('A and B');
+    expect(screen.getByRole('combobox', { name: 'Reading status' })).toHaveValue('read');
+  });
+
+  it('sends one save of a paper at a time, also when its page is left and opened again', async () => {
+    const waiting: (() => void)[] = [];
+    const { saved, server, user } = openApp();
+    server.on[`PATCH /api/paper-work/${PAPER}`] = (body) =>
+      new Promise((resolve) =>
+        waiting.push(() => {
+          server.work = { ...server.work, notes: String(body.notes) };
+          resolve(json(server.work));
+        }),
+      );
+    fireEvent.change(await notes(), { target: { value: 'old' } });
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    await user.click(screen.getByRole('button', { name: 'Bags' }));
+    fireEvent.change(await notes(), { target: { value: 'old and new' } });
+    fireEvent.blur(await notes());
+    expect(saved()).toHaveLength(1);
+    await act(async () => waiting[0]());
+    await waitFor(() => expect(saved().pop()).toEqual({ notes: 'old and new', notes_before: 'old' }));
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    await act(async () => waiting[1]());
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(server.work.notes).toBe('old and new');
+  });
+
+  it('says on the list that notes are not saved, asks before closing, and gives none of them to a paper added later', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { saved, server, user } = openApp();
+    server.on[`PATCH /api/paper-work/${PAPER}`] = () => json({ detail: 'Disk full.' }, 500);
+    fireEvent.change(await notes(), { target: { value: 'About the old paper' } });
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    expect(await screen.findByText(/Your notes about “Bags” are not saved: Disk full\./)).toBeInTheDocument();
+    const before = saved().length;
+    const closing = new Event('beforeunload', { cancelable: true });
+    await act(async () => window.dispatchEvent(closing));
+    expect(closing.defaultPrevented).toBe(true);
+    expect(saved()).toHaveLength(before + 1); // tried once more
+
+    delete server.on[`PATCH /api/paper-work/${PAPER}`];
+    await user.click(screen.getByRole('button', { name: /^Remove .*Bags/ }));
+    expect(confirm.mock.calls[0][0]).toMatch(/Your notes about it are deleted too/);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bags' })).not.toBeInTheDocument());
+    expect(screen.queryByText(/are not saved/)).not.toBeInTheDocument();
+    server.sources = [source(PAPER, 'Bags again')];
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['x'], 'bags.pdf'));
+    await user.click(await screen.findByRole('button', { name: 'Bags again' }));
+    expect(await notes()).toHaveValue('');
+    expect(server.work.notes).toBe('');
+  });
+
+  it('shows the kept notes of a removed paper to no paper added later', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { server, user } = openApp(AT, { work: { ...NOTHING, notes: 'About the old paper' } });
+    expect(await notes()).toHaveValue('About the old paper');
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    await user.click(screen.getByRole('button', { name: /^Remove .*Bags/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bags' })).not.toBeInTheDocument());
+    server.sources = [source(PAPER, 'Bags again')];
+    server.on[`GET /api/paper-work/${PAPER}`] = () => new Promise(() => undefined);
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['x'], 'bags.pdf'));
+    await user.click(await screen.findByRole('button', { name: 'Bags again' }));
+    expect(screen.queryByDisplayValue('About the old paper')).not.toBeInTheDocument();
+  });
+
+  it('keeps the words of two papers apart', async () => {
+    const { calls, user } = openApp();
+    fireEvent.change(await notes(), { target: { value: 'About bags' } });
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    await user.click(screen.getByRole('button', { name: 'Crates' }));
+    expect(await notes()).toHaveValue('');
+    fireEvent.change(await notes(), { target: { value: 'About crates' } });
+    fireEvent.blur(await notes());
+    await screen.findByText('Saved');
+    const sent = calls.filter(({ method }) => method === 'PATCH').map(({ url, body }) => [url, body.notes]);
+    expect(sent).toEqual([[`/api/paper-work/${PAPER}`, 'About bags'], ['/api/paper-work/src:pdf/crates', 'About crates']]);
+  });
+
+  it('shows a summary that is being written elsewhere, and then the summary', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { server } = openApp(AT, { work: { ...NOTHING, is_being_summarised: true } });
+    expect(await screen.findByText(/You can leave this page/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Write a summary' })).not.toBeInTheDocument();
+    server.work = { ...NOTHING, summary: SUMMARY };
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    expect(await screen.findByText('Bags are hard to open.')).toBeInTheDocument();
+  });
+
+  it('waits for the summary when it turns out to be written already', async () => {
+    const { server, user } = openApp();
+    server.on['POST /api/paper-summary'] = () => {
+      server.work = { ...NOTHING, is_being_summarised: true };
+      return json({ detail: 'The summary of this paper is already being written.' }, 409);
+    };
+    await user.click(await screen.findByRole('button', { name: 'Write a summary' }));
+    expect(await screen.findByText(/You can leave this page/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the keyboard at the summary while it is written, and says when it is there', async () => {
+    let finish = () => undefined as void;
+    const { server, user } = openApp();
+    server.on['POST /api/paper-summary'] = () => new Promise((resolve) => (finish = () => resolve(json(SUMMARY))));
+    await user.click(await screen.findByRole('button', { name: 'Write a summary' }));
+    expect(screen.getByRole('heading', { name: 'Summary' })).toHaveFocus();
+    await act(async () => finish());
+    expect(await screen.findByText('The summary is ready.')).toBeInTheDocument();
+  });
+
+  it('says when the library could not be loaded, not that the paper is gone', async () => {
+    const { server, user } = openApp(AT, { on: { 'GET /api/sources': () => json({}, 500) } });
+    expect(await page().findByText('Your library could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/not in your library/)).not.toBeInTheDocument();
+    delete server.on['GET /api/sources'];
+    await user.click(page().getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bags' })).toBeInTheDocument();
+  });
+
+  it('shows the list for an address that names no paper', async () => {
+    openApp('/library?paper=');
+    expect(await screen.findByRole('table')).toBeVisible();
+  });
+
+  it('gives the keyboard a place on the list when the paper is no longer in it', async () => {
+    const { server, user } = openApp('/library', { paper: { reading_status: 'to_read' } });
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Reading status' }), 'To read');
+    await user.click(await screen.findByRole('button', { name: 'Bags' }));
+    await notes();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reading status' }), 'Read');
+    await waitFor(() => expect(server.work.reading_status).toBe('read'));
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toHaveFocus();
+  });
+
+  it('sends the last words also when the tab closes right after', async () => {
+    openApp();
+    fireEvent.change(await notes(), { target: { value: 'Last words' } });
+    await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    const sent = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(sent?.[1]?.keepalive).toBe(true);
+  });
+
+  it('can write the summary of another paper meanwhile', async () => {
+    const { server, user } = openApp();
+    server.on['POST /api/paper-summary'] = () => new Promise(() => undefined);
+    await user.click(await screen.findByRole('button', { name: 'Write a summary' }));
+    await user.click(screen.getByRole('button', { name: 'Library' }));
+    await user.click(screen.getByRole('button', { name: 'Crates' }));
+    expect(await screen.findByRole('button', { name: 'Write a summary' })).toBeInTheDocument();
+  });
+
+  it('goes to the list when files are added from the page, where it is told what becomes of them', async () => {
+    const { user } = openApp();
+    await notes();
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['x'], 'more.pdf'));
+    expect(await screen.findByRole('table')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Paper' })).not.toBeInTheDocument();
+  });
+
+  it('opens from the paper that is read beside an answer', async () => {
+    const stamp = '2026-12-20T10:00:00.000Z';
+    const cited = { source_id: PAPER, node_id: 'chk:pdf/bags:0001', title: 'Bags', excerpt: 'Bags tear.', page_start: 2, page_end: 2 };
+    const messages = [
+      { id: 'q', role: 'user', content: 'Do bags tear?', timestamp: stamp },
+      { id: 'a', role: 'assistant', content: 'They do [1].', outcome: 'answered', timestamp: stamp, citations: [cited] },
+    ];
+    window.localStorage.setItem(
+      'rca-conversations',
+      JSON.stringify({
+        conversations: [{ id: 'a', title: 'a', timestamp: stamp, messageCount: 2 }],
+        messagesByConversation: { a: messages },
+        activeConversationId: 'a',
+      }),
+    );
+    const { user } = openApp('/');
+    await user.click(await screen.findByRole('button', { name: /^Open .*Bags|^Bags, p/ }));
+    await user.click(await screen.findByRole('button', { name: 'Notes and summary' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bags' })).toBeInTheDocument();
   });
 });

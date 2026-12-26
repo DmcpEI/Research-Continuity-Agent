@@ -2882,4 +2882,8 @@ What was tried first, on 8 papers: a separate question for each field took 30 to
 took 12 to 20 s and left a field empty when nothing was stated. The passages the model names are only a hint: it often names the one before or after, so taking them as given dropped true statements.
 A statement is left out when no passages hold its numbers and half its words; that happened to 5 of 131 and 1 of 123, most of them true.
 
+After an independent review the check of numbers was made stricter, because it accepted some that no passage holds: "300" for "3 cameras", "5" for "Figure 5", "107" for "10^7", the 90 of "10-90%", "5 billion" for "5 thousand".
+Old and new check were then run on the same replies of the model for 29 papers: both keep the same 269 of 275 statements, and one statement now cites better passages. So the table above still holds; the review's cases are tests.
+A wrong unit, a lost "not" and a number of the wrong row still pass.
+
 Measured with one-off scripts on `rca/flows/summary_flow.py`; `tests/unit/test_summary_flow.py` checks the rules.

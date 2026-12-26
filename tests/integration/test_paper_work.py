@@ -7,6 +7,7 @@ import json
 import sqlite3
 import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -18,13 +19,15 @@ from rca.flows.generate_flow import GenerateFlow
 from rca.flows.ingest_flow import IngestFlow
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.llm.client import ChatResponse, LLMClient
-from rca.store.graph_store import GraphStore
+from rca.store.graph_store import GraphStore, NotesChangedError
 from rca.store.vector_store import VectorStore
 from tests.pdf_fixtures import make_pdf
 
 TEXT = "BoxBot packs porous boxes with a parallel gripper and fails on wet boxes."
 # A line a page. Enough of them for a second version to be known as the same paper (step 63f).
 LONGER = "\n".join([TEXT, *(f"Trial {n} moved crate {n * 7} to shelf {n * 3}." for n in range(12))])
+
+NOTHING = {"reading_status": "", "notes": "", "summary": None, "is_being_summarised": False}
 
 
 class Model(LLMClient):
@@ -107,19 +110,19 @@ def library(tmp_path: Path) -> Library:
 
 def test_status_and_notes_are_kept_apart_and_listed(library: Library) -> None:
     paper = library.add("boxbot.pdf")
-    assert library.work(paper) == {"reading_status": "", "notes": "", "summary": None}
+    assert library.work(paper) == NOTHING
     listed = library.client.get("/sources").json()[0]
     assert (listed["reading_status"], listed["has_notes"]) == ("", False)
 
     changed = library.client.patch(f"/paper-work/{paper}", json={"reading_status": "reading"})
-    assert changed.json() == {"reading_status": "reading", "notes": "", "summary": None}
+    assert changed.json() == {**NOTHING, "reading_status": "reading"}
     library.client.patch(f"/paper-work/{paper}", json={"notes": "Ask User A.\n\n  ünïcode"})
     assert library.work(paper)["reading_status"] == "reading"
     listed = library.client.get("/sources").json()[0]
     assert (listed["reading_status"], listed["has_notes"]) == ("reading", True)
 
     library.client.patch(f"/paper-work/{paper}", json={"reading_status": "", "notes": " "})
-    assert library.work(paper) == {"reading_status": "", "notes": " ", "summary": None}
+    assert library.work(paper) == {**NOTHING, "notes": " "}
     assert library.client.get("/sources").json()[0]["has_notes"] is False
     assert library.client.patch(f"/paper-work/{paper}", json={}).status_code == 200
 
@@ -167,7 +170,7 @@ def test_removing_a_paper_removes_what_was_kept(library: Library) -> None:
 def test_other_values_are_refused(library: Library, change) -> None:
     paper = library.add("boxbot.pdf")
     assert library.client.patch(f"/paper-work/{paper}", json=change).status_code == 422
-    assert library.work(paper) == {"reading_status": "", "notes": "", "summary": None}
+    assert library.work(paper) == NOTHING
 
 
 def test_only_papers_have_a_page(library: Library) -> None:
@@ -205,6 +208,9 @@ def test_a_paper_removed_while_its_summary_is_written_leaves_nothing(library: Li
 
 def test_one_summary_of_a_paper_at_a_time(library: Library) -> None:
     paper = library.add("boxbot.pdf")
+    other = library.add(
+        "other.pdf", "BoxBot packs porous boxes with a parallel gripper, says User A."
+    )
     writing, go_on, replies = threading.Event(), threading.Event(), []
 
     def wait() -> None:
@@ -217,8 +223,74 @@ def test_one_summary_of_a_paper_at_a_time(library: Library) -> None:
     try:
         assert writing.wait(10)
         assert library.summarise(paper).status_code == 409
+        # A page opened now, or reloaded, can say so; another paper is free.
+        assert library.work(paper)["is_being_summarised"] is True
+        assert library.work(other)["is_being_summarised"] is False
+        assert (
+            library.client.app.state.scheduler._answers == 1
+        )  # adding files waits for it, as for an answer
+        library.model.while_writing = lambda: None
+        assert library.summarise(other).status_code == 200
     finally:
         go_on.set()
         first.join(10)
     assert replies == [200]
+    assert library.work(paper)["is_being_summarised"] is False
     assert library.summarise(paper).status_code == 200  # and the next one is free again
+
+
+def test_notes_changed_meanwhile_are_not_replaced(library: Library) -> None:
+    paper = library.add("boxbot.pdf")
+
+    def keep(notes: str, before: str):
+        change = {"notes": notes, "notes_before": before}
+        return library.client.patch(f"/paper-work/{paper}", json=change)
+
+    assert keep("first", "").status_code == 200
+    refused = keep("mine", "")
+    assert refused.status_code == 409
+    assert "another window" in refused.json()["detail"]
+    assert library.work(paper)["notes"] == "first"
+    # The answer to a save can be lost: the same save again is no conflict.
+    assert keep("first", "").status_code == 200
+    assert keep("first, then mine", "first").status_code == 200
+    assert library.work(paper)["notes"] == "first, then mine"
+
+
+def test_half_a_character_does_not_block_every_save(library: Library) -> None:
+    paper = library.add("boxbot.pdf")
+    half = '{"notes": "cut \\ud83d", "notes_before": ""}'
+    headers = {"Content-Type": "application/json"}
+    for _ in range(2):
+        reply = library.client.patch(f"/paper-work/{paper}", content=half, headers=headers)
+        assert (reply.status_code, reply.json()["notes"]) == (200, "cut \ufffd")
+    more = '{"notes": "cut more", "notes_before": "cut \\ud83d"}'
+    reply = library.client.patch(f"/paper-work/{paper}", content=more, headers=headers)
+    assert reply.status_code == 200
+
+
+def test_a_paper_removed_just_before_a_save_is_said_to_be_gone(library: Library) -> None:
+    paper = library.add("boxbot.pdf")
+    store = GraphStore(library.settings.graph_db_path)
+    store.delete_source(paper)
+    assert store.keep_paper_work(paper, notes="late") is False
+    assert store.paper_work(paper)["notes"] == ""
+
+
+def test_of_two_windows_saving_at_once_one_is_told(library: Library) -> None:
+    paper = library.add("boxbot.pdf")
+    store = GraphStore(library.settings.graph_db_path)
+    for turn in range(15):
+        before, together = store.paper_work(paper)["notes"], threading.Barrier(6)
+
+        def keep(writer: int, turn=turn, before=before, together=together) -> bool:
+            together.wait(10)
+            try:
+                return store.keep_paper_work(
+                    paper, notes=f"turn {turn}, window {writer}", notes_before=before
+                )
+            except NotesChangedError:
+                return False
+
+        with ThreadPoolExecutor(6) as pool:
+            assert sum(pool.map(keep, range(6))) == 1
