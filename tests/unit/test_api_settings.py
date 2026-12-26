@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -229,16 +230,20 @@ def test_a_change_does_not_write_over_a_file_with_a_slip_in_it(app: App) -> None
 
 
 def test_of_two_models_picked_at_once_the_one_kept_answers(app: App, monkeypatch) -> None:
+    first_is_loading = threading.Event()
+
     def build(_cfg, name: str) -> SimpleNamespace:
-        time.sleep(0.3 if name == "slow:4b" else 0)
+        if name == "slow:4b":
+            first_is_loading.set()
+            time.sleep(0.3)
         return SimpleNamespace(model=name)
 
     monkeypatch.setattr(main, "build_llm_for_model", build)
     monkeypatch.setattr(main, "tool_capability", lambda *_: True)
     with ThreadPoolExecutor(2) as pool:
-        for name in ("slow:4b", "fast:4b"):
-            pool.submit(app.client.post, "/agent/models/select", json={"model": name})
-            time.sleep(0.1)
+        pool.submit(app.client.post, "/agent/models/select", json={"model": "slow:4b"})
+        assert first_is_loading.wait(10)  # not a pause: on a busy machine it could come second
+        pool.submit(app.client.post, "/agent/models/select", json={"model": "fast:4b"})
     kept = json.loads(app.file.read_text())["agent_model"]
     assert (kept, app.agent.llm.model) == ("fast:4b", "fast:4b")
 
