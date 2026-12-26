@@ -23,6 +23,7 @@ from rca.extractors.pdf_visible import page_text, visible_text
 _LONGEST_SIDE = 3400  # a poster would otherwise take hundreds of megabytes
 _SEED = 24
 _LINE_END_HYPHEN = re.compile("[\ufffe\x02]")
+_AROUND_A_WORD = ".,;:!?()[]\"'“”‘’"
 # PDFium gives places in whole device units, so the page is mapped to a fine grid.
 _GRID = 100_000
 
@@ -266,7 +267,8 @@ def page_words(path: Path, number: int) -> list[dict[str, Any]] | None:
             # PDFium drops a hyphen at a line end: "self-|attention" keeps it when the page has the
             # word in one piece elsewhere.
             hyphened = _LINE_END_HYPHEN.sub("-", whole)
-            is_written_so = hyphened != whole and hyphened.lower() in raw.lower()
+            bare = hyphened.lower().strip(_AROUND_A_WORD)
+            is_written_so = hyphened != whole and bare in raw.lower()
             text = clean_page_text(hyphened if is_written_so else whole)
             if boxes and text:
                 words.append({"text": text, "boxes": boxes})

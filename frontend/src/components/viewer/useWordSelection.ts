@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import { getPageWords, type PageWord, type PassagePlace } from '../../api/client';
+import { ApiError, getPageWords, type PageWord, type PassagePlace } from '../../api/client';
 import {
   inOrder,
   isDirection,
@@ -13,6 +13,7 @@ import {
 
 const START_WITHIN = 24; // points: a drag that begins further from any word is on a figure
 const CLICK_WITHIN = 6;
+const ASK_AGAIN_AFTER = 3000; // ms
 const DRAG_FROM = 4; // pixels: less is a click
 
 /** A point of the paper: the page from 1, and fractions of it. */
@@ -34,10 +35,14 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
   const [selection, setSelection] = useState<WordSelection | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [isByKeyboard, setIsByKeyboard] = useState(false);
-  const [problem, setProblem] = useState('');
+  // `until`: the page whose words make it untrue when they come.
+  const [said, setSaid] = useState<{ text: string; until?: number }>({ text: '' });
+  const setProblem = (text: string, until?: number) => setSaid({ text, until });
+  const problem = said.until && words[said.until] ? '' : said.text;
   const asked = useRef(new Set<number>());
   const drag = useRef<Drag | null>(null);
-  const [failures, setFailures] = useState(0);
+  const [round, setRound] = useState(0);
+  const askAgain = useRef<number | null>(null);
   // The last press, for the double click it may end: what it drew stays, and a finger selects nothing.
   const press = useRef({ hasMoved: false, isTouch: false });
 
@@ -63,16 +68,23 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
       asked.current.add(number);
       getPageWords(sourceId, number)
         .then((found) => setWords((previous) => ({ ...previous, [number]: found })))
-        .catch(() => {
+        .catch((error) => {
+          if (error instanceof ApiError && error.status === 404) {
+            setWords((previous) => ({ ...previous, [number]: [] })); // damaged: it will not get better
+            return;
+          }
           asked.current.delete(number);
-          // Asked for again in a while, less and less often, or when it is next needed.
-          window.setTimeout(() => setFailures((count) => count + 1), 2000 * 2 ** Math.min(failures, 8));
+          // One round for all that failed; sooner when it is needed.
+          askAgain.current ??= window.setTimeout(() => {
+            askAgain.current = null;
+            setRound((count) => count + 1);
+          }, ASK_AGAIN_AFTER);
         });
     }
   };
   useEffect(() => {
     wantedKey.split(' ').filter(Boolean).map(Number).forEach(read);
-  }, [sourceId, wantedKey, failures]);
+  }, [sourceId, wantedKey, round]);
 
   /** The point under the pointer; beside or between the pages, the nearest of the nearest page. */
   const pointAt = (clientX: number, clientY: number): Point | null => {
@@ -96,9 +108,9 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
   const explain = (number: number) => {
     if (!words[number]) {
       read(number);
-      setProblem('The words of this page are not read yet. Try again in a moment.');
+      setProblem('The words of this page are not read yet. Try again in a moment.', number);
     } else if (words[number].length === 0) {
-      setProblem('This page is a picture without text, so its words cannot be selected.');
+      setProblem('No text was found on this page (it may be a scan), so its words cannot be selected.');
     }
   };
 
@@ -164,6 +176,19 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
     drag.current = null;
     setIsDrawing(false);
   };
+  const pickWord = (event: MouseEvent<HTMLElement>) => {
+    // Shift extends what there is, also on a second click.
+    if (isOnBar(event.target) || event.shiftKey || press.current.hasMoved || press.current.isTouch) {
+      return;
+    }
+    const point = pointAt(event.clientX, event.clientY);
+    const word = wordAt(point, CLICK_WITHIN);
+    if (word) {
+      setSelection({ from: word, to: word });
+    } else if (point) {
+      explain(point.page);
+    }
+  };
   const isOwn = ({ pointerId }: PointerEvent) => drag.current?.pointerId === pointerId;
   const endOwn = (event: PointerEvent) => isOwn(event) && end();
 
@@ -197,7 +222,7 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
       if (!isOwn(event)) {
         return;
       }
-      if (event.buttons === 0) {
+      if ((event.buttons & 1) === 0) {
         end(); // let go where the page could not see it, as over a menu of the system
       } else {
         pointer.current = { x: event.clientX, y: event.clientY };
@@ -219,22 +244,14 @@ export function useWordSelection({ sourceId, pages, page, view }: UseWordSelecti
         view.current?.focus({ preventScroll: true });
       }
     },
-    onDoubleClick: (event: MouseEvent<HTMLElement>) => {
-      if (isOnBar(event.target) || press.current.hasMoved || press.current.isTouch) {
-        return;
-      }
-      const point = pointAt(event.clientX, event.clientY);
-      const word = wordAt(point, CLICK_WITHIN);
-      if (word) {
-        setSelection({ from: word, to: word });
-      } else if (point) {
-        explain(point.page);
-      }
-    },
+    onDoubleClick: pickWord,
+    // A third press has cleared the word that the second one picked.
+    onClick: (event: MouseEvent<HTMLElement>) => event.detail > 2 && pickWord(event),
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       const { key } = event;
-      if (key === 'Escape' && selection) {
+      if (key === 'Escape' && (selection || problem)) {
         event.preventDefault();
+        setProblem('');
         setSelection(null);
         view.current?.focus({ preventScroll: true }); // the button pressed may be going with it
       } else if (key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && selection) {

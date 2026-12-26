@@ -22,6 +22,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 describe('Selecting words on a page (step 66a)', () => {
   let written: string[];
   let failing: Set<string>;
+  const missing = new Set<string>();
   let asked: string[];
   let mayCopy: boolean;
 
@@ -34,6 +35,9 @@ describe('Selecting words on a page (step 66a)', () => {
         return json({ pages: [1, 2, 3].map(() => ({ width: 600, height: 800 })), found: [] });
       }
       asked.push(page);
+      if (missing.has(page)) {
+        return json({ detail: 'Page not found' }, 404);
+      }
       return failing.has(page) ? json({ detail: 'no' }, 500) : json({ words: WORDS[page] });
     });
     // Pages of 600 by 800 pixels, one under the other; the view shows the first.
@@ -165,7 +169,7 @@ describe('Selecting words on a page (step 66a)', () => {
     failing.add('1');
     const { marks } = await open();
     drag([130, 885], [70, 901]);
-    expect(screen.getByText(/This page is a picture without text/)).toHaveAttribute('role', 'status');
+    expect(screen.getByText(/No text was found on this page/)).toHaveAttribute('role', 'status');
     failing.clear();
     drag([130, 85], [70, 101]);
     expect(screen.getByText(/words of this page are not read yet/)).toBeInTheDocument();
@@ -209,7 +213,7 @@ describe('Selecting words on a page (step 66a)', () => {
   it('stops when the button was let go somewhere it could not see', async () => {
     const { view, marks } = await open();
     press(130, 85);
-    fireEvent.pointerMove(page(1), { clientX: 70, clientY: 101 });
+    fireEvent.pointerMove(page(1), { buttons: 2, clientX: 70, clientY: 101 }); // only the right one is held
     expect(marks()).toBe(0);
     press(130, 85);
     fireEvent.lostPointerCapture(view);
@@ -234,7 +238,7 @@ describe('Selecting words on a page (step 66a)', () => {
     expect(screen.queryByText(/not read yet/)).not.toBeInTheDocument();
     press(130, 885, { shiftKey: true });
     expect(marks()).toBe(2);
-    expect(screen.getByText(/picture without text/)).toBeInTheDocument();
+    expect(screen.getByText(/No text was found on this page/)).toBeInTheDocument();
   });
 
   it('keeps what a second press draws, and leaves a double tap of a finger alone', async () => {
@@ -288,6 +292,64 @@ describe('Selecting words on a page (step 66a)', () => {
     await waitFor(() => expect(copyQuote()).toBeEnabled(), { timeout: 4000 });
     await user.click(copyQuote());
     expect(written).toHaveLength(1);
+  });
+
+  it('asks again at the same pace however often it was asked in between', async () => {
+    failing.add('1');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { marks } = await open();
+      press(130, 85);
+      for (let move = 0; move < 10; move += 1) {
+        fireEvent.pointerMove(page(1), { buttons: 1, clientX: 70, clientY: 101 + move });
+        await act(async () => vi.advanceTimersByTimeAsync(10));
+      }
+      fireEvent.pointerUp(page(1), { clientX: 70, clientY: 101 });
+      expect(marks()).toBe(0);
+      failing.clear();
+      const before = asked.length;
+      await act(async () => vi.advanceTimersByTimeAsync(4000));
+      expect(asked.slice(before)).toEqual(['1']); // once, not once for every failure
+      expect(screen.queryByText(/not read yet/)).not.toBeInTheDocument(); // no longer true
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes a page the server cannot read for one without text, and does not ask for it again', async () => {
+    missing.add('1');
+    try {
+      await open();
+      vi.useFakeTimers();
+      drag([130, 85], [70, 101]);
+      expect(screen.getByText(/No text was found on this page/)).toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(20000));
+      expect(asked).toEqual(['1', '2']);
+    } finally {
+      missing.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts a message away with Escape', async () => {
+    const { view } = await open();
+    drag([130, 885], [70, 901]);
+    expect(screen.getByText(/No text was found/)).toBeInTheDocument();
+    fireEvent.keyDown(view, { key: 'Escape' });
+    expect(screen.queryByText(/No text was found/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the word on a third click, and what Shift extended on a second', async () => {
+    const { user, marks } = await open();
+    fireEvent.doubleClick(page(1), { clientX: 70, clientY: 85 });
+    press(70, 85);
+    fireEvent.pointerUp(page(1), { clientX: 70, clientY: 85 });
+    fireEvent.click(page(1), { detail: 3, clientX: 70, clientY: 85 });
+    expect(marks()).toBe(1);
+    press(130, 101, { shiftKey: true });
+    fireEvent.doubleClick(page(1), { clientX: 130, clientY: 101, shiftKey: true });
+    await user.click(copyQuote());
+    expect(written).toEqual(['“Bags open here. Arms” (A paper, p. 1)']);
   });
 
   it('does not go to a number left in the page box when words are selected', async () => {
