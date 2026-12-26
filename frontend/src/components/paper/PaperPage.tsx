@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
+  type AboutWords,
   type ApiSourceSummary,
   changePaperWork,
   errorText,
@@ -94,9 +95,9 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
     paper.added_at && !Number.isNaN(Date.parse(paper.added_at)) ? `added ${toDay(paper.added_at)}` : '',
   ].filter(Boolean);
 
-  const ask = () => {
+  const ask = (about?: AboutWords) => {
     flushSync(() => {
-      chats.startNew([id]);
+      chats.startNew([id], about);
       navigate('/');
     });
     document.getElementById('question')?.focus();
@@ -129,7 +130,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
             </p>
           ) : null}
           <div className="paper-actions">
-            <button className="main-button" onClick={ask} type="button">
+            <button className="main-button" onClick={() => ask()} type="button">
               Ask about this paper
             </button>
             {isReaderOpen ? null : (
@@ -193,6 +194,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
       {isReaderOpen ? (
         <SourcePanel
           fileMissing={paper.file_missing}
+          onAsk={ask}
           onClose={() => {
             setReaderOpen(false);
             setPassage(undefined);

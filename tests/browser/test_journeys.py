@@ -201,8 +201,13 @@ def test_words_of_a_page_are_selected_and_copied(page: Page, app: App, tmp_path:
     page.click("button", "Copy quote")
     page.until("window.copied")
     assert page.run("window.copied") == "“starts with a flat” (bagger, p. 1)"
-    page.press("Escape")
-    page.misses("Copy quote")
+    page.click(".selection-bar button", "Ask about this")
+    page.write("#question", "What does it start with?")
+    page.press("Enter")
+    page.until("document.querySelector('.turn .answer') !== null")
+    assert "starts with a flat" in page.run("document.querySelector('.question-words').innerText")
+    page.click(".question-words", "starts with a flat")
+    page.until("document.querySelectorAll('.source-panel .page-mark').length > 0")
 
 
 def test_a_passage_stays_in_view_beside_a_scrollbar_that_takes_room(

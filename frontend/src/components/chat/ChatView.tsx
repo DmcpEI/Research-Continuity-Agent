@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { citeText } from './citations';
 import { MessageThread } from './MessageThread';
 import { toOpenPassage } from './PassageNotes';
@@ -11,7 +12,7 @@ import { useSources } from '../../hooks/useSources';
 import { readFromStorage, saveToStorage } from '../../storage';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
 import { chatSuggestions, displayTitle } from './suggestions';
-import type { AnswerLength } from '../../api/client';
+import type { AboutWords, AnswerLength } from '../../api/client';
 
 const PANEL_KEY = 'rca-passages-panel';
 
@@ -102,11 +103,11 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
   );
 
   // Not widened to the whole library: the choice was the user's.
-  const hasLostSources =
-    sourcesLoaded && active.sourceIds !== undefined && !sources.some(({ id }) => active.sourceIds?.includes(id));
+  const chosen = active.about ? [active.about.sourceId] : active.sourceIds;
+  const hasLostSources = sourcesLoaded && chosen !== undefined && !sources.some(({ id }) => chosen.includes(id));
   const waitingElsewhere = pendingConversationId !== null && pendingConversationId !== active.id;
 
-  const handleSend = async (query: string, from?: string[] | null) => {
+  const handleSend = async (query: string, from?: string[] | null, about?: AboutWords) => {
     if (waitingElsewhere) {
       return;
     }
@@ -115,7 +116,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
     chats.noteQuestion(query);
     chats.setPendingConversationId(conversationId);
     try {
-      await send(query, from);
+      await send(query, from, about);
     } finally {
       chats.setPendingConversationId((current) => (current === conversationId ? null : current));
     }
@@ -129,7 +130,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
     const question = takeFailedQuestion(errorId);
     if (question) {
       // A second failure appends a new error bubble, so there is nothing more to do here.
-      handleSend(question.content, question.sourceIds ?? null).catch(() => undefined);
+      handleSend(question.content, question.sourceIds ?? null, question.about).catch(() => undefined);
     }
   };
 
@@ -145,7 +146,10 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
         onCitationClick={openCited}
         onShowPassages={isWide ? showPassages : undefined}
         answerInPanel={hasPanel ? answer?.id : undefined}
-        onSend={handleSend}
+        onSend={(query) => {
+          chats.pickWords(undefined); // they are for one question, and stand above it from now on
+          return handleSend(query, undefined, active.about);
+        }}
         onRetry={handleRetry}
         stage={stage}
         startedAt={startedAt}
@@ -157,7 +161,9 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
           waitingElsewhere
             ? 'Another question is still being answered. You can ask this one when it is done.'
             : hasLostSources
-              ? 'The sources you chose are no longer in the library. Choose others, or use all.'
+              ? active.about
+                ? 'The paper you selected these words in is no longer in the library.'
+                : 'The sources you chose are no longer in the library. Choose others, or use all.'
               : null
         }
         showWelcomeEmptyState={active.messageCount === 0}
@@ -167,6 +173,8 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
         sources={sources}
         sourceIds={active.sourceIds}
         onSourcesChange={chats.pickSources}
+        about={active.about}
+        onAboutRemove={() => chats.pickWords(undefined)}
         onSearchAll={(question) => {
           chats.pickSources(undefined);
           handleSend(question, null).catch(() => undefined);
@@ -192,6 +200,10 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
         <SourcePanel
           isOverPassages={hasPanel}
           key={active.id} // each conversation opens beside its paper, not under it
+          onAsk={(about) => {
+            flushSync(() => chats.pickWords(about));
+            document.getElementById('question')?.focus();
+          }}
           onClose={() => openSource(null)}
           onOpenPage={openTitle && onOpenPaper ? () => onOpenPaper(openSourceId) : undefined}
           passage={cited?.sourceId === openSourceId ? cited.passage : undefined}

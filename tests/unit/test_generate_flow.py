@@ -6,7 +6,7 @@ import pytest
 
 from rca.config.settings import Settings
 from rca.contracts.nodes import Node, NodeKind
-from rca.flows.generate_flow import GenerateFlow
+from rca.flows.generate_flow import GenerateFlow, SelectedText
 from rca.flows.retrieve_flow import NamedPaper, RetrievalBundle, RetrievalHit
 from rca.llm.client import ChatResponse, LLMClient
 from rca.retrieval.query_classifier import QueryType
@@ -1875,3 +1875,115 @@ def test_a_shown_refusal_has_no_gap_where_its_markers_were() -> None:
     assert GenerateFlow._strip_citation_markers(
         reply.replace("[[2]]", "[[chk:pdf/a:0002]]").replace("[[3]]", "[[chk:pdf/a:0003]]")
     ).endswith("modules for packing. It ends.")
+
+
+class PaperStore:
+    """The passages of one paper, as the graph store gives them."""
+
+    def __init__(self, texts: list[str]) -> None:
+        self.nodes = {
+            f"chk:pdf/bags:{number:04d}": Node(
+                id=f"chk:pdf/bags:{number:04d}", kind=NodeKind.chunk, title="Bags", text=text
+            )
+            for number, text in enumerate(texts)
+        }
+
+    def list_source_titles(self) -> dict[str, str]:
+        return {"src:pdf/bags": "Bags"}
+
+    def list_source_chunk_ids(self, source_id: str) -> list[str]:
+        return sorted(self.nodes) if source_id == "src:pdf/bags" else []
+
+    def get_node(self, node_id: str) -> Node | None:
+        return self.nodes.get(node_id)
+
+
+BAG_TEXTS = [
+    "Shake: hold the bag and move it quickly from side to side, so that its layers separate.",
+    "Compress: press the bag downwards. This action changes the side of the bag that is flat.",
+    "Flip: turn the bag over. This action changes the opening of the bag from down to up.",
+    "The robot was tested with nine bags of three materials, ten times each, by two people.",
+]
+
+
+def ask_about(
+    selection: SelectedText | None, question: str = "Which one is it?", replies=None, **options
+):
+    class SearchFlow(StubRetrieveFlow):
+        def retrieve(self, query, limit=10, trace=None, query_type=None, within=None):
+            bundle = super().retrieve(query, limit, trace, query_type)
+            return bundle.model_copy(update=options)
+
+    llm = StubLLMClient(replies or ["The Compress action changes the flat side of the bag [[1]]."])
+    flow = GenerateFlow(retrieve_flow=SearchFlow(), llm_client=llm)
+    flow.retrieve_flow.graph_store = PaperStore(BAG_TEXTS)
+    result = flow.generate_answer(
+        question,
+        source_ids=["src:pdf/bags"],
+        selection=selection,
+        conversation_messages=[
+            {"role": "user", "content": "What is a gripper?"},
+            {"role": "assistant", "content": "A hand of a robot."},
+        ],
+    )
+    return result, flow.retrieve_flow, llm
+
+
+def test_a_question_about_selected_words_is_answered_from_their_passage() -> None:
+    selection = SelectedText(text="This action changes the side of the bag", page=4)
+    result, search, llm = ask_about(selection)
+
+    prompt = llm.last_messages[-1].content
+    assert "[1] Bags" in prompt and prompt.index("Compress:") < prompt.index("JamPacker uses")
+    assert "Shake:" not in prompt and "Flip:" not in prompt
+    assert 'page 4: "This action changes the side of the bag"' in prompt
+    assert "Question: Which one is it?" in prompt
+    # One search with the question and the words, and no other call to the model.
+    assert search.queries == ["Which one is it? This action changes the side of the bag"]
+    assert llm.calls == 1
+    assert result.outcome == "answered"
+    assert [p.node_id for c in result.citations for p in c.passages] == ["chk:pdf/bags:0001"]
+
+
+def test_few_words_are_found_by_the_words_around_them() -> None:
+    # "This action" stands in two passages; which one is meant is in the words around it.
+    around = "bag over. This action changes the opening of the bag from down to up."
+    _result, _search, llm = ask_about(SelectedText(text="This action", page=4, around=around))
+    prompt = llm.last_messages[-1].content
+    assert "Flip:" in prompt and "Compress:" not in prompt
+
+
+def test_words_that_are_in_no_passage_are_still_asked_about() -> None:
+    result, _search, llm = ask_about(
+        SelectedText(text="Figure 3: a drawing that RCA kept no text of", page=2)
+    )
+    prompt = llm.last_messages[-1].content
+    assert "a drawing that RCA kept no text of" in prompt and "JamPacker uses" in prompt
+    assert result.trace.context_node_ids == ["src:pdf/jampacker"]
+
+
+def test_the_passage_of_the_words_is_enough_when_the_search_finds_nothing() -> None:
+    selection = SelectedText(text="This action changes the side of the bag", page=4)
+    result, _search, _llm = ask_about(selection, hits=[])
+    assert result.outcome == "answered"
+
+
+def test_a_greeting_about_selected_words_is_a_question_about_them() -> None:
+    selection = SelectedText(text="This action changes the side of the bag", page=4)
+    result, search, _llm = ask_about(selection, question="Can you be more specific?")
+    assert result.outcome == "answered" and len(search.queries) == 1
+
+
+def test_a_paper_named_in_the_selected_words_is_not_called_missing() -> None:
+    selection = SelectedText(text="as in the SayPlan paper and the GPT-4 paper", page=4)
+    result, _search, _llm = ask_about(
+        selection, question="Is it better than SayPlan?", missing_papers=["SayPlan", "GPT-4"]
+    )
+    assert result.missing_papers == ["SayPlan"]
+
+
+def test_the_facts_check_knows_the_selected_words() -> None:
+    selection = SelectedText(text="This action changes the side of the bag", page=4)
+    hedge = "The context does not say how often the Compress action changes the bag [[1]]."
+    _result, _search, llm = ask_about(selection, replies=[hedge, '{"facts": [], "status": "x"}'])
+    assert "This action changes the side of the bag" in llm.last_messages[-1].content

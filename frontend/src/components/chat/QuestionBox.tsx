@@ -3,6 +3,7 @@ import { forwardRef, type KeyboardEvent, type ReactNode, useImperativeHandle, us
 type QuestionBoxProps = {
   id?: string;
   label: string;
+  describedBy?: string;
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
@@ -18,7 +19,7 @@ type QuestionBoxProps = {
 
 /** The box a question or a task is typed in: Enter sends, Shift+Enter starts a new line. */
 export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(function QuestionBox(
-  { id, label, placeholder, value, onChange, onSubmit, submitLabel, blocked = null, isLoading, onStop, above, children },
+  { id, label, describedBy, placeholder, value, onChange, onSubmit, submitLabel, blocked = null, isLoading, onStop, above, children },
   ref,
 ) {
   const box = useRef<HTMLTextAreaElement | null>(null);
@@ -56,6 +57,7 @@ export const QuestionBox = forwardRef<HTMLTextAreaElement, QuestionBoxProps>(fun
       >
         {above}
         <textarea
+          aria-describedby={describedBy}
           aria-label={label}
           id={id}
           onChange={(event) => onChange(event.target.value)}

@@ -8,12 +8,14 @@ import re
 from collections.abc import Callable, Collection, Sequence
 from enum import StrEnum
 from time import perf_counter
+from typing import Annotated
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, StringConstraints, computed_field
 
 from rca.config.settings import Settings, get_settings
 from rca.contracts.ids import canonical_citation_markers
 from rca.contracts.trace import QueryTrace, StageTrace
+from rca.extractors.pdf_pages import parts_holding
 from rca.flows.facts_check import (
     FACTS_SCHEMA,
     FactsStatus,
@@ -32,7 +34,12 @@ from rca.flows.follow_up import (
     parse_follow_up,
     with_last_questions,
 )
-from rca.flows.retrieve_flow import NamedPaper, RetrievalBundle, RetrieveFlow
+from rca.flows.retrieve_flow import (
+    NamedPaper,
+    RetrievalBundle,
+    RetrievalHit,
+    RetrieveFlow,
+)
 from rca.llm.client import (
     ChatMessage,
     ChatResponse,
@@ -69,6 +76,16 @@ class Citation(BaseModel):
     title: str
     excerpt: str
     passages: list[CitedPassage] = Field(default_factory=list)
+
+
+class SelectedText(BaseModel):
+    """Words a reader selected in a paper and asks about (step 66a)."""
+
+    # About a column of a page: more would take the place of the passages in the prompt.
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    page: int = Field(ge=1)
+    # The same words with some before and after them: a few words alone can stand in many places.
+    around: str = Field(default="", max_length=8000)
 
 
 class AnswerOutcome(StrEnum):
@@ -238,8 +255,12 @@ Rules:
         on_token: Callable[[str], None] | None = None,
         answer_length: str | None = None,
         source_ids: Collection[str] | None = None,
+        selection: SelectedText | None = None,
     ) -> GeneratedAnswer:
         # source_ids: answer from these sources only (step 64); None means the whole library.
+        # selection: words of the one source in source_ids that the question is about (step 66a).
+        if selection is not None and (source_ids is None or len(source_ids) != 1):
+            raise ValueError("a selection needs the one source it was made in")
         # Reports "retrieving", "generating" and "checking" as they start. It may raise to stop
         # the request; the exception propagates before the next stage begins.
         # on_token gets the answer as the model writes it (a draft: the checks below can still
@@ -251,6 +272,8 @@ Rules:
         trace = trace or QueryTrace(query=query)
         trace.model = getattr(self.llm, "model", self.llm.__class__.__name__)
         query_type = classify_query(query)
+        if selection is not None and query_type is QueryType.conversational:
+            query_type = QueryType.conceptual  # "Can you be more specific?" is about the words
         trace.query_type = query_type.value
 
         if query_type is QueryType.conversational:
@@ -288,15 +311,21 @@ Rules:
         # Step 1: retrieve grounded context
         stage("retrieving")
         # A follow-up is searched, answered and checked as it is written out.
-        clear, search = self._clear_question(query, conversation_messages, trace)
+        if selection is None:
+            clear, search = self._clear_question(query, conversation_messages, trace)
+        else:  # "this" is the selection, whatever was said before; its words extend the search
+            quoted = " ".join(selection.text.split())
+            clear, search = query, f"{query} {quoted[:300]}"
         if trace.stages:  # a model call was made: a Stop during it ends the request here
             stage("retrieving")
-        if search != query:
+        if selection is None and search != query:
             query_type = classify_query(search)
             if query_type is QueryType.conversational:  # only the user's own words can be that
                 query_type = QueryType.conceptual
             trace.query_type = query_type.value
-        if query_type is QueryType.proper_noun:
+        if selection is not None:
+            rewritten = search
+        elif query_type is QueryType.proper_noun:
             rewritten = search
             self._append_warning(trace, "rewrite skipped: proper_noun query")
         else:
@@ -313,6 +342,14 @@ Rules:
             query_type=query_type,
             **chosen,
         )
+        if selection is not None:
+            own = self._passages_of(selection, titles)
+            ids = {hit.node_id for hit in own}
+            bundle.hits = [*own, *(hit for hit in bundle.hits if hit.node_id not in ids)][:limit]
+            # A paper the selected words name is no paper the user asked for.
+            bundle.missing_papers = [
+                name for name in bundle.missing_papers if name.casefold() in query.casefold()
+            ]
 
         if not bundle.hits:
             self._append_warning(trace, "empty retrieval")
@@ -391,6 +428,13 @@ Rules:
         if 0 < len(titles) <= limit:
             names = "; ".join(f'"{" ".join(title.split())}"' for title in titles.values())
             asked_of = f"The question is asked of these sources only: {names}\n"
+        checked = clear
+        if selection is not None:
+            asked_of += (
+                f'The user selected these words on page {selection.page}: "{quoted}"\n'
+                "The question is about them: they are what it calls this, these, it or here.\n"
+            )
+            checked = f'{clear}\n(asked about these words of a paper: "{quoted}")'
         messages = [
             ChatMessage(role="system", content=self.SYSTEM_PROMPT),
             ChatMessage(
@@ -430,7 +474,7 @@ Rules:
         check_facts = hedged and self.settings.facts_check_enabled
         if check_facts:
             stage("checking")
-        facts_status = self._check_facts(clear, answer_text, trace) if check_facts else None
+        facts_status = self._check_facts(checked, answer_text, trace) if check_facts else None
         facts_failed = check_facts and facts_status is None
         abstention = self._decide_abstention(
             answer_text, bundle, grounding, hedged, facts_status, facts_failed
@@ -628,6 +672,30 @@ Rules:
         graph = getattr(self.retrieve_flow, "graph_store", None)
         titles = graph.list_source_titles() if graph else dict.fromkeys(source_ids, "")
         return {source_id: titles[source_id] for source_id in source_ids if source_id in titles}
+
+    def _passages_of(
+        self, selection: SelectedText, source_ids: Collection[str]
+    ) -> list[RetrievalHit]:
+        """The passages the selected words stand in: up to three, as they can cross a border."""
+        graph = getattr(self.retrieve_flow, "graph_store", None)
+        nodes = [
+            node
+            for source_id in (source_ids if graph else ())
+            for chunk_id in graph.list_source_chunk_ids(source_id)
+            if (node := graph.get_node(chunk_id)) is not None and node.text
+        ]
+        held = parts_holding(selection.around or selection.text, [node.text for node in nodes], 3)
+        return [
+            RetrievalHit(
+                node_id=node.id,
+                score=1.0,
+                title=node.title,
+                excerpt=node.text[:240],
+                text=node.text,
+                metadata=node.metadata,
+            )
+            for node in (nodes[index] for index in held)
+        ]
 
     @staticmethod
     def _select_context_hits(bundle: RetrievalBundle) -> list:

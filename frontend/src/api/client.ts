@@ -235,7 +235,15 @@ export type ChatStage = 'retrieving' | 'generating' | 'checking';
 
 export type AnswerLength = 'concise' | 'balanced' | 'detailed';
 
+/** Words selected in a paper that a question is about; `around`: with some before and after them. */
+export type SelectedWords = { text: string; page: number; around: string };
+export type AboutWords = SelectedWords & { sourceId: string };
+/** The most a question can hold; the server refuses more. */
+export const MAX_SELECTED = 4000;
+export const MAX_AROUND = 8000;
+
 export type ChatStreamOptions = {
+  selection?: SelectedWords; // only with the one source it was made in
   // Step 34: added to the prompt by the server; left out, the server's default applies.
   answerLength?: AnswerLength;
   onStage?: (stage: ChatStage) => void;
@@ -271,6 +279,7 @@ export async function sendChat(
       messages,
       ...(options.answerLength ? { answer_length: options.answerLength } : {}),
       ...(options.sourceIds ? { source_ids: options.sourceIds } : {}),
+      ...(options.selection ? { selection: options.selection } : {}),
     }),
     signal: options.signal,
   });

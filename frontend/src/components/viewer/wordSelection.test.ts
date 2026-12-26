@@ -1,5 +1,5 @@
 import type { PageWord } from '../../api/client';
-import { asQuote, nearestWord, selectedBoxes, selectedText, stepFrom, type WordSelection } from './wordSelection';
+import { aroundWords, asQuote, nearestWord, selectedBoxes, selectedText, stepFrom, type WordSelection } from './wordSelection';
 
 const SIZE = { width: 600, height: 800 };
 const word = (text: string, x: number, y: number, width = 0.08): PageWord => ({
@@ -60,6 +60,15 @@ describe('nearestWord (step 66a)', () => {
 });
 
 describe('what is selected (step 66a)', () => {
+  it('gives some words before and after it, to tell where it stands', () => {
+    const words = { 1: PAGE, 2: PAGE };
+    const all = PAGE.map(({ text }) => text).join(' ');
+    expect(aroundWords({ 1: PAGE }, at(1, 2), 1)).toBe('Bags open here. Arms');
+    expect(aroundWords({ 1: PAGE }, at(2, 1), 99)).toBe(all);
+    expect(aroundWords(words, { from: { page: 1, word: 1 }, to: { page: 2, word: 0 } }, 1)).toBe(`${all} Bags open`);
+    expect(aroundWords({ 1: PAGE }, { from: { page: 1, word: 1 }, to: { page: 3, word: 0 } }, 1)).toBeNull();
+  });
+
   it('reads the words in order whichever way they were drawn', () => {
     expect(selectedText({ 1: PAGE }, at(1, 4))).toBe('open here. Arms close');
     expect(selectedText({ 1: PAGE }, at(4, 1))).toBe('open here. Arms close');

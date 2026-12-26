@@ -1,5 +1,5 @@
 import { type CSSProperties, type FocusEvent, type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ApiError, getPages, getPageUrl, locatePassage, type PageBox, type PassagePlace } from '../../api/client';
+import { ApiError, getPages, getPageUrl, locatePassage, type PageBox, type PassagePlace, type SelectedWords } from '../../api/client';
 import type { OpenPassage } from './openPassage';
 import { SelectionBar } from './SelectionBar';
 import { SourceText } from './SourceText';
@@ -98,10 +98,11 @@ type PaperPagesProps = {
   /** The page in view, from 1. */
   page: number;
   onPage: (page: number) => void;
+  onAsk?: (words: SelectedWords) => void;
 };
 
 /** The pages of a paper as pictures; with a passage, open where it stands, with its words marked. */
-export function PaperPages({ sourceId, title, passage, place, page, onPage }: PaperPagesProps) {
+export function PaperPages({ sourceId, title, passage, place, page, onPage, onAsk }: PaperPagesProps) {
   const view = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLElement>(null);
@@ -294,7 +295,13 @@ export function PaperPages({ sourceId, title, passage, place, page, onPage }: Pa
                   ))
                 : null}
               {picked.selection?.to.page === number && !picked.isDrawing ? (
-                <SelectionBar isByKeyboard={picked.isByKeyboard} selection={picked.selection} title={title} words={picked.words} />
+                <SelectionBar
+                  isByKeyboard={picked.isByKeyboard}
+                  onAsk={onAsk}
+                  selection={picked.selection}
+                  title={title}
+                  words={picked.words}
+                />
               ) : null}
             </figure>
           );

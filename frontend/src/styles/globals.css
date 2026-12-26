@@ -911,6 +911,51 @@ button.note-number {
   font-size: var(--fs-sm);
 }
 
+/* Words of a paper a question is about: over the question, and in the box while it is typed. */
+.about-words,
+.question-words {
+  display: grid;
+  gap: 0 var(--s-2);
+  padding: 0 0 0 var(--s-3);
+  border: none;
+  border-left: 2px solid var(--accent);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  text-align: left;
+}
+
+.about-words {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: var(--s-1) 0 var(--s-2);
+}
+
+.about-words small {
+  grid-row: 2;
+}
+
+.about-words .icon-button {
+  align-self: start;
+}
+
+.question-words {
+  margin-bottom: var(--s-3);
+  background: none;
+  cursor: pointer;
+}
+
+.question-words:hover .selected-words {
+  color: var(--text);
+}
+
+.selected-words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
 .quiet-select {
   position: relative;
   display: flex;

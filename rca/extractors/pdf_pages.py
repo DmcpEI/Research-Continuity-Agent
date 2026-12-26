@@ -6,7 +6,7 @@ import ctypes
 import struct
 import unicodedata
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -142,6 +142,19 @@ def _stretch(wanted: str, key: str) -> tuple[int, int, int] | None:
     middle = shifts[len(shifts) // 2]
     near = [place for shift, place in hits if abs(shift - middle) <= 200]
     return min(near), max(near) + _SEED, min(len(near) * _SEED // 2, len(wanted))
+
+
+def parts_holding(wanted: str, parts: Sequence[str], limit: int) -> list[int]:
+    """Which of the parts of a text hold `wanted`, or a good piece of it, in the order they stand."""
+    key = _key(wanted)[0]
+    held = {
+        index: place[2]
+        for index, part in enumerate(parts)
+        if (place := _stretch(key, _key(part)[0])) is not None
+    }
+    # A few words that also stand elsewhere are not it.
+    best = sorted(held, key=held.__getitem__, reverse=True)[:limit]
+    return sorted(index for index in best if held[index] * 4 >= held[best[0]])
 
 
 def _without_echoes(

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import type { AnswerLength, ApiCitation, ApiSourceSummary, ChatStage } from '../../api/client';
+import type { AboutWords, AnswerLength, ApiCitation, ApiSourceSummary, ChatStage } from '../../api/client';
 import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
 import { AnswerBubble } from './AnswerBubble';
@@ -31,6 +31,9 @@ type MessageThreadProps = {
   sources?: ApiSourceSummary[];
   sourceIds?: string[];
   onSourcesChange?: (chosen: string[] | undefined) => void;
+  // Words of a paper the next question is about, and only of that paper.
+  about?: AboutWords;
+  onAboutRemove?: () => void;
   /** Asks a refused question again, of the whole library. */
   onSearchAll?: (question: string) => void;
   // A problem the reader should know about, shown above the question box.
@@ -48,6 +51,9 @@ type MessageThreadProps = {
 
 // One empty list, so a memoised answer without citations is not re-rendered for a new [].
 const NO_CITATIONS: ApiCitation[] = [];
+
+const placeOf = ({ sourceId, page }: AboutWords, sources: ApiSourceSummary[]) =>
+  `${choiceNames([sourceId], sources)}, p. ${page}`;
 
 const STAGE_TEXT: Record<ChatStage, string> = {
   retrieving: 'Searching your library',
@@ -114,6 +120,8 @@ export function MessageThread({
   sources = [],
   sourceIds,
   onSourcesChange,
+  about,
+  onAboutRemove,
   onSearchAll,
   notice = null,
   stage = null,
@@ -131,7 +139,7 @@ export function MessageThread({
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [isChoosing, setIsChoosing] = useState(false);
   const choiceButton = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => setIsChoosing(false), [conversationId]);
+  useEffect(() => setIsChoosing(false), [conversationId, about]);
 
   const turns = toTurns(messages);
   const lastTurnId = turns[turns.length - 1]?.id;
@@ -206,7 +214,7 @@ export function MessageThread({
                 does not have the answer.
               </p>
             )}
-            {suggestions.length > 0 ? (
+            {suggestions.length > 0 && !about ? (
               <ul className="examples">
                 {suggestions.map((suggestion) => (
                   <li key={suggestion}>
@@ -228,8 +236,22 @@ export function MessageThread({
             key={id}
             ref={index === turns.length - 1 ? lastTurnRef : undefined}
           >
+            {question?.about ? (
+              <button
+                className="question-words"
+                onClick={() => {
+                  const { sourceId, text, page, around } = question.about as AboutWords;
+                  onCitationClick?.(sourceId, { text: around || text, quote: text, page });
+                }}
+                title="Show these words in the paper"
+                type="button"
+              >
+                <span className="selected-words">{question.about.text}</span>
+                <small>{placeOf(question.about, sources)}</small>
+              </button>
+            ) : null}
             {question ? <h2 className="question">{question.content}</h2> : null}
-            {question?.sourceIds ? (
+            {question?.sourceIds && !question.about ? (
               <p className="question-scope">{`Asked only of: ${choiceNames(question.sourceIds, sources)}`}</p>
             ) : null}
             {replies.map((message) =>
@@ -250,7 +272,7 @@ export function MessageThread({
                   key={message.id}
                   isChosen={question?.sourceIds !== undefined}
                   onSearchAll={
-                    onSearchAll && canRetry && question && message.id === latest?.id
+                    onSearchAll && canRetry && question && !question.about && message.id === latest?.id
                       ? () => onSearchAll(question.content)
                       : undefined
                   }
@@ -281,7 +303,24 @@ export function MessageThread({
 
       <QuestionBox
         above={
-          isChoosing && onSourcesChange ? (
+          about ? (
+            <div aria-label="About these words" className="about-words" id="about-words" role="group">
+              <span className="selected-words">{about.text}</span>
+              <small>{placeOf(about, sources)}</small>
+              <button
+                aria-label="Ask without these words"
+                className="icon-button"
+                onClick={() => {
+                  onAboutRemove?.();
+                  inputRef.current?.focus();
+                }}
+                title="Ask without these words"
+                type="button"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          ) : isChoosing && onSourcesChange ? (
             <SourceChoice
               chosen={sourceIds}
               id="source-choice"
@@ -295,18 +334,19 @@ export function MessageThread({
           ) : null
         }
         blocked={inputDisabledReason}
+        describedBy={about ? 'about-words' : undefined}
         id="question"
         isLoading={isLoading}
         label="Ask a question"
         onChange={setQuery}
         onStop={onStop}
         onSubmit={handleSubmit}
-        placeholder="Ask a question about your research…"
+        placeholder={about ? 'Ask about these words…' : 'Ask a question about your research…'}
         ref={inputRef}
         submitLabel="Ask"
         value={query}
       >
-        {sources.length > 0 || sourceIds ? (
+        {!about && (sources.length > 0 || sourceIds) ? (
           <button
             aria-controls={isChoosing ? 'source-choice' : undefined}
             aria-expanded={isChoosing}

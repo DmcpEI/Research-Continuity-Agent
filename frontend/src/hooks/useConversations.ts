@@ -1,6 +1,6 @@
 import { createContext, type SetStateAction, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Message, MessagesByConversation } from './useChat';
-import type { AnswerLength } from '../api/client';
+import { type AboutWords, type AnswerLength } from '../api/client';
 import { ANSWER_LENGTHS } from '../components/chat/answerLength';
 import { saveToStorage } from '../storage';
 
@@ -15,6 +15,8 @@ export type Conversation = {
   answerLength?: AnswerLength;
   // The only sources its questions are asked of; none means the whole library.
   sourceIds?: string[];
+  // Words selected in a paper that its next question is about.
+  about?: AboutWords;
 };
 
 type State = {
@@ -74,6 +76,21 @@ const toChoice = (value: unknown): string[] | undefined =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Saved words of a paper; nothing when a part is missing: the server would refuse the question. */
+function toAbout(value: unknown): AboutWords | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { sourceId, text, page, around } = value;
+  return typeof sourceId === 'string' &&
+    typeof text === 'string' &&
+    text.trim() &&
+    Number.isInteger(page) &&
+    typeof around === 'string'
+    ? { sourceId, text, page: page as number, around }
+    : undefined;
+}
+
 /** What this browser saved, or one empty conversation. Never throws: stored data is outside data. */
 function loadState(): State {
   const first = makeConversation();
@@ -97,6 +114,7 @@ function loadState(): State {
           .map((message) => ({
             ...message,
             sourceIds: toChoice(message.sourceIds),
+            about: toAbout(message.about),
             timestamp: new Date(message.timestamp),
           })),
       ]),
@@ -109,6 +127,7 @@ function loadState(): State {
         pickedModel: typeof item.pickedModel === 'string' ? item.pickedModel : undefined,
         answerLength: ANSWER_LENGTHS.find((length) => length === item.answerLength),
         sourceIds: toChoice(item.sourceIds),
+        about: toAbout(item.about),
       }));
     const kept = dropLegacySeeds(listed, messagesByConversation);
     const conversations = kept.length > 0 ? kept : [first];
@@ -177,10 +196,11 @@ export function useConversations() {
     setState((previous) => ({ ...previous, activeConversationId: id }));
   };
 
-  /** Opens an empty conversation, reusing one that has no messages yet; asked only of `sourceIds`. */
-  const startNew = (sourceIds?: string[]) => {
+  /** Opens an empty conversation, reusing one that has no messages yet; asked only of `sourceIds`,
+   * the first question about the words `about`. */
+  const startNew = (sourceIds?: string[], about?: AboutWords) => {
     setDeleted([]);
-    const fresh = { ...makeConversation(), sourceIds };
+    const fresh = { ...makeConversation(), sourceIds, about };
     const empty = conversations.find(({ messageCount }) => messageCount === 0);
     setState((previous) => ({
       ...previous,
@@ -307,6 +327,8 @@ export function useConversations() {
     pickModel,
     pickAnswerLength: (answerLength: AnswerLength) => updateConversation(activeConversationId, { answerLength }),
     pickSources: (sourceIds: string[] | undefined) => updateConversation(activeConversationId, { sourceIds }),
+    /** What the next question is about; nothing: the words are taken out again. */
+    pickWords: (about: AboutWords | undefined) => updateConversation(activeConversationId, { about }),
     noteQuestion,
   };
 }

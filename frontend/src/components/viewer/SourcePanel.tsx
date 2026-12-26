@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../Icon';
-import { getPdfUrl } from '../../api/client';
+import { type AboutWords, getPdfUrl } from '../../api/client';
 import { PaperPages, usePlace } from './PaperPages';
 import type { OpenPassage } from './openPassage';
 import { SidePanel } from './SidePanel';
@@ -18,10 +18,12 @@ type SourcePanelProps = {
   onClose: () => void;
   /** Goes to the page of this paper; not given there, or for what has no page. */
   onOpenPage?: () => void;
+  /** Asks about words selected on a page. */
+  onAsk?: (words: AboutWords) => void;
 };
 
 /** The open source beside the chat or the library. */
-export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose, onOpenPage }: SourcePanelProps) {
+export function SourcePanel({ sourceId, title, passage, fileMissing = false, isOverPassages = false, onClose, onOpenPage, onAsk }: SourcePanelProps) {
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper && !fileMissing, passage);
   const [isFullWidth, setIsFullWidth] = useState(false);
@@ -130,6 +132,13 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
       ) : (
         <PaperPages
           key={sourceId}
+          onAsk={
+            onAsk &&
+            ((words) => {
+              setIsFullWidth(false); // it would cover the question
+              onAsk({ ...words, sourceId });
+            })
+          }
           onPage={setPage}
           page={page}
           passage={passage}

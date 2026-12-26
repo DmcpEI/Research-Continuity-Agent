@@ -2887,3 +2887,20 @@ Old and new check were then run on the same replies of the model for 29 papers: 
 A wrong unit, a lost "not" and a number of the wrong row still pass.
 
 Measured with one-off scripts on `rca/flows/summary_flow.py`; `tests/unit/test_summary_flow.py` checks the rules.
+
+## Selecting words on a page (step 66a)
+
+Bars set beforehand: 95% of selections give the intended words; 95% of real drags within one word;
+"Ask about this" right for 80% of short questions, compared with the quote typed into the question.
+
+| What | Result |
+|---|---|
+| The browser's own selection over an invisible text layer (137 real drags) | more than 10 words wrong in 24-26% of the drags that ended between lines or beside a column, 15% on a word |
+| Reading order of the words, 386 random selections of 1 to 5 lines in 25 papers | 370 as the lines by position; the other 16 were looked at on the page, and in all of them the app was right and the comparison left words out |
+| Real drags in the app (Chrome), 438 in 25 papers | 426 exactly the intended words (97.3%); 2 more than 10 words wrong |
+| 16 short questions about selected words, `qwen3.5:4b` | 15 right from the right passage (one hedged), 1 right in the main but without a source ("unverified") |
+| The same, with the quote typed into the question and only that paper chosen | 14 right, 1 refused, 1 "unverified" |
+
+The questions do not say what they are about ("Why?", "Which value?", "What are the two cases?").
+They were written and judged by one person (the same one who built it), so this shows that it works,
+not a rate for other papers. A selection saves the call that rewrites the question.

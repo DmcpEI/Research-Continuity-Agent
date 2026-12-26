@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
+  type AboutWords,
   type AnswerLength,
   type AnswerOutcome,
   type ApiCitation,
@@ -27,6 +28,8 @@ export type Message = {
   missingPapers?: string[];
   // On a question: the only sources it was asked of. None: the whole library.
   sourceIds?: string[];
+  // On a question: the words of that one source it is about.
+  about?: AboutWords;
   model?: string;
   trace?: Record<string, unknown> | null;
   timestamp: Date;
@@ -65,11 +68,11 @@ export function toApiHistory(messages: Message[], from?: string[] | null): ApiCh
     })
     // Without passage ids: the model would copy them for passages it is not shown this time.
     // With how a question was read: "Shorter please" alone does not say what "it" is next.
-    .map(({ role, content }, index, turns) => {
+    .map(({ role, content, about }, index, turns) => {
       const readAs = role === 'user' ? turns[index + 1]?.trace?.read_as : undefined;
       return {
         role: role as 'user' | 'assistant',
-        content: stripCitationMarkers(content),
+        content: `${about ? `About “${about.text}”: ` : ''}${stripCitationMarkers(content)}`,
         ...(typeof readAs === 'string' && readAs.trim() ? { read_as: readAs } : {}),
       };
     });
@@ -110,6 +113,7 @@ export function useChat({
       signal,
       length,
       from,
+      about,
     }: {
       query: string;
       cid?: string;
@@ -118,10 +122,12 @@ export function useChat({
       signal: AbortSignal;
       length?: AnswerLength;
       from?: string[];
+      about?: AboutWords;
     }) =>
       sendChat(query, cid, model, history, {
         answerLength: length,
         sourceIds: from,
+        selection: about && { text: about.text, page: about.page, around: about.around },
         onStage: setStage,
         onToken: (text) => setDraft((previous) => previous + text),
         signal,
@@ -131,7 +137,9 @@ export function useChat({
   // Aborts the request in flight; the server stops at its next step.
   const stop = () => abortRef.current?.abort();
 
-  const send = async (query: string, from: string[] | null = sourceIds ?? null) => {
+  /** `about`: words of a paper it is about; it is then asked of that paper only. */
+  const send = async (query: string, choice: string[] | null = sourceIds ?? null, about?: AboutWords) => {
+    const from = about ? [about.sourceId] : choice;
     const trimmed = query.trim();
     if (!trimmed) {
       return;
@@ -144,6 +152,7 @@ export function useChat({
       role: 'user',
       content: trimmed,
       ...(from ? { sourceIds: from } : {}),
+      ...(about ? { about } : {}),
       timestamp: now,
     };
     // Not the new question: the server gets it as the query, and the model would read it twice.
@@ -168,6 +177,7 @@ export function useChat({
         signal: controller.signal,
         length: answerLength,
         from: from ?? undefined,
+        about,
       });
       const assistantMessage: Message = {
         id: `msg-assistant-${Date.now()}`,

@@ -110,6 +110,15 @@ export function selectedText(words: WordsByPage, selection: WordSelection): stri
   return texts.join(' ');
 }
 
+/** The selected words with up to `count` before and after them, on the same pages. */
+export function aroundWords(words: WordsByPage, selection: WordSelection, count: number): string | null {
+  const [first, last] = inOrder(selection);
+  return selectedText(words, {
+    from: { page: first.page, word: Math.max(0, first.word - count) },
+    to: { page: last.page, word: last.word + count },
+  });
+}
+
 export type Direction = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
 export const isDirection = (key: string): key is Direction => /^Arrow(?:Left|Right|Up|Down)$/.test(key);

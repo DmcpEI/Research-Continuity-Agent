@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MAX_AROUND, MAX_SELECTED, type SelectedWords } from '../../api/client';
 import { Icon } from '../Icon';
-import { asQuote, inOrder, isSamePlace, selectedText, type WordSelection, type WordsByPage } from './wordSelection';
+import { aroundWords, asQuote, inOrder, isSamePlace, selectedText, type WordSelection, type WordsByPage } from './wordSelection';
 
 type SelectionBarProps = {
   selection: WordSelection;
@@ -8,10 +9,11 @@ type SelectionBarProps = {
   title?: string;
   /** Selected by keyboard: the end that moves is kept in view. With the mouse the page stays put. */
   isByKeyboard: boolean;
+  onAsk?: (words: SelectedWords) => void;
 };
 
 /** What can be done with the selected words, beside the end that moves. */
-export function SelectionBar({ selection, words, title, isByKeyboard }: SelectionBarProps) {
+export function SelectionBar({ selection, words, title, isByKeyboard, onAsk }: SelectionBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<'copied' | 'refused' | null>(null);
   const { from, to } = selection;
@@ -38,6 +40,11 @@ export function SelectionBar({ selection, words, title, isByKeyboard }: Selectio
     }
   };
 
+  const ask = () => {
+    const around = aroundWords(words, selection, 30) ?? '';
+    onAsk?.({ text: text ?? '', page: inOrder(selection)[0].page, around: around.length > MAX_AROUND ? '' : around });
+  };
+
   if (!box) {
     return null;
   }
@@ -53,6 +60,17 @@ export function SelectionBar({ selection, words, title, isByKeyboard }: Selectio
         transform: `translate(-${across}%, ${isAbove ? '-100%' : '0'})`,
       }}
     >
+      {onAsk ? (
+        <button
+          className="text-button"
+          disabled={text === null || text.length > MAX_SELECTED}
+          onClick={ask}
+          type="button"
+        >
+          <Icon name="ask" />
+          {text !== null && text.length > MAX_SELECTED ? 'Too long to ask about' : 'Ask about this'}
+        </button>
+      ) : null}
       <button className="text-button" disabled={text === null} onClick={() => void copy()} type="button">
         <Icon name={result === 'copied' ? 'check' : 'copy'} />
         {result === 'refused' ? 'Your browser did not allow copying' : 'Copy quote'}

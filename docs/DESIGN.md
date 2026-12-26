@@ -195,7 +195,8 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   whole paper opens in the same reader, without marks; a Markdown note opens formatted, a `.txt` note as typed, an experiment as a table over its file. "Open PDF" gives the file to
   the browser, which can search it.
 - Words of a page are selected by whole words, in light blue-green: yellow is only for what RCA marks. What
-  can be done with them stands in a small bar at the end that moves. With the mouse the page never moves by
+  can be done with them stands in a small bar at the end that moves: ask about them, copy them as a quote. Words asked about stand over the question, in the box and in
+  the conversation, with a line at their left like a quotation. With the mouse the page never moves by
   itself, except when one holds the pointer past its edge; by keyboard the moving end stays in view.
 - Over the pages: the page in view, which can be typed, and the zoom (100 to 300%, kept for the next
   paper). At 100% a page fits the panel and is at most 960 px wide. What is read stays in the middle when

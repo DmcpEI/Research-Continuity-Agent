@@ -333,6 +333,28 @@ describe('The page of a paper (step 66)', () => {
     await waitFor(() => expect(calls.find(({ url }) => url === '/api/chat/stream')?.body.source_ids).toEqual([PAPER]));
   });
 
+  it('starts a question about words selected in it', async () => {
+    const words = [{ text: 'Bags', boxes: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.02 }] }];
+    const { calls, user } = openApp(AT, { on: { [`GET /api/source-words/${PAPER}?page=1`]: () => json({ words }) } });
+    vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerType = 'mouse'; });
+    await user.click(await screen.findByRole('button', { name: 'Read the paper' }));
+    const image = await screen.findByRole('img', { name: 'Page 1' });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 600, 800));
+    await waitFor(() => expect(calls.some(({ url }) => url.startsWith('/api/source-words'))).toBe(true));
+    await act(async () => undefined);
+    fireEvent.doubleClick(image, { clientX: 70, clientY: 85 });
+    await user.click(screen.getByRole('button', { name: 'Ask about this' }));
+    expect(screen.getByRole('textbox', { name: 'Ask a question' })).toHaveFocus();
+    await user.keyboard('What are they?{Enter}');
+    await waitFor(() =>
+      expect(calls.find(({ url }) => url === '/api/chat/stream')?.body).toMatchObject({
+        query: 'What are they?',
+        source_ids: [PAPER],
+        selection: { text: 'Bags', page: 1, around: 'Bags' },
+      }),
+    );
+  });
+
   it('lists the questions about it and opens one in its conversation', async () => {
     const stamp = '2026-12-20T10:00:00.000Z';
     const turn = (id: string, cites: string) => [

@@ -28,7 +28,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
@@ -40,7 +40,7 @@ from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
 from rca.extractors.plain_files import UnreadableFileError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
-from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
+from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, SelectedText, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.flows.summary_flow import SummaryError, summarise
@@ -124,11 +124,23 @@ class ChatRequest(BaseModel):
     source_ids: list[Annotated[str, Field(max_length=300)]] | None = Field(
         default=None, min_length=1, max_length=2000
     )
+    # Step 66a: the words of that one source the question is about.
+    selection: SelectedText | None = None
+
+    @model_validator(mode="after")
+    def _selection_has_its_source(self) -> ChatRequest:
+        if self.selection is not None and len(self.source_ids or []) != 1:
+            raise ValueError("a selection needs source_ids with the one source it was made in")
+        return self
 
 
 def _chosen_kwargs(payload: ChatRequest) -> dict[str, Any]:
     """Only what the request names, so the flow's own defaults apply otherwise."""
-    chosen = {"answer_length": payload.answer_length, "source_ids": payload.source_ids}
+    chosen = {
+        "answer_length": payload.answer_length,
+        "source_ids": payload.source_ids,
+        "selection": payload.selection,
+    }
     return {name: value for name, value in chosen.items() if value is not None}
 
 

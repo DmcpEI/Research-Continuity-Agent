@@ -2112,6 +2112,45 @@ def test_chat_passes_the_chosen_sources_and_refuses_an_empty_choice(tmp_path: Pa
     assert len(seen) == 3
 
 
+def test_chat_passes_a_selection_with_the_one_paper_it_was_made_in(tmp_path: Path) -> None:
+    settings = _settings_for(tmp_path)
+    seen: list[object] = []
+
+    class FakeGenerateFlow:
+        def generate_answer(self, query, **options):
+            seen.append(options.get("selection"))
+            return GeneratedAnswer(query=query, answer="Done.", citations=[], outcome="answered")
+
+    client = TestClient(
+        create_app(
+            settings=settings,
+            graph_store=GraphStore(settings.graph_db_path),
+            generate_flow=FakeGenerateFlow(),
+        )
+    )
+    words = {"text": " the bag ", "page": 4, "around": "opens the bag wide"}
+    asked = {"query": "Why?", "source_ids": ["src:pdf/a"], "selection": words}
+    assert client.post("/chat", json=asked).status_code == 200
+    assert "event: final" in client.post("/chat/stream", json=asked).text
+    assert [(words.text, words.page, words.around) for words in seen] == [
+        ("the bag", 4, "opens the bag wide")
+    ] * 2
+
+    for change in (
+        {"source_ids": None},
+        {"source_ids": ["src:pdf/a", "src:pdf/b"]},
+        {"selection": {**words, "text": "  "}},
+        {"selection": {**words, "text": "x" * 4001}},
+        {"selection": {**words, "around": "x" * 8001}},
+        {"selection": {**words, "page": 0}},
+        {"selection": {"text": "no page"}},
+        {"selection": "the bag"},
+    ):
+        for path in ("/chat", "/chat/stream"):
+            assert client.post(path, json={**asked, **change}).status_code == 422, change
+    assert len(seen) == 2
+
+
 def test_status_reports_the_default_answer_length(tmp_path: Path) -> None:
     # Step 34: the chat's picker shows the server's default until the reader picks one.
     settings = _settings_for(tmp_path).model_copy(update={"answer_length": "concise"})

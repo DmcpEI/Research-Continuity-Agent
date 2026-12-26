@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { AboutWords } from '../../api/client';
 import { SourcePanel } from './SourcePanel';
 
 const word = (text: string, x: number, y: number) => ({ text, boxes: [{ x, y, width: 0.08, height: 0.0125 }] });
@@ -46,7 +47,7 @@ describe('Selecting words on a page (step 66a)', () => {
     vi.unstubAllGlobals();
   });
 
-  const open = async () => {
+  const open = async (onAsk?: (words: AboutWords) => void) => {
     const user = userEvent.setup();
     vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(async (text) => {
       if (!mayCopy) {
@@ -54,7 +55,7 @@ describe('Selecting words on a page (step 66a)', () => {
       }
       written.push(text);
     });
-    const { container } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" title="A paper" />);
+    const { container } = render(<SourcePanel onAsk={onAsk} onClose={vi.fn()} sourceId="src:pdf/a" title="A paper" />);
     await screen.findAllByRole('img');
     await waitFor(() => expect(asked).toEqual(['1', '2']));
     await act(async () => undefined);
@@ -173,6 +174,36 @@ describe('Selecting words on a page (step 66a)', () => {
     drag([130, 85], [70, 101]);
     expect(marks()).toBe(2);
     expect(screen.queryByText(/not read yet/)).not.toBeInTheDocument();
+  });
+
+  it('asks about the selected words, and gives the room back to the question', async () => {
+    const onAsk = vi.fn();
+    const { user } = await open(onAsk);
+    await user.click(screen.getByRole('button', { name: 'Full width' }));
+    drag([130, 85], [70, 101]);
+    await user.click(screen.getByRole('button', { name: 'Ask about this' }));
+    expect(onAsk).toHaveBeenCalledTimes(1);
+    expect(onAsk).toHaveBeenCalledWith({
+      sourceId: 'src:pdf/a',
+      text: 'open here.',
+      page: 1,
+      around: 'Bags open here. Arms',
+    });
+    expect(screen.getByRole('button', { name: 'Full width' })).toBeInTheDocument();
+  });
+
+  it('does not offer it where nothing can be asked, nor for more words than a question can hold', async () => {
+    const long = WORDS[1];
+    WORDS[1] = [word('x'.repeat(4001), 0.1, 0.1), word('open', 0.19, 0.1)];
+    try {
+      await open(vi.fn());
+      drag([70, 85], [70, 85]);
+      fireEvent.doubleClick(page(1), { clientX: 70, clientY: 85 });
+      expect(screen.getByRole('button', { name: 'Too long to ask about' })).toBeDisabled();
+      expect(copyQuote()).toBeEnabled();
+    } finally {
+      WORDS[1] = long;
+    }
   });
 
   it('says so when the browser does not allow copying', async () => {

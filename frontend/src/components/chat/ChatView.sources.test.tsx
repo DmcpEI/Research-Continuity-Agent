@@ -270,4 +270,86 @@ describe('Asking only chosen sources (step 64)', () => {
     expect(boxes[0]).toBeChecked(); // the chosen one stands first
     expect(screen.getByText('Showing 100 of 150. Type to find the others.')).toBeInTheDocument();
   });
+
+  describe('about selected words of a paper (step 66a)', () => {
+    const about = { sourceId: 'src:pdf/autobag', text: 'This action', page: 4, around: 'Flip. This action turns' };
+    const options = (call = 0) => vi.mocked(sendChat).mock.calls[call][4];
+    const words = () => screen.queryByRole('group', { name: 'About these words' });
+
+    it('shows them in the question box, asks one question about them, and keeps them above it', async () => {
+      save({ about });
+      const user = userEvent.setup();
+      const { unmount } = renderChat();
+      expect(await screen.findByText('AutoBag, p. 4')).toBeInTheDocument();
+      expect(words()).toHaveTextContent('This action');
+      expect(screen.queryByRole('button', { name: /^What problem does/ })).not.toBeInTheDocument();
+      expect(box()).toHaveAccessibleDescription(/This action/);
+      expect(screen.queryByRole('button', { name: /^Choose sources/ })).not.toBeInTheDocument();
+
+      await user.type(box(), 'Which one?{Enter}');
+      await screen.findByText('Done.');
+      expect(options()).toMatchObject({ sourceIds: ['src:pdf/autobag'], selection: { text: 'This action', page: 4, around: about.around } });
+      expect(options()?.selection).not.toHaveProperty('sourceId');
+      expect(words()).not.toBeInTheDocument();
+      const turn = () => screen.getByRole('region', { name: 'Question and answer' });
+      expect(within(turn()).getByRole('button', { name: /This action/ })).toBeInTheDocument();
+
+      // The next question is one like any other; the model reads what the last one was about.
+      await user.type(box(), 'And the others?{Enter}');
+      await vi.waitFor(() => expect(sendChat).toHaveBeenCalledTimes(2));
+      expect(options(1)?.selection).toBeUndefined();
+      expect(asked(1)).toBeUndefined();
+      expect(vi.mocked(sendChat).mock.calls[1][3]?.[0].content).toBe('About “This action”: Which one?');
+
+      unmount();
+      renderChat();
+      expect(await screen.findByRole('button', { name: /This action/ })).toBeInTheDocument();
+    });
+
+    it('can be taken out of the question, which keeps what was typed', async () => {
+      save({ about });
+      const user = userEvent.setup();
+      renderChat();
+      await user.type(box(), 'Which one?');
+      await user.click(screen.getByRole('button', { name: 'Ask without these words' }));
+      expect(words()).not.toBeInTheDocument();
+      expect(box()).toHaveValue('Which one?');
+      expect(box()).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await screen.findByText('Done.');
+      expect(options()?.selection).toBeUndefined();
+      expect(asked()).toBeUndefined();
+    });
+
+    it('sends them again with a retry, and offers no search of all sources for them', async () => {
+      save({ about });
+      vi.mocked(sendChat).mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(refusal);
+      const user = userEvent.setup();
+      renderChat();
+      await user.type(box(), 'Which one?{Enter}');
+      await user.click(await screen.findByRole('button', { name: /try again|retry/i }));
+      await screen.findByText(refusal.answer);
+      expect(options(1)).toMatchObject({ sourceIds: ['src:pdf/autobag'], selection: { text: 'This action' } });
+      expect(screen.queryByRole('button', { name: /Search all/ })).not.toBeInTheDocument();
+    });
+
+    it('says when their paper has left the library', async () => {
+      save({ about: { ...about, sourceId: 'src:pdf/gone' } });
+      renderChat();
+      expect(await screen.findByText(/The paper you selected these words in is no longer in the library/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
+    });
+
+    it.each([['text'], { text: 'x' }, { ...about, page: 'four' }, { ...about, text: ' ' }, { ...about, around: 3 }])(
+      'ignores what is saved in another form: %j',
+      async (broken) => {
+        save({ about: broken }, [
+          { id: 'm', role: 'user', content: 'Old question', about: broken, timestamp: '2026-12-25T10:00:00Z' },
+        ]);
+        renderChat();
+        expect(await screen.findByText('Old question')).toBeInTheDocument();
+        expect(words()).not.toBeInTheDocument();
+      },
+    );
+  });
 });
