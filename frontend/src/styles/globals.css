@@ -1298,6 +1298,11 @@ button.note-number {
   min-height: 0;
   overflow: auto;
   overflow-anchor: none; /* PaperPages keeps the place itself */
+  user-select: none; /* it selects the words itself too */
+}
+
+.paper-page img {
+  cursor: text;
 }
 
 .paper-page {
@@ -1317,6 +1322,27 @@ button.note-number {
   position: absolute;
   background: var(--mark-page);
   mix-blend-mode: multiply;
+}
+
+/* What the reader selected, in the colour of what is selected elsewhere: yellow is for what RCA marks. */
+.page-selection {
+  position: absolute;
+  background: var(--select-page);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.selection-bar {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: var(--s-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  white-space: nowrap;
+  cursor: default;
 }
 
 .source-text {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,15 @@ def clean_page_text(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = _HYPHEN_MARKER.sub(_hyphen, text)
     return _CONTROL.sub(" ", text)
+
+
+# A hyphen marker is part of its word; any other control character stands between words.
+_WORD = re.compile(r"(?:[^\s\x00-\x1f\x7f]|\x02)+")
+
+
+def word_places(text: str) -> Iterator[re.Match[str]]:
+    """The words of a page's raw PDFium text, where they stand in it."""
+    return _WORD.finditer(text)
 
 
 def _rebuild_table_headers(raw: str, page: Any, text_page: Any) -> str:

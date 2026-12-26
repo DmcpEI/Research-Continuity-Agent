@@ -6,12 +6,17 @@ import ctypes
 import struct
 import unicodedata
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from rca.extractors.pdf_extractor import PDFIUM_LOCK, UnreadablePDFError
+from rca.extractors.pdf_extractor import (
+    PDFIUM_LOCK,
+    UnreadablePDFError,
+    clean_page_text,
+    word_places,
+)
 from rca.extractors.pdf_visible import page_text, visible_text
 
 _LONGEST_SIDE = 3400  # a poster would otherwise take hundreds of megabytes
@@ -154,11 +159,9 @@ def _without_echoes(
     return {index: parts[index][:2] for index in kept}
 
 
-def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, float]]:
-    """The lines of characters first to last, as fractions of the page as it is shown.
-
-    Characters cropped out of sight between them get no box.
-    """
+def _placer(page: Any) -> Callable[[tuple[float, float, float, float]], dict[str, float] | None]:
+    """Turns a rectangle of the text (left, bottom, right, top) into a box in fractions of the page
+    as it is shown; None when it is outside."""
     from pypdfium2 import raw
 
     def shown(x: float, y: float) -> tuple[float, float]:
@@ -167,6 +170,23 @@ def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, f
         raw.FPDF_PageToDevice(page, 0, 0, _GRID, _GRID, 0, x, y, across, down)
         return across.value / _GRID, down.value / _GRID
 
+    def place(rect: tuple[float, float, float, float]) -> dict[str, float] | None:
+        left, bottom, right, top = rect
+        (x1, y1), (x2, y2) = shown(left, bottom), shown(right, top)
+        x1, x2 = sorted((min(max(x1, 0), 1), min(max(x2, 0), 1)))
+        y1, y2 = sorted((min(max(y1, 0), 1), min(max(y2, 0), 1)))
+        if x2 > x1 and y2 > y1:
+            return {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1}
+        return None
+
+    return place
+
+
+def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, float]]:
+    """The lines of characters first to last, as fractions of the page as it is shown.
+
+    Characters cropped out of sight between them get no box.
+    """
     text, seen = page_text(text_page), visible_text(page, text_page)
     runs: list[tuple[int, int]] = []
     start = first
@@ -176,16 +196,63 @@ def _boxes(page: Any, text_page: Any, first: int, last: int) -> list[dict[str, f
                 runs.append((start, index - start))
             start = index + 1
 
-    boxes = []
-    for left, bottom, right, top in (
+    place = _placer(page)
+    # The rectangles of a run are asked for before the next run's are counted.
+    rects = (
         text_page.get_rect(index) for run in runs for index in range(text_page.count_rects(*run))
-    ):
-        (x1, y1), (x2, y2) = shown(left, bottom), shown(right, top)
-        x1, x2 = sorted((min(max(x1, 0), 1), min(max(x2, 0), 1)))
-        y1, y2 = sorted((min(max(y1, 0), 1), min(max(y2, 0), 1)))
-        if x2 > x1 and y2 > y1:
-            boxes.append({"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1})
-    return boxes
+    )
+    return [box for box in map(place, rects) if box]
+
+
+def _one_per_line(boxes: list[dict[str, float]]) -> list[dict[str, float]]:
+    """The pieces of a word on one line as one box: PDFium starts a new one with every font, and a
+    raised "2" after a word has its own."""
+    lines: list[dict[str, float]] = []
+    for box in boxes:
+        last = lines[-1] if lines else None
+        if last:
+            top = min(last["y"], box["y"])
+            bottom = max(last["y"] + last["height"], box["y"] + box["height"])
+            shared = last["height"] + box["height"] - (bottom - top)
+            # Two lines set close share a little of their height, pieces of one line most of it.
+            if shared >= 0.5 * min(last["height"], box["height"]):
+                left = min(last["x"], box["x"])
+                right = max(last["x"] + last["width"], box["x"] + box["width"])
+                last.update(x=left, y=top, width=right - left, height=bottom - top)
+                continue
+        lines.append(dict(box))
+    return lines
+
+
+def page_words(path: Path, number: int) -> list[dict[str, Any]] | None:
+    """The words of page `number` (from 1) in reading order, each with its boxes: two when it is
+    cut at a line end. Empty for a page that is only a picture; None when there is no such page."""
+    import pypdfium2 as pdfium
+
+    with _open(path) as document:
+        if not 1 <= number <= len(document):
+            return None
+        try:
+            page = document[number - 1]
+            text_page = page.get_textpage()
+        except pdfium.PdfiumError:
+            return None
+        place = _placer(page)
+        words = []
+        for match in word_places(visible_text(page, text_page)):
+            rects = [
+                text_page.get_rect(index)
+                for index in range(text_page.count_rects(match.start(), len(match[0])))
+            ]
+            boxes = _one_per_line([box for box in map(place, rects) if box])
+            # A letter outside the basic plane (an italic x in a formula) comes as two halves.
+            whole = match[0].encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+            text = clean_page_text(whole)
+            if boxes and text:
+                words.append({"text": text, "boxes": boxes})
+        text_page.close()
+        page.close()
+    return words
 
 
 def locate(

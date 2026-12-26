@@ -163,6 +163,17 @@ class Page:
         for kind in ("mousePressed", "mouseReleased"):
             self.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
 
+    def drag(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        for kind, (x, y) in (
+            ("mousePressed", start),
+            ("mouseMoved", ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)),
+            ("mouseReleased", end),
+        ):
+            self.call(
+                "Input.dispatchMouseEvent",
+                **{"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+            )
+
     def write(self, selector: str, text: str) -> None:
         self.click(selector)
         self.call("Input.insertText", text=text)

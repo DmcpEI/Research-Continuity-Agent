@@ -128,7 +128,15 @@ export function SourcePanel({ sourceId, title, passage, fileMissing = false, isO
           sourceId={sourceId}
         />
       ) : (
-        <PaperPages onPage={setPage} page={page} passage={passage} place={place} sourceId={sourceId} />
+        <PaperPages
+          key={sourceId}
+          onPage={setPage}
+          page={page}
+          passage={passage}
+          place={place}
+          sourceId={sourceId}
+          title={title}
+        />
       )}
     </SidePanel>
   );

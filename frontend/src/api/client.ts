@@ -487,10 +487,13 @@ export async function checkPassages(
   return (await parseJson<{ results: { node_id: string; status: PassageStatus }[] }>(response)).results;
 }
 
+/** A place on a page, in fractions of it. */
+export type PageBox = { x: number; y: number; width: number; height: number };
+
 export type PassagePlace = {
   pages: { width: number; height: number }[];
-  // Boxes are fractions of the page. Empty when the passage is not in the PDF.
-  found: { page: number; boxes: { x: number; y: number; width: number; height: number }[] }[];
+  // Empty when the passage is not in the PDF.
+  found: { page: number; boxes: PageBox[] }[];
 };
 
 /** Where a passage stands in its paper, looked for by its own words. */
@@ -511,6 +514,14 @@ export async function locatePassage(passage: {
 /** The pages of a paper, with nothing looked for. */
 export async function getPages(sourceId: string): Promise<PassagePlace> {
   return parseJson<PassagePlace>(await fetch(`/api/source-pages/${sourceId}`));
+}
+
+/** A word as it is printed; two boxes when it is cut at a line end. */
+export type PageWord = { text: string; boxes: PageBox[] };
+
+/** The words of a page (from 1) in reading order; none when the page is only a picture. */
+export async function getPageWords(sourceId: string, page: number): Promise<PageWord[]> {
+  return (await parseJson<{ words: PageWord[] }>(await fetch(`/api/source-words/${sourceId}?page=${page}`))).words;
 }
 
 /** A source as RCA read it: a note, an experiment, or a paper whose file is gone. */

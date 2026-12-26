@@ -37,7 +37,7 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
 from rca.extractors.pdf_extractor import UnreadablePDFError
-from rca.extractors.pdf_pages import locate, page_png, page_sizes
+from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
 from rca.extractors.plain_files import UnreadableFileError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, text_sha256
@@ -372,6 +372,16 @@ def create_app(
         path = source_pdf(source_id)
         with readable(path):
             return {"pages": page_sizes(path), "found": []}
+
+    @router.get("/source-words/{source_id:path}")
+    def get_source_words(source_id: str, page: int = Query(ge=1)) -> dict[str, Any]:
+        """The words of one page of a paper and where they stand; none on a scanned page."""
+        path = source_pdf(source_id)
+        with readable(path):
+            words = page_words(path, page)
+        if words is None:
+            raise HTTPException(status_code=404, detail="Page not found")
+        return {"words": words}
 
     @router.get("/source-text/{source_id:path}")
     def get_source_text(source_id: str) -> dict[str, Any]:

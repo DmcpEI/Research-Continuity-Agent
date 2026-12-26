@@ -170,6 +170,41 @@ def test_a_paper_is_read_from_the_library_and_keeps_its_place(page: Page, tmp_pa
     assert page.run(number) == str(count)
 
 
+def test_words_of_a_page_are_selected_and_copied(page: Page, app: App, tmp_path: Path) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    page.click("button", "bagger")
+    page.until("document.querySelectorAll('.paper-page').length === 2")
+    (source,) = app.ask("GET", "/sources")
+    words = app.ask("GET", f"/source-words/{source['id']}?page=1")["words"]
+    assert [word["text"] for word in words[:6]] == [
+        "Bagging",
+        "starts",
+        "with",
+        "a",
+        "flat",
+        "bag.",
+    ]
+    left, top, width, height = page.run("""(() => {
+      const { x, y, width, height } = document.querySelector('.paper-page').getBoundingClientRect();
+      return [x, y, width, height];
+    })()""")
+
+    def middle(word: int) -> tuple[float, float]:
+        box = words[word]["boxes"][0]
+        across, down = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        return left + across * width, top + down * height
+
+    page.run("navigator.clipboard.writeText = async (text) => { window.copied = text }")
+    page.until("document.querySelector('.paper-page img').complete")
+    page.drag(middle(1), middle(4))
+    page.click("button", "Copy quote")
+    page.until("window.copied")
+    assert page.run("window.copied") == "“starts with a flat” (bagger, p. 1)"
+    page.press("Escape")
+    page.misses("Copy quote")
+
+
 def test_a_passage_stays_in_view_beside_a_scrollbar_that_takes_room(
     page: Page, tmp_path: Path
 ) -> None:

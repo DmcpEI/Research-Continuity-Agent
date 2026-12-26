@@ -13,7 +13,7 @@ from rca.api.main import create_app
 from rca.config.settings import Settings
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.extractors.pdf_extractor import UnreadablePDFError
-from rca.extractors.pdf_pages import locate, page_png, page_sizes
+from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
 from rca.store.graph_store import GraphStore
 from tests.pdf_fixtures import _with_xref, make_pdf, make_pdf_with_cropped_text, make_table_pdf
 
@@ -182,6 +182,70 @@ def test_a_file_that_is_not_a_pdf_is_refused(tmp_path: Path) -> None:
         locate(path, FIRST)
 
 
+def _replace_text(pdf: bytes, old: str, new: bytes) -> bytes:
+    """The page's drawing of `old`, replaced by other drawing commands."""
+    before = f"BT /F1 10 Tf 40 700 Td ({old}) Tj ET".encode()
+    length = b"<< /Length %d >>"
+    return _with_xref(pdf.replace(before, new).replace(length % len(before), length % len(new)))
+
+
+def test_the_words_of_a_page_are_where_they_are_drawn(tmp_path: Path) -> None:
+    path = _pdf(tmp_path, make_pdf(["Title", FIRST]))
+    words = page_words(path, 2)
+    assert [word["text"] for word in words] == FIRST.split()
+    picture = page_png(path, 2)
+    lefts = [word["boxes"][0]["x"] for word in words]
+    assert lefts == sorted(lefts)
+    for word in words:
+        (box,) = word["boxes"]
+        assert _dark_share(picture, box) > 0.1, word
+
+
+def test_a_word_cut_at_a_line_end_is_one_word_with_two_boxes(tmp_path: Path) -> None:
+    lines = b"BT /F1 10 Tf 40 700 Td (Two robot grip-) Tj 0 -11 Td (pers open the Hodgkin-) Tj 0 -11 Td (Huxley bag.) Tj ET"
+    words = page_words(_pdf(tmp_path, _replace_text(make_pdf(["X"]), "X", lines)), 1)
+    assert [word["text"] for word in words] == [
+        *("Two", "robot", "grippers", "open", "the", "Hodgkin-Huxley", "bag."),
+    ]
+    assert [len(word["boxes"]) for word in words] == [1, 1, 2, 1, 1, 2, 1]
+    end, start = words[2]["boxes"]
+    assert (start["x"] < end["x"], start["y"] > end["y"]) == (True, True)
+
+
+def test_a_word_in_two_fonts_is_one_box(tmp_path: Path) -> None:
+    raised = b"BT /F1 10 Tf 40 700 Td (area) Tj /F1 6 Tf 3 Ts (12) Tj 0 Ts /F1 10 Tf ( next) Tj ET"
+    words = page_words(_pdf(tmp_path, _replace_text(make_pdf(["X"]), "X", raised)), 1)
+    assert [(word["text"], len(word["boxes"])) for word in words] == [("area12", 1), ("next", 1)]
+
+
+def test_a_letter_of_a_formula_is_whole(tmp_path: Path) -> None:
+    """PDFium gives a letter such as U+1D465 (an italic x) as two halves, which no JSON can hold."""
+    names = b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /N def"
+    names += b" 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <78> <D835DC65>"
+    names += b" endbfchar endcmap end end"
+    pdf = make_pdf(["for x in"]).replace(
+        b"/BaseFont /Helvetica", b"/BaseFont /Helvetica /ToUnicode 6 0 R"
+    )
+    stream = b"6 0 obj\n<< /Length %d >>\nstream\n" % len(names) + names + b"\nendstream\nendobj\n"
+    path = _pdf(tmp_path, _with_xref(pdf.replace(b"xref\n0", stream + b"xref\n0", 1)))
+    assert [word["text"] for word in page_words(path, 1)] == ["for", "\U0001d465", "in"]
+
+
+def test_words_nobody_can_see_or_that_are_not_there_are_not_given(tmp_path: Path) -> None:
+    hidden = make_pdf_with_cropped_text(FIRST, hidden="An old draft of the page.")
+    assert [word["text"] for word in page_words(_pdf(tmp_path, hidden), 1)] == FIRST.split()
+    path = _pdf(tmp_path, make_pdf([None]))
+    assert page_words(path, 1) == []  # a scan
+    assert (page_words(path, 0), page_words(path, 2)) == (None, None)
+
+
+def test_the_words_of_a_turned_page(tmp_path: Path) -> None:
+    turned = _with_xref(make_pdf([FIRST]).replace(b"/MediaBox", b"/Rotate 90 /MediaBox"))
+    boxes = [word["boxes"][0] for word in page_words(_pdf(tmp_path, turned), 1)]
+    assert [box["y"] for box in boxes] == sorted(box["y"] for box in boxes)  # down the page
+    assert boxes[-1]["y"] - boxes[0]["y"] > 0.2
+
+
 @pytest.fixture
 def library(tmp_path: Path) -> tuple[TestClient, GraphStore, Path]:
     runtime = tmp_path / ".rca"
@@ -244,6 +308,18 @@ def test_pages_and_places_keep_the_rules_of_the_pdf(library) -> None:
         assert client.post("/passages/locate", json=body).status_code == status, source
         assert client.get(f"/sources/src:pdf/{source}/pages/1").status_code == status, source
         assert client.get(f"/source-pages/src:pdf/{source}").status_code == status, source
+        assert client.get(f"/source-words/src:pdf/{source}?page=1").status_code == status, source
+
+
+def test_the_words_of_a_page_over_the_api(library) -> None:
+    client, store, root = library
+    _add(store, "src:pdf/a", NodeKind.paper, _pdf(root, make_pdf(["Title", FIRST])), [FIRST])
+    words = client.get("/source-words/src:pdf/a?page=2").json()["words"]
+    assert " ".join(word["text"] for word in words) == FIRST
+    assert client.get("/source-words/src:pdf/a?page=3").status_code == 404
+    for page in ("0", "x", ""):
+        assert client.get(f"/source-words/src:pdf/a?page={page}").status_code == 422
+    assert client.get("/source-words/src:pdf/a").status_code == 422
 
 
 def test_a_note_called_pages_can_still_be_opened(library) -> None:

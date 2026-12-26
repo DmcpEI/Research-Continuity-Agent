@@ -31,6 +31,7 @@
   /* The words of a passage a citation points to; only behind --text */
   --mark: light-dark(#ffe873, #5e5210);
   --mark-page: light-dark(#ffe873, #ffe873); /* on the picture of a page, white in both themes */
+  --select-page: light-dark(#b9dfe8, #b9dfe8); /* there too: words the reader selected */
 
   /* Outcomes and health only */
   --ok: light-dark(#1f6b43, #86c9a1);

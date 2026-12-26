@@ -1,7 +1,10 @@
-import { type CSSProperties, type FocusEvent, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ApiError, getPages, getPageUrl, locatePassage, type PassagePlace } from '../../api/client';
+import { type CSSProperties, type FocusEvent, type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ApiError, getPages, getPageUrl, locatePassage, type PageBox, type PassagePlace } from '../../api/client';
 import type { OpenPassage } from './openPassage';
+import { SelectionBar } from './SelectionBar';
 import { SourceText } from './SourceText';
+import { useWordSelection } from './useWordSelection';
+import { selectedBoxes } from './wordSelection';
 
 const NO_PLACE: PassagePlace = { pages: [], found: [] };
 const ZOOMS = [1, 1.25, 1.5, 2, 3];
@@ -80,8 +83,16 @@ function pageInView(view: HTMLElement, goneTo: number): number {
   return isAtEnd && shown[shown.length - 1] >= most ? shown.length : shown.findIndex((part) => part >= most) + 1;
 }
 
+const toStyle = (box: PageBox): CSSProperties => ({
+  left: `${box.x * 100}%`,
+  top: `${box.y * 100}%`,
+  width: `${box.width * 100}%`,
+  height: `${box.height * 100}%`,
+});
+
 type PaperPagesProps = {
   sourceId: string;
+  title?: string;
   passage?: OpenPassage;
   place: PassagePlace | Error | null;
   /** The page in view, from 1. */
@@ -90,7 +101,7 @@ type PaperPagesProps = {
 };
 
 /** The pages of a paper as pictures; with a passage, open where it stands, with its words marked. */
-export function PaperPages({ sourceId, passage, place, page, onPage }: PaperPagesProps) {
+export function PaperPages({ sourceId, title, passage, place, page, onPage }: PaperPagesProps) {
   const view = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLElement>(null);
@@ -104,6 +115,8 @@ export function PaperPages({ sourceId, passage, place, page, onPage }: PaperPage
   const isShown = !(place instanceof Error);
   const { pages, found } = place instanceof Error || place === null ? NO_PLACE : place;
   const first = found[0]?.page ?? passage?.page ?? 1;
+  const helpId = useId();
+  const picked = useWordSelection({ sourceId, pages, page, view });
 
   // What is read stays where it is when the pages change size: with the zoom, or with the panel.
   useLayoutEffect(() => {
@@ -236,9 +249,17 @@ export function PaperPages({ sourceId, passage, place, page, onPage }: PaperPage
               ? `Marked on page ${found.map((place) => place.page).join(' and ')} of ${pages.length}.`
               : 'This passage was not found in the PDF, so nothing is marked.'}
       </p>
+      <p className="source-note" role="status">
+        {picked.problem}
+      </p>
+      <p hidden id={helpId}>
+        Shift and an arrow key select words, Alt and an arrow key move the selection, Escape clears it.
+      </p>
       <div
+        aria-describedby={helpId}
         aria-label="Pages"
         className="paper-pages"
+        {...picked.handlers}
         onScroll={() => {
           setTyped(null); // reading on: a number left in the box must not pull back later
           handleScroll();
@@ -258,20 +279,23 @@ export function PaperPages({ sourceId, passage, place, page, onPage }: PaperPage
               ref={number === first && boxes.length === 0 ? target : undefined}
               style={{ aspectRatio: `${width} / ${height}` }}
             >
-              <img alt={`Page ${number}`} loading="lazy" src={getPageUrl(sourceId, number, sharpness(width))} />
+              <img alt={`Page ${number}`} draggable={false} loading="lazy" src={getPageUrl(sourceId, number, sharpness(width))} />
               {boxes.map((box, boxIndex) => (
                 <span
                   className="page-mark"
                   key={boxIndex}
                   ref={number === first && boxIndex === 0 ? target : undefined}
-                  style={{
-                    left: `${box.x * 100}%`,
-                    top: `${box.y * 100}%`,
-                    width: `${box.width * 100}%`,
-                    height: `${box.height * 100}%`,
-                  }}
+                  style={toStyle(box)}
                 />
               ))}
+              {picked.selection
+                ? selectedBoxes(number, picked.words, picked.selection, { width, height }).map((box, boxIndex) => (
+                    <span className="page-selection" key={boxIndex} style={toStyle(box)} />
+                  ))
+                : null}
+              {picked.selection?.to.page === number && !picked.isDrawing ? (
+                <SelectionBar isByKeyboard={picked.isByKeyboard} selection={picked.selection} title={title} words={picked.words} />
+              ) : null}
             </figure>
           );
         })}

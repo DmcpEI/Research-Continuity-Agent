@@ -7,6 +7,11 @@ explains them.
 
 ## 1. What the UI is for
 
+**What RCA is for** (2026-12-26): it helps a researcher find, understand, keep and connect what they read,
+think, try and write. Everything kept can be traced to where it came from, and work can be taken up again
+without rebuilding the reasoning. A feature belongs in RCA when it saves time finding something, helps to
+understand it, keeps what would be lost, moves the research on, or makes a conclusion easier to trust.
+
 RCA's claim is: a small local model answers from your papers, shows the passage it used, and says
 so when the answer is not there. The UI has one job: **make the evidence and the outcome visible
 faster than the user can doubt them.** Everything below is judged against that. A screen, colour or
@@ -188,7 +193,10 @@ while another one is open. Deleting a question is one click, with Undo in the sa
   With a paper open, another number goes to that passage's page.
 - A passage opens on its page: pictures of the pages in one scroll, the same words marked in yellow. A
   whole paper opens in the same reader, without marks; a Markdown note opens formatted, a `.txt` note as typed, an experiment as a table over its file. "Open PDF" gives the file to
-  the browser, which can search it and copy from it.
+  the browser, which can search it.
+- Words of a page are selected by whole words, in light blue-green: yellow is only for what RCA marks. What
+  can be done with them stands in a small bar at the end that moves. With the mouse the page never moves by
+  itself, except when one holds the pointer past its edge; by keyboard the moving end stays in view.
 - Over the pages: the page in view, which can be typed, and the zoom (100 to 300%, kept for the next
   paper). At 100% a page fits the panel and is at most 960 px wide. What is read stays in the middle when
   the zoom or the width changes. "Open PDF" opens at the page in view.
