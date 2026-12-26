@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from rca.store.graph_store import GraphStore
 from tests.integration.test_paper_work import LONGER, Library, library  # noqa: F401
 from tests.pdf_fixtures import make_pdf
 
@@ -29,10 +30,8 @@ def listed(library: Library, paper: str) -> list[dict]:  # noqa: F811
 
 def test_kept_changed_listed_in_reading_order_and_removed(library: Library) -> None:  # noqa: F811
     paper = library.add("boxbot.pdf", LONGER)
-    assert library.client.get(f"/highlights/{paper}").json() == {
-        "highlights": [],
-        "is_pdf_read": True,
-    }
+    empty = library.client.get(f"/highlights/{paper}").json()
+    assert (empty["highlights"], empty["is_pdf_read"]) == ([], True)
     first = mark(library, paper).json()
     assert (first["text"], first["kind"], first["note"]) == ("moved crate 28", "method", "")
     assert (first["page"], first["place"]) == (6, PLACE)
@@ -138,6 +137,33 @@ def test_at_the_same_words_after_a_restart_a_reread_a_new_version_and_a_backup(
         rows = connection.execute("SELECT source_id, text, note FROM highlights").fetchall()
     connection.close()
     assert rows == [(paper, "moved crate 28", "Mine")]
+
+
+def test_words_and_places_say_which_file_they_are_of(library: Library) -> None:  # noqa: F811
+    path = library.folder / "papers" / "boxbot.pdf"
+    path.parent.mkdir()
+    seen = []
+    for text in (LONGER, f"A new first page.\n{LONGER}"):
+        path.write_bytes(make_pdf(text.split("\n")))
+        paper = library.ingest.ingest_path(path).source_id
+        words = library.client.get(f"/source-words/{paper}?page=1").json()["file_version"]
+        assert library.client.get(f"/highlights/{paper}").json()["file_version"] == words
+        seen.append(words)
+    assert seen[0] != seen[1]
+
+
+def test_what_goes_away_while_it_is_marked_is_not_kept(library: Library) -> None:  # noqa: F811
+    marked = {"text": "x", "text_before": "", "text_after": "", "alike": 1, "version": ""} | PLACE
+    store = GraphStore(library.settings.graph_db_path)
+    assert store.add_highlight("src:pdf/none", "method", marked) is None
+
+
+def test_words_without_a_letter_are_refused_with_a_reason(library: Library) -> None:  # noqa: F811
+    paper = library.add("dash.pdf", "One - two")
+    there = {"first_page": 1, "first_word": 1, "last_page": 1, "last_word": 1}
+    reply = mark(library, paper, there, "-")
+    assert reply.status_code == 422
+    assert reply.json()["detail"].startswith("There is nothing in these words")
 
 
 def test_without_its_pdf_a_highlight_is_not_called_lost(library: Library) -> None:  # noqa: F811

@@ -6,7 +6,7 @@ import hashlib
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
-from functools import cached_property, lru_cache
+from functools import cache, cached_property, lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -18,6 +18,7 @@ _ENOUGH = 0.45
 _ENOUGH_FOR_FEW = 0.75  # of a mark under _FEW letters: the same word stands in many places
 _FEW = 40
 _AHEAD = 3  # words by which one place must be more like it than any other
+_MINUS = "\u2212"
 _HYPHENS = "-\u00ad\u2010\u2011\u2012\u2013\u2014\ufffe\x02"
 
 
@@ -45,9 +46,14 @@ class Marked(NamedTuple):
 
 def letters(text: str) -> str:
     """A text without what differs between two versions of a paper that say the same: spacing,
-    hyphens at line ends, ligatures and capitals."""
+    hyphens at line ends, ligatures and capitals. A minus stays: -3.2 is not 3.2."""
     plain = unicodedata.normalize("NFKC", text).casefold()
-    return "".join(char for char in plain if not char.isspace() and char not in _HYPHENS)
+    kept = []
+    for at, char in enumerate(plain):
+        if char in _HYPHENS:
+            char = _MINUS if plain[at + 1 : at + 2].isdigit() else ""
+        kept.append(char.strip())
+    return "".join(kept)
 
 
 def _parts(text: str) -> list[str]:
@@ -64,6 +70,7 @@ class PaperWords:
     def __init__(self, pages: int, words_of: Callable[[int], Sequence[str]]) -> None:
         self.pages = pages
         self.words_of = words_of
+        self.file = ""  # as `file_version` gives it
 
     def read(self, place: Place) -> Marked | None:
         """The words at a place with those around them; None when there is no such place."""
@@ -127,7 +134,7 @@ class PaperWords:
         there = self.read(kept)
         if there is not None and _same(there, mark):
             # A passage printed twice is the same in both places, so the look of it says nothing.
-            if mark.version == self.version or mark.alike == 1:
+            if mark.alike == 1 or mark.version == self.version:  # the second reads all pages
                 return kept
         found = self._places_like(mark)
         if len(found) < mark.alike or not found:
@@ -161,15 +168,23 @@ class PaperWords:
         return sorted(found, key=lambda item: item[0], reverse=True)
 
 
-@lru_cache(maxsize=1024)  # by the file as it is now: about 40 MB of words at most
-def _words_of_page(path: Path, _changed: int, _size: int, number: int) -> tuple[str, ...]:
-    return tuple(word["text"] for word in page_words(path, number) or ())
+def file_version(path: Path) -> str:
+    """Another one when the file was replaced: words and places of two versions do not go together."""
+    stat = path.stat()
+    return f"{stat.st_mtime_ns}-{stat.st_size}"
+
+
+# Whole papers, however long: with a limit on pages, one over it would be read again every time.
+@lru_cache(maxsize=8)
+def _pages_of(path: Path, _version: str) -> tuple[int, Callable[[int], tuple[str, ...]]]:
+    return len(page_sizes(path)), cache(
+        lambda number: tuple(word["text"] for word in page_words(path, number) or ())
+    )
 
 
 def paper_words(path: Path) -> PaperWords:
     """The words of a PDF, counted as `page_words` counts them."""
-    stat = path.stat()
-    return PaperWords(
-        len(page_sizes(path)),
-        lambda number: _words_of_page(path, stat.st_mtime_ns, stat.st_size, number),
-    )
+    version = file_version(path)
+    words = PaperWords(*_pages_of(path, version))
+    words.file = version
+    return words

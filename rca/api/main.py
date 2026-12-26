@@ -36,7 +36,7 @@ from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
-from rca.extractors.marks import Marked, PaperWords, Place, letters, paper_words
+from rca.extractors.marks import Marked, PaperWords, Place, file_version, letters, paper_words
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
 from rca.extractors.plain_files import UnreadableFileError
@@ -423,10 +423,11 @@ def create_app(
         """The words of one page of a paper and where they stand; none on a scanned page."""
         path = source_pdf(source_id)
         with readable(path):
+            version = file_version(path)
             words = page_words(path, page)
         if words is None:
             raise HTTPException(status_code=404, detail="Page not found")
-        return {"words": words}
+        return {"words": words, "file_version": version}
 
     @router.get("/source-text/{source_id:path}")
     def get_source_text(source_id: str) -> dict[str, Any]:
@@ -1069,7 +1070,12 @@ def create_app(
 
         shown.sort(key=order)
         # Without its PDF nobody can say whether the words are still in it.
-        return {"highlights": [item for item, _ in shown], "is_pdf_read": words is not None}
+        return {
+            "highlights": [item for item, _ in shown],
+            "is_pdf_read": words is not None,
+            # The same as with /source-words, or the places do not go with those words.
+            "file_version": words.file if words else None,
+        }
 
     @router.post("/highlights")
     def add_highlight(new: NewHighlight) -> dict[str, Any]:
