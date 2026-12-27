@@ -14,7 +14,7 @@ import {
 import { withWords } from '../components/chat/aboutWords';
 import type { Choice } from '../components/chat/SourceChoice';
 import { stripCitationMarkers } from '../components/chat/citations';
-import { withAnswer } from './savedConversations';
+import { newId, withAnswer } from './savedConversations';
 
 export type Message = {
   id: string;
@@ -157,7 +157,7 @@ export function useChat({
 
     const now = new Date();
     const userMessage: Message = {
-      id: `msg-user-${now.getTime()}`,
+      id: newId('msg-user'),
       role: 'user',
       content: trimmed,
       ...(from ? { sourceIds: from } : {}),
@@ -191,7 +191,7 @@ export function useChat({
         about,
       });
       const assistantMessage: Message = {
-        id: `msg-assistant-${Date.now()}`,
+        id: newId('msg-assistant'),
         role: 'assistant',
         content: response.answer,
         citations: response.citations,
@@ -214,7 +214,7 @@ export function useChat({
     } catch (error) {
       const stopped = controller.signal.aborted;
       const errorMessage: Message = {
-        id: `msg-error-${Date.now()}`,
+        id: newId('msg-error'),
         role: 'assistant',
         content: stopped ? 'You stopped this request.' : `I could not complete the request. ${String(error)}`,
         outcome: stopped ? 'stopped' : 'error',

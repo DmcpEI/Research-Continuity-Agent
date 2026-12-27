@@ -346,7 +346,9 @@ def test_what_an_earlier_version_kept_in_the_browser_is_taken_over(page: Page, a
         "selectedSourceByConversation": {},
         "activeConversationId": "conv-5",
     }
-    page.until("!document.body.innerText.includes('cannot be read')")
+    # From a page with the same browser store and no app that writes to it too.
+    page.call("Page.navigate", url=f"{app.url}/api/settings")
+    page.until("location.pathname === '/api/settings' && document.readyState === 'complete'")
     page.run(f"localStorage.setItem('rca-conversations', {json.dumps(json.dumps(old))})")
     page.open(app.url)
     page.sees("Is it dry?")
@@ -354,6 +356,8 @@ def test_what_an_earlier_version_kept_in_the_browser_is_taken_over(page: Page, a
     [found] = app.ask("GET", "/conversations")["conversations"]
     assert found["about"] == {key: about[key] for key in ("title", "timestamp")}
     assert [message["content"] for message in found["messages"]] == ["Is it dry?", "No."]
+    # The browser looked for an icon of that page, which has none.
+    page.errors = [error for error in page.errors if "/favicon.ico" not in error]
 
 
 def test_two_windows_keep_what_both_ask(
@@ -366,6 +370,8 @@ def test_two_windows_keep_what_both_ask(
     with chrome.second_window() as other:
         other.open(app.url)
         other.sees("Cites 1 passage")
+        for window in (page, other):  # both ask, and are answered, in the same millisecond
+            window.run("{ const now = Date.now(); Date.now = () => Math.ceil(now / 1e6) * 1e6 }")
         for window, question in ((page, "What seals foam cups?"), (other, "Which cartons slip?")):
             window.write(QUESTION, question)
             window.press("Enter")

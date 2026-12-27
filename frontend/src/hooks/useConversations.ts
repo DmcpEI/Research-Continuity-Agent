@@ -178,7 +178,7 @@ export function useConversations() {
       if (current.length === 0 || (last.role === 'system' && last.content === content)) {
         return previous;
       }
-      const note: Message = { id: `msg-system-${Date.now()}`, role: 'system', content, timestamp: new Date() };
+      const note: Message = { id: newId('msg-system'), role: 'system', content, timestamp: new Date() };
       return { ...previous, [activeConversationId]: [...current, note] };
     });
   };
