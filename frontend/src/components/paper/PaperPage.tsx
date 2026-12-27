@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
 import {
-  type AboutWords,
   type ApiHighlight,
   type ApiSourceSummary,
   changePaperWork,
@@ -11,7 +8,7 @@ import {
   getPaperWork,
   type ReadingStatus,
 } from '../../api/client';
-import { useSharedConversations } from '../../hooks/useConversations';
+import { useChatLinks } from '../../hooks/useChatLinks';
 import { useIsWide } from '../../hooks/useIsWide';
 import { Icon } from '../Icon';
 import { sourceTitle, STATUS_TEXT } from '../library/SourceRow';
@@ -68,8 +65,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
 function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onBack: () => void; onAddFiles: () => void }) {
   const { id } = paper;
   const title = sourceTitle(paper);
-  const chats = useSharedConversations();
-  const navigate = useNavigate();
+  const { chats, ask, openQuestion } = useChatLinks();
   const queryClient = useQueryClient();
   const isWide = useIsWide();
   // Beside the page where there is room, until it is opened or closed by hand.
@@ -99,23 +95,6 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
     paper.added_at && !Number.isNaN(Date.parse(paper.added_at)) ? `added ${toDay(paper.added_at)}` : '',
   ].filter(Boolean);
 
-  const ask = (about?: AboutWords) => {
-    flushSync(() => {
-      chats.startNew([id], about);
-      navigate('/');
-    });
-    document.getElementById('question')?.focus();
-  };
-
-  const openQuestion = ({ conversationId, messageId }: AskedQuestion) => {
-    flushSync(() => {
-      chats.select(conversationId);
-      navigate('/');
-    });
-    document.getElementById(`turn-${messageId}`)?.scrollIntoView({ block: 'start' });
-    document.getElementById('main')?.focus({ preventScroll: true });
-  };
-
   return (
     <>
       <section aria-label="Paper" className="paper">
@@ -134,7 +113,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
             </p>
           ) : null}
           <div className="paper-actions">
-            <button className="main-button" onClick={() => ask()} type="button">
+            <button className="main-button" onClick={() => ask(id)} type="button">
               Ask about this paper
             </button>
             {isReaderOpen ? null : (
@@ -199,7 +178,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
             title={title}
           />
           <Questions
-            onOpen={openQuestion}
+            onOpen={({ conversationId, messageId }) => openQuestion(conversationId, messageId)}
             questions={questionsAbout(id, chats.conversations, chats.messagesByConversation)}
           />
         </div>
@@ -208,7 +187,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
         <SourcePanel
           fileMissing={paper.file_missing}
           mark={mark}
-          onAsk={ask}
+          onAsk={(about) => ask(id, about)}
           onClose={() => {
             setReaderOpen(false);
             setPassage(undefined);

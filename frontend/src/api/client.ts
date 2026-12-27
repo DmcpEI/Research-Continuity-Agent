@@ -558,6 +558,66 @@ export async function writeSummary(sourceId: string): Promise<ApiPaperSummary> {
   return parseJson<ApiPaperSummary>(response);
 }
 
+export type NotebookKind = 'highlight' | HighlightKind | 'note' | 'answer';
+
+/** Something the user keeps: a highlight, notes on a paper, a note added as a file, a saved answer. */
+export type ApiNotebookItem = {
+  /** "highlight:", "note:" (on a paper), "file:" or "answer:", and its own ID. */
+  id: string;
+  kind: 'highlight' | 'note' | 'answer';
+  /** Null for notes from before their date was kept. */
+  at: string | null;
+  sources: string[];
+  titles: string[];
+  tags: string[];
+  /** The words marked, the notes, the answer without its markers; of a file, the passage found. */
+  text: string;
+  highlight_kind?: HighlightKind;
+  note?: string;
+  page?: number;
+  question?: string;
+  conversation_id?: string;
+  /** The messages as they were saved, by this version of the app or another. */
+  saved?: { question: unknown; answer: unknown };
+};
+
+export type NotebookFilters = { q: string; kind: NotebookKind | ''; source_id: string; tag: string };
+
+export type ApiNotebook = {
+  items: ApiNotebookItem[];
+  /** How many match, and how many are kept in all. */
+  total: number;
+  kept: number;
+  papers: { id: string; title: string; count: number }[];
+  tags: { name: string; count: number }[];
+};
+
+export async function getNotebook(filters: NotebookFilters, limit: number): Promise<ApiNotebook> {
+  const asked = Object.entries({ ...filters, limit: String(limit) }).filter(([, value]) => value);
+  return parseJson<ApiNotebook>(await fetch(`/api/notebook?${new URLSearchParams(asked)}`));
+}
+
+export type ApiSavedAnswer = { id: string; conversation_id: string; message_id: string; has_tags: boolean };
+
+export async function getSavedAnswers(): Promise<ApiSavedAnswer[]> {
+  return (await parseJson<{ answers: ApiSavedAnswer[] }>(await fetch('/api/notebook/answers'))).answers;
+}
+
+const sendJson = (url: string, method: string, body: unknown) =>
+  fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+export async function saveAnswer(answer: { conversation_id: string; question: unknown; answer: unknown }): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson('/api/notebook/answers', 'POST', answer));
+}
+
+export async function removeSavedAnswer(id: string): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await fetch(`/api/notebook/answers/${id}`, { method: 'DELETE' }));
+}
+
+export async function changeTags(item: string, change: { add?: string[]; remove?: string[] }): Promise<{ tags: string[] }> {
+  return parseJson<{ tags: string[] }>(await sendJson('/api/notebook/tags', 'PATCH', { item, ...change }));
+}
+
 /** The library and the settings as one zip file. */
 export async function getBackup(): Promise<{ file: Blob; name: string }> {
   const response = await fetch('/api/library/backup');

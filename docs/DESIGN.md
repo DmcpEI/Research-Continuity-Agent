@@ -138,7 +138,7 @@ Weights: 400 and 600 only. Numbers that change or line up use `tabular-nums`, no
 
 ### Frame
 
-One sidebar with words, 224 px, on every page: the pages (Ask, Library, Tasks, Settings), New question, the
+One sidebar with words, 224 px, on every page: the pages (Ask, Library, Notebook, Tasks, Settings), New question, the
 recent questions, and at the bottom the model in use with one line on whether RCA can answer now.
 The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
 while another one is open. Deleting a question is one click, with Undo in the same place.
@@ -165,6 +165,17 @@ while another one is open. Deleting a question is one click, with Undo in the sa
 - "My highlights" shows kind, words (three lines at most), note and page. Words that are not found in the PDF any more have no button
   to the paper but their full text, Copy and Remove.
 - Notes and experiments have no page: they open beside the list.
+
+### Notebook
+
+- One list, newest first: highlights, notes, saved answers. An entry says its kind in words, its source, page and day, then the words
+  themselves: a paper's in the quote typeface, the reader's own in that of the app. The whole entry is the button.
+- Find, Kind, Source and Tag stand in one row and act at once. The words looked for are marked, and a long text shows the part they are in.
+  "Nothing matches" comes with "Show all"; an empty notebook says how something gets into it.
+- A highlight or a note file opens in the panel at the right, a note on a paper opens the paper's page, a saved answer opens in its place in
+  the list. What cannot be opened says why, under that entry.
+- "Save" under an answer is a bookmark beside "Copy", filled when saved; pressed again it takes the answer out, and asks first only
+  when it has tags.
 
 ### Settings
 

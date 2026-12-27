@@ -66,6 +66,11 @@ def paper_of(node_id: str) -> str:
     return node_id.split(_OF_PAPER, 1)[0]
 
 
+def source_of(node_id: str) -> str:
+    """The source a passage is of: "src:pdf/a" for "chk:pdf/a:0001"."""
+    return re.sub(r"^chk:(.*?)(?::\d+)?$", r"src:\1", paper_of(node_id))
+
+
 def asks_about_me(question: str) -> bool:
     """Whether a question is about what the user did, thought or wrote down."""
     return bool(

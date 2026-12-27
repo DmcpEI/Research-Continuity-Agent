@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { type ApiChatResponse, type ApiSourceSummary, getSources, sendChat } from '../../api/client';
 import { AskPage } from '../../test/AskPage';
 
-vi.mock('../../api/client', () => ({ sendChat: vi.fn(), getSources: vi.fn() }));
+vi.mock('../../api/client', () => ({ getSavedAnswers: async () => [], sendChat: vi.fn(), getSources: vi.fn() }));
 
 const answer: ApiChatResponse = { answer: 'Done.', citations: [], outcome: 'answered', grounded: true, trace: null };
 const refusal: ApiChatResponse = { ...answer, answer: 'It is not in the passages.', outcome: 'not_found' };

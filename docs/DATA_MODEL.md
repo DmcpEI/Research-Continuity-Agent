@@ -152,7 +152,8 @@ CREATE TABLE paper_work (                    -- what the user keeps about a pape
     source_id       TEXT PRIMARY KEY,        -- no row: nothing kept
     reading_status  TEXT NOT NULL DEFAULT '', -- '' | to_read | reading | read
     notes           TEXT NOT NULL DEFAULT '',
-    summary         TEXT                     -- JSON: fields with their statements and cited passages, model, created_at
+    summary         TEXT,                    -- JSON: fields with their statements and cited passages, model, created_at
+    notes_at        TEXT                     -- when the notes were last saved; empty for those from before step 72a
 );
 
 CREATE TABLE highlights (                    -- words the user marked in a paper (step 66a-2)
@@ -172,6 +173,24 @@ CREATE TABLE highlights (                    -- words the user marked in a paper
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 );
+
+CREATE TABLE entries (                       -- what is kept and is not about one paper: saved answers (step 72a)
+    id              TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL,           -- answer
+    title           TEXT NOT NULL,           -- the question
+    text            TEXT NOT NULL,           -- the answer without its citation markers, to be searched
+    sources         TEXT NOT NULL,           -- JSON: [{id, title}] of what it cites, as they were
+    body            TEXT NOT NULL,           -- JSON: {question, answer}, the messages as the app had them
+    origin          TEXT UNIQUE,             -- JSON: [conversation, message]; saving it twice keeps one
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE tags (                          -- in the notebook (step 72a)
+    item            TEXT NOT NULL,           -- "highlight:" | "note:" (on a paper) | "file:" (a note) | "answer:", and its id
+    key             TEXT NOT NULL,           -- the tag without capitals and accents
+    tag             TEXT NOT NULL,
+    PRIMARY KEY (item, key)
+);                                           -- triggers on the four tables delete the tags of what is deleted
 
 CREATE INDEX idx_nodes_kind    ON nodes(kind);
 CREATE INDEX idx_edges_source  ON edges(source);

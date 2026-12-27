@@ -1,0 +1,110 @@
+import { render } from '@testing-library/react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { ApiNotebookItem } from '../../api/client';
+import { toDay } from '../paper/paperWork';
+import { toMarkdown } from './markdown';
+
+const highlight = (text: string, extra: Partial<ApiNotebookItem> = {}): ApiNotebookItem => ({
+  id: `highlight:${text}`,
+  kind: 'highlight',
+  at: '2026-12-27T10:00:00+00:00',
+  sources: ['src:pdf/a'],
+  titles: ['Bag_All_You_Need'],
+  tags: [],
+  text,
+  highlight_kind: 'method',
+  note: '',
+  page: 3,
+  ...extra,
+});
+const PASSAGE = { node_id: 'chk:pdf/a:0001', text: 'We won 9 * 3 of _ten_.', text_sha256: 'a'.repeat(64), page_start: 4, page_end: 4 };
+const ANSWER: ApiNotebookItem = {
+  id: 'answer:1',
+  kind: 'answer',
+  at: '2026-12-27T10:00:00+00:00',
+  sources: ['src:pdf/a'],
+  titles: ['Bag_All_You_Need'],
+  tags: ['Chapter 3'],
+  text: 'It won often.',
+  question: 'How often?',
+  saved: {
+    question: { id: 'q', role: 'user', content: 'How often?' },
+    answer: {
+      id: 'a',
+      role: 'assistant',
+      content: 'It won **often** [[chk:pdf/a:0001]].',
+      model: 'default:4b',
+      timestamp: '2026-12-20T10:00:00Z',
+      citations: [{ source_id: 'chk:pdf/a:0001', title: 'Bag_All_You_Need', passages: [PASSAGE] }],
+    },
+  },
+};
+
+/** The file as another program reads it. */
+const read = (markdown: string) => render(<Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>).container;
+const quotes = (page: HTMLElement) => [...page.querySelectorAll('blockquote')].map((quote) => quote.textContent?.trim());
+
+describe('The notebook as a Markdown file', () => {
+  it('keeps every quote word for word, whatever signs are in it', () => {
+    const texts = [
+      'a * b * c and _under_ __two__ ~one~ ~~two~~',
+      '# not a heading',
+      '- not a list',
+      '1. not a list',
+      '12) nor this',
+      '> not a quote',
+      '+ 5% | 3 | 4',
+      '<b>bold</b> x < y, a<b and &amp; &lt; R&D',
+      '[text](http://x.example) ![i](j) [1]: here [^1] [[2]]',
+      '`code` ``two`` $x_1$ \\alpha \\* C:\\dir',
+      '=== ',
+      '---',
+      '***',
+      '| a | b |',
+      'x^2 != 3 ! [a] [b][c]',
+      'https://x.example/~a_b_c/* (see http://y.example/_d_.), a_b@x.example, www.x.example/a_b',
+      '_a_b_ __init__ x_ _y é_ü',
+    ];
+    const page = read(toMarkdown(texts.map((text) => highlight(text)), {}, 'About.'));
+    expect(quotes(page)).toEqual(texts.map((text) => text.trim()));
+    expect(page.querySelectorAll('blockquote :not(p):not(a)')).toHaveLength(0);
+    expect(page.querySelectorAll('h1, h2')).toHaveLength(2);
+    expect(page.querySelector('h2')).toHaveTextContent('Bag All You Need');
+  });
+
+  it('puts the highlights of a paper in the order of its pages, with notes and tags', () => {
+    const items = [highlight('late', { page: 9, note: 'Why?', tags: ['Chapter 3', 'a_b'] }), highlight('early', { page: 2 })];
+    const note: ApiNotebookItem = { ...highlight('Use *this*.'), id: 'note:src:pdf/a', kind: 'note', at: null };
+    const page = read(toMarkdown([...items, note], {}, 'About.'));
+    expect(quotes(page)).toEqual(['early', 'late']);
+    expect(page).toHaveTextContent(`Method, p. 9, ${toDay('2026-12-27T10:00:00Z')}. Tags: Chapter 3, a_b`);
+    expect(page).toHaveTextContent('My note: Why?');
+    expect(page.querySelector('em')).toHaveTextContent('this'); // the user's own Markdown stays
+  });
+
+  it('gives a saved answer with its question, model, day and passages', () => {
+    const page = read(toMarkdown([ANSWER], {}, 'About.'));
+    expect(page.querySelector('h3')).toHaveTextContent('How often?');
+    expect(page).toHaveTextContent('It won often[1].');
+    expect(page).toHaveTextContent(`Answered by default:4b on ${toDay('2026-12-20T10:00:00Z')}. Tags: Chapter 3`);
+    expect(page).toHaveTextContent('[1] Bag All You Need, p. 4');
+    expect(quotes(page)).toEqual([PASSAGE.text]);
+    expect(page.textContent).not.toMatch(/chk:|\uE000/);
+  });
+
+  it('gives an answer that some other version kept as far as it can', () => {
+    const strange = [undefined, { question: null, answer: null }, { question: 3, answer: { content: 'Kept.', citations: 'x', model: 4, timestamp: 'never' } }];
+    for (const saved of strange) {
+      const page = read(toMarkdown([{ ...ANSWER, question: '', saved, tags: [] }], {}, 'About.'));
+      expect(page.querySelector('h3')).toHaveTextContent('Answer without its question');
+      expect(page.textContent).toMatch(saved?.answer ? /Kept\./ : /It won often\./);
+      expect(page.textContent).not.toMatch(/Invalid|undefined|NaN/);
+    }
+  });
+
+  it('has a note file whole, not only the part in the list', () => {
+    const file: ApiNotebookItem = { ...highlight('a part'), id: 'file:src:note/n', kind: 'note', sources: ['src:note/n'], titles: ['Week'] };
+    expect(toMarkdown([file], { 'src:note/n': 'All of the week.' }, 'About.')).toContain('All of the week.');
+  });
+});

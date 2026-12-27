@@ -17,6 +17,7 @@ type SidebarProps = {
 const PAGES = [
   { to: '/', name: 'Ask' },
   { to: '/library', name: 'Library' },
+  { to: '/notebook', name: 'Notebook' },
   { to: '/agent', name: 'Tasks' },
   { to: '/settings', name: 'Settings' },
 ];

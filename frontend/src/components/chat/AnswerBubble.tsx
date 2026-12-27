@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
-import { type AnswerOutcome, type ApiCitation, type NamedPaper } from '../../api/client';
+import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper } from '../../api/client';
 import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
 import { type CitedText, citeText, type Note, withReferences } from './citations';
@@ -31,6 +31,9 @@ type AnswerBubbleProps = {
   choice?: Choice;
   /** Asks the question again, of the whole library. */
   onSearchAll?: () => void;
+  isSaved?: boolean;
+  /** Puts the answer in the notebook, or takes it out. */
+  onToggleSaved?: (answerId: string) => Promise<void>;
 };
 
 const OUTCOMES: readonly BubbleOutcome[] = [
@@ -121,6 +124,40 @@ function CopyButton({ cited }: { cited: CitedText }) {
   );
 }
 
+function SaveButton({ isSaved, onToggle }: { isSaved: boolean; onToggle: () => Promise<void> }) {
+  const [isSending, setIsSending] = useState(false);
+  const [result, setResult] = useState<{ text: string; isProblem?: boolean }>({ text: '' });
+  const toggle = async () => {
+    setIsSending(true);
+    try {
+      await onToggle();
+      setResult({ text: '' });
+    } catch (error) {
+      setResult({ text: `${isSaved ? 'Not taken out' : 'Not saved'}: ${errorText(error)}`, isProblem: true });
+    } finally {
+      setIsSending(false);
+    }
+  };
+  return (
+    <>
+      <button
+        aria-label="Save in the notebook"
+        aria-pressed={isSaved}
+        className="icon-button save-button"
+        // Not `disabled`: that would take the focus from it.
+        onClick={() => (isSending ? undefined : void toggle())}
+        title={isSaved ? 'Saved in your notebook. Press to take it out.' : 'Save in your notebook'}
+        type="button"
+      >
+        <Icon name="save" />
+      </button>
+      <span className={result.isProblem ? 'is-problem' : undefined} role="status">
+        {result.text}
+      </span>
+    </>
+  );
+}
+
 export const AnswerBubble = memo(function AnswerBubble({
   id = '',
   content,
@@ -137,6 +174,8 @@ export const AnswerBubble = memo(function AnswerBubble({
   onRetry,
   choice,
   onSearchAll,
+  isSaved = false,
+  onToggleSaved,
 }: AnswerBubbleProps) {
   const cited = useMemo(() => citeText(content, citations), [citations, content]);
   // An outcome this build does not know (newer server) falls back to the grounded flag too.
@@ -174,6 +213,7 @@ export const AnswerBubble = memo(function AnswerBubble({
             ) : null}
             <div className="answer-foot">
               {isAnswer ? <CopyButton cited={cited} /> : null}
+              {isAnswer && onToggleSaved ? <SaveButton isSaved={isSaved} onToggle={() => onToggleSaved(id)} /> : null}
               {onShowPassages && !isInPanel && cited.notes.length > 0 ? (
                 <button
                   className="text-button"

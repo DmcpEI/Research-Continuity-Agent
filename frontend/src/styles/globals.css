@@ -2250,6 +2250,200 @@ button.note-number {
   font-size: var(--fs-sm);
 }
 
+/* The notebook: everything kept, one entry under the other. */
+.notebook-bar {
+  justify-content: flex-start;
+  gap: var(--s-2) var(--s-6);
+  padding-bottom: var(--s-3);
+}
+
+.notebook-bar .quiet-select {
+  min-width: 0;
+  max-width: 260px;
+}
+
+.notebook-bar select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.notebook-count {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 28px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.notebook-items {
+  max-width: 760px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notebook-item {
+  padding: var(--s-2) 0 var(--s-3);
+  border-top: 1px solid var(--border);
+}
+
+.notebook-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  width: 100%;
+  padding: var(--s-1) var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.notebook-open:hover {
+  background: var(--raised);
+}
+
+.notebook-facts {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.notebook-facts > * {
+  flex: none;
+}
+
+.notebook-facts > .notebook-from {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notebook-question {
+  font-weight: 600;
+}
+
+.notebook-words.is-quote {
+  font-family: var(--font-quote);
+  font-size: var(--fs-read);
+}
+
+.notebook-open mark {
+  background: var(--mark);
+  color: inherit;
+}
+
+.notebook-answer {
+  padding: var(--s-1) var(--s-2) 0;
+}
+
+.notebook-made,
+.notebook-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  margin: var(--s-1) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.notebook-made {
+  margin-top: var(--s-3);
+}
+
+.notebook-tags {
+  padding: 0 var(--s-2);
+}
+
+.notebook-tags > .text-button {
+  margin-left: calc(-1 * var(--s-2)); /* its text stands under the text, not its edge */
+}
+
+.notebook-tag + .text-button {
+  margin-left: 0;
+}
+
+.notebook-tag {
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.notebook-tag button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 0 0 var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.notebook-tag button + button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--text-2);
+}
+
+.notebook-tag button:hover {
+  color: var(--accent);
+}
+
+.notebook-tags input {
+  width: 160px;
+  min-height: 28px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.notebook-problem {
+  margin: 0;
+  padding: 0 var(--s-2);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+
+.notebook-tags .is-problem,
+.notebook-made [role='alert'],
+.answer-foot > .is-problem {
+  color: var(--danger);
+}
+
+.notebook-more {
+  margin: var(--s-3) 0 var(--s-8);
+}
+
+.save-button[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.save-button[aria-pressed='true'] path {
+  fill: currentColor;
+}
+
 .settings {
   height: 100%;
   overflow-y: auto;

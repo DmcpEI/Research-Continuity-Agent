@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { errorText, getBackup, rereadSource } from '../../api/client';
+import { download } from '../../download';
 import { useSources } from '../../hooks/useSources';
 import { sourceTitle } from '../library/SourceRow';
 import { uploadOneByOne } from '../library/uploadQueue';
@@ -114,14 +115,7 @@ export function LibraryHealth() {
 export function Backup({ folder }: { folder: string }) {
   const backup = useMutation({
     mutationFn: getBackup,
-    onSuccess: ({ file, name }) => {
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(file);
-      link.download = name;
-      link.click();
-      // The browser has taken the file by then; without this it stays in memory.
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-    },
+    onSuccess: ({ file, name }) => download(file, name),
   });
   return (
     <div className="setting">

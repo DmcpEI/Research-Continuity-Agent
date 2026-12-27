@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from './components/shell/Sidebar';
 import { ChatView } from './components/chat/ChatView';
 import { type LibraryActions, LibraryView } from './components/library/LibraryView';
+import { NotebookView } from './components/notebook/NotebookView';
 import { SettingsView } from './components/settings/SettingsView';
 import { AgentView } from './components/agent/AgentView';
 import { ConversationsContext, useConversations } from './hooks/useConversations';
@@ -10,10 +11,11 @@ import { useStatus } from './hooks/useStatus';
 
 // Every answer changes the conversations; the other pages have nothing to redraw for it.
 const Library = memo(LibraryView);
+const Notebook = memo(NotebookView);
 const Tasks = memo(AgentView);
 const Settings = memo(SettingsView);
 
-const PAGES = ['/', '/library', '/agent', '/settings'];
+const PAGES = ['/', '/library', '/notebook', '/agent', '/settings'];
 
 const toLibrary = (paper: string | null) => (paper ? `/library?paper=${encodeURIComponent(paper)}` : '/library');
 
@@ -91,6 +93,9 @@ export default function App() {
             onSourceRemoved={chats.forgetSource}
             paperId={lastPaper.current}
           />
+        </div>
+        <div className="page" hidden={pathname !== '/notebook'}>
+          <Notebook isOpen={pathname === '/notebook'} onOpenPaper={openPaper} />
         </div>
         <div className="page" hidden={pathname !== '/agent'}>
           <Tasks onModelRefused={openPicker} />

@@ -1,0 +1,283 @@
+import { useRef, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ApiHighlight, type ApiNotebookItem, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
+import { download } from '../../download';
+import { useChatLinks } from '../../hooks/useChatLinks';
+import { useSources } from '../../hooks/useSources';
+import { displayTitle } from '../chat/suggestions';
+import { Icon } from '../Icon';
+import { toDay } from '../paper/paperWork';
+import { highlightsKey } from '../viewer/highlights';
+import type { OpenPassage } from '../viewer/openPassage';
+import { SourcePanel } from '../viewer/SourcePanel';
+import { NotebookItem } from './NotebookItem';
+import { toMarkdown } from './markdown';
+
+const KIND_OPTIONS: Record<NotebookKind, string> = {
+  highlight: 'Highlights',
+  important: 'Highlights: important',
+  method: 'Highlights: method',
+  result: 'Highlights: result',
+  limitation: 'Highlights: limitation',
+  note: 'Notes',
+  answer: 'Saved answers',
+};
+
+const NO_FILTERS: NotebookFilters = { q: '', kind: '', source_id: '', tag: '' };
+const PAGE = 50;
+const ALL = 100_000; // the most the server gives at once
+
+type Opened = { sourceId: string; title: string; passage?: OpenPassage; mark?: ApiHighlight };
+
+type NotebookViewProps = { isOpen: boolean; onOpenPaper: (sourceId: string) => void };
+
+/** Everything the user keeps, from every paper and conversation, to be found by what it says. */
+export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
+  const queryClient = useQueryClient();
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [shown, setShown] = useState(PAGE);
+  const { data, isError, error, refetch } = useQuery({
+    queryKey: ['notebook', filters, shown],
+    queryFn: () => getNotebook(filters, shown),
+    enabled: isOpen,
+    gcTime: 10_000, // each letter typed is another list
+    placeholderData: keepPreviousData,
+  });
+  const { data: sources } = useSources();
+  const [opened, setOpened] = useState<Opened | null>(null);
+  // What became of the entry pressed last, when there was nothing to open.
+  const [problem, setProblem] = useState<{ itemId: string; text: string } | null>(null);
+  const press = useRef(0);
+
+  const change = (next: Partial<NotebookFilters>) => {
+    setFilters((now) => ({ ...now, ...next }));
+    setShown(PAGE);
+    setProblem(null);
+  };
+  const isFiltered = Object.values(filters).some((value) => value.trim());
+
+  const openSource = (itemId: string, sourceId: string, passage?: OpenPassage) => {
+    press.current += 1;
+    const source = sources?.find(({ id }) => id === sourceId);
+    if (sources && !source) {
+      setProblem({ itemId, text: 'This source is no longer in your library.' });
+      return;
+    }
+    setProblem(null);
+    setOpened({ sourceId, title: displayTitle(source?.title ?? '') || sourceId, passage });
+  };
+
+  const openHighlight = async (item: ApiNotebookItem) => {
+    const [sourceId] = item.sources;
+    press.current += 1;
+    const own = press.current; // another one can be pressed while a long paper is read
+    setProblem(null);
+    let found: { text: string } | { mark: ApiHighlight };
+    try {
+      const { highlights, is_pdf_read } = await queryClient.fetchQuery({
+        queryKey: highlightsKey(sourceId),
+        queryFn: () => getHighlights(sourceId),
+      });
+      const mark = highlights.find(({ id }) => `highlight:${id}` === item.id);
+      if (!mark) {
+        void queryClient.invalidateQueries({ queryKey: ['notebook'] });
+        found = { text: 'This highlight was removed.' };
+      } else if (!is_pdf_read) {
+        found = { text: 'The PDF of this paper cannot be read, so the highlight cannot be shown in it.' };
+      } else if (!mark.place) {
+        found = { text: 'The PDF has changed since. These words are not found in it any more, or stand in it more than once now.' };
+      } else {
+        found = { mark: { ...mark } }; // a new one: the same highlight can be opened again
+      }
+    } catch (reason) {
+      found = { text: `Not opened: ${errorText(reason)}` };
+    }
+    if (own !== press.current) {
+      return;
+    }
+    if ('mark' in found) {
+      setOpened({ sourceId, title: displayTitle(item.titles[0]), mark: found.mark });
+    } else {
+      setProblem({ itemId: item.id, text: found.text });
+    }
+  };
+
+  const open = (item: ApiNotebookItem) => {
+    const [sourceId] = item.sources;
+    if (item.kind === 'highlight') {
+      void openHighlight(item);
+    } else if (item.id.startsWith('file:')) {
+      // The part that was found is marked in it, when something was looked for.
+      openSource(item.id, sourceId, filters.q.trim() ? { text: item.text, quote: '', page: null } : undefined);
+    } else {
+      onOpenPaper(sourceId);
+    }
+  };
+
+  const exportAll = useMutation({
+    mutationFn: async () => {
+      const { items } = await getNotebook(filters, ALL);
+      const files = items.filter(({ id }) => id.startsWith('file:')).map(({ sources: [id] }) => id);
+      const texts: Record<string, string> = {};
+      for (const id of files) {
+        texts[id] = (await getSourceText(id)).text;
+      }
+      const chosen = [
+        filters.q.trim() && `with “${filters.q.trim()}”`,
+        filters.kind && KIND_OPTIONS[filters.kind].toLowerCase(),
+        filters.source_id && `from “${displayTitle(data?.papers.find(({ id }) => id === filters.source_id)?.title ?? '')}”`,
+        filters.tag && `tagged “${filters.tag}”`,
+      ].filter(Boolean);
+      const about = `Exported from RCA on ${toDay(new Date())}: ${count(items.length)}${chosen.length > 0 ? `, only ${chosen.join(', ')}` : ''}.`;
+      const now = new Date();
+      const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+      download(new Blob([toMarkdown(items, texts, about)], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
+    },
+  });
+
+  return (
+    <div className="library-layout">
+      <section aria-label="Notebook" className="library">
+        <header className="library-header">
+          <h1>Notebook</h1>
+          <div className="library-add">
+            <button
+              className="plain-button"
+              disabled={!data || data.total === 0 || exportAll.isPending}
+              onClick={() => exportAll.mutate()}
+              title="Everything listed below, as one file"
+              type="button"
+            >
+              {exportAll.isPending ? 'Exporting…' : 'Export as Markdown'}
+            </button>
+          </div>
+        </header>
+        {exportAll.isError ? (
+          <p className="library-problem" role="alert">{`Not exported: ${errorText(exportAll.error)}`}</p>
+        ) : null}
+
+        {data && data.kept > 0 ? (
+          <div className="library-bar notebook-bar">
+            <label className="library-find">
+              Find
+              <input onChange={(event) => change({ q: event.target.value })} type="search" value={filters.q} />
+            </label>
+            <Choice
+              label="Kind"
+              onChange={(kind) => change({ kind: kind as NotebookKind | '' })}
+              options={Object.entries(KIND_OPTIONS)}
+              value={filters.kind}
+            />
+            <Choice
+              label="Source"
+              onChange={(source_id) => change({ source_id })}
+              options={data.papers.map(({ id, title, count: of }) => [id, `${displayTitle(title)} (${of})`])}
+              value={filters.source_id}
+            />
+            {data.tags.length > 0 || filters.tag ? (
+              <Choice
+                label="Tag"
+                onChange={(tag) => change({ tag })}
+                options={data.tags.map(({ name, count: of }) => [name, `${name} (${of})`])}
+                value={filters.tag}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="library-list">
+          {isError ? (
+            <p className="library-empty" role="alert">
+              {`Your notebook could not be loaded: ${errorText(error)}`}{' '}
+              <button className="plain-button" onClick={() => void refetch()} type="button">
+                Try again
+              </button>
+            </p>
+          ) : null}
+          {!data && !isError ? <p className="library-empty">Loading your notebook…</p> : null}
+          {data?.kept === 0 ? (
+            <p className="library-empty">
+              Nothing here yet. Select words in a paper and press Highlight, write notes on a paper’s page, or press Save
+              under an answer.
+            </p>
+          ) : null}
+          {data && data.kept > 0 ? (
+            <p className="notebook-count" role="status">
+              {data.total === 0 ? 'Nothing matches.' : isFiltered ? `${data.total} of ${count(data.kept)}` : count(data.kept)}
+              {isFiltered ? (
+                <button className="text-button" onClick={() => change(NO_FILTERS)} type="button">
+                  Show all
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+          {data && data.items.length > 0 ? (
+            <ul className="notebook-items">
+              {data.items.map((item) => (
+                <NotebookItem
+                  item={item}
+                  key={item.id}
+                  knownTags={data.tags.map(({ name }) => name)}
+                  onOpen={() => open(item)}
+                  onOpenSource={(sourceId, passage) => openSource(item.id, sourceId, passage)}
+                  onTag={(tag) => change({ tag })}
+                  problem={problem?.itemId === item.id ? problem.text : ''}
+                  words={filters.q}
+                />
+              ))}
+            </ul>
+          ) : null}
+          {data && data.items.length < data.total ? (
+            <button className="plain-button notebook-more" onClick={() => setShown(shown + PAGE)} type="button">
+              {`Show ${Math.min(PAGE, data.total - data.items.length)} more`}
+            </button>
+          ) : null}
+        </div>
+      </section>
+      {opened ? <OpenedSource onClose={() => setOpened(null)} onOpenPaper={onOpenPaper} opened={opened} /> : null}
+    </div>
+  );
+}
+
+const count = (total: number) => `${total} ${total === 1 ? 'entry' : 'entries'}`;
+
+type ChoiceProps = { label: string; value: string; options: [string, string][]; onChange: (value: string) => void };
+
+function Choice({ label, value, options, onChange }: ChoiceProps) {
+  return (
+    <label className="library-find">
+      {label}
+      <span className="quiet-select">
+        <select onChange={(event) => onChange(event.target.value)} value={value}>
+          <option value="">All</option>
+          {/* Chosen, and gone since: the list says that nothing matches, and this says why. */}
+          {value && !options.some(([option]) => option === value) ? <option value={value}>{value}</option> : null}
+          {options.map(([option, text]) => (
+            <option key={option} value={option}>
+              {text}
+            </option>
+          ))}
+        </select>
+        <Icon name="down" />
+      </span>
+    </label>
+  );
+}
+
+function OpenedSource({ opened, onClose, onOpenPaper }: { opened: Opened; onClose: () => void; onOpenPaper: (sourceId: string) => void }) {
+  const { ask } = useChatLinks();
+  const { data: sources } = useSources();
+  const { sourceId, title, passage, mark } = opened;
+  return (
+    <SourcePanel
+      fileMissing={sources?.find(({ id }) => id === sourceId)?.file_missing}
+      mark={mark}
+      onAsk={(about) => ask(sourceId, about)}
+      onClose={onClose}
+      onOpenPage={() => onOpenPaper(sourceId)}
+      passage={passage}
+      sourceId={sourceId}
+      title={title}
+    />
+  );
+}

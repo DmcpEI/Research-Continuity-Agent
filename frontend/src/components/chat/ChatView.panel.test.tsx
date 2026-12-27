@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { AskPage } from '../../test/AskPage';
 
 vi.mock('../../hooks/useSources', () => ({ useSources: () => ({ data: [], isSuccess: true }) }));
+vi.mock('../../hooks/useSavedAnswers', () => ({ useSavedAnswers: () => ({ savedIds: new Set(), toggleSaved: vi.fn() }) }));
 vi.mock('../viewer/PaperPages', () => ({
   usePlace: () => null,
   PaperPages: ({ passage }: { passage: { text: string } }) => <p data-testid="page">{passage?.text}</p>,

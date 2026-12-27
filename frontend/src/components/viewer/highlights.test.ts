@@ -41,6 +41,6 @@ describe('Showing what was kept of a highlight (step 66a-2)', () => {
     client.setQueryData(['sources'], [{ id: 'a', highlight_count: 0 }]);
     const stale = vi.spyOn(client, 'invalidateQueries');
     await showHighlights(client, 'a', withHighlight(at('new', 1, 0)));
-    expect(stale.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([KEY, ['sources']]);
+    expect(stale.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([['notebook'], KEY, ['sources']]);
   });
 });

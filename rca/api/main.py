@@ -56,7 +56,7 @@ from rca.llm.models import (
     tool_capability,
     tool_refusal_reason,
 )
-from rca.retrieval.own_notes import Scope, kept_passages, paper_of
+from rca.retrieval.own_notes import Scope, kept_passages, paper_of, source_of
 from rca.store.backup import write_backup
 from rca.store.conversations import (
     ConversationStore,
@@ -64,6 +64,7 @@ from rca.store.conversations import (
     UnknownConversationError,
 )
 from rca.store.graph_store import GraphStore, NotesChangedError
+from rca.store.notebook import Kind, NotebookStore, UnknownItemError
 from rca.store.vector_store import VectorStore, backend_status
 
 logger = logging.getLogger(__name__)
@@ -192,6 +193,24 @@ class ConversationDeletion(BaseModel):
 
     seen: list[str]
     key: str = Field(min_length=1, max_length=200)
+
+
+class SavedAnswer(BaseModel):
+    """An answer to keep in the notebook, and the question it was given to (step 72a)."""
+
+    conversation_id: str = Field(min_length=1, max_length=200)
+    question: KeptMessage | None = None
+    answer: KeptMessage
+
+
+class TagsChange(BaseModel):
+    item: str = Field(max_length=400)
+    add: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=50)
+    remove: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=50)
+
+    _whole = field_validator("add", mode="before")(
+        lambda tags: [_whole_characters(tag) for tag in tags] if isinstance(tags, list) else tags
+    )
 
 
 class ChatRequest(BaseModel):
@@ -1253,6 +1272,47 @@ def create_app(
         what = (deletion.seen, deletion.key) if deletion else ()
         return changed(conversations.delete(conversation_id, *what))
 
+    notebook = NotebookStore(store.connect)
+
+    @router.get("/notebook")
+    def get_notebook(
+        q: str = Query(default="", max_length=1000),
+        kind: Kind | None = None,
+        source_id: str | None = None,
+        tag: str | None = None,
+        start: int = Query(default=0, ge=0),
+        limit: int = Query(default=50, ge=1, le=100_000),
+    ) -> dict[str, Any]:
+        """Highlights, notes and saved answers that hold every word of `q`, newest first."""
+        return notebook.find(q, kind=kind, source_id=source_id, tag=tag, start=start, limit=limit)
+
+    @router.get("/notebook/answers")
+    def get_saved_answers() -> dict[str, Any]:
+        return {"answers": notebook.saved_answers()}
+
+    @router.post("/notebook/answers")
+    def save_answer(new: SavedAnswer) -> dict[str, str]:
+        question = new.question.model_dump(mode="json") if new.question else None
+        try:
+            answer = new.answer.model_dump(mode="json")
+            return {"id": notebook.save_answer(new.conversation_id, question, answer)}
+        except ValueError as exc:  # NaN
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.delete("/notebook/answers/{item_id}")
+    def remove_saved_answer(item_id: str) -> dict[str, str]:
+        """Also fine when it is gone already: two windows can remove the same one."""
+        notebook.remove_answer(item_id)
+        return {"id": item_id}
+
+    @router.patch("/notebook/tags")
+    def change_tags(change: TagsChange) -> dict[str, Any]:
+        try:
+            return {"tags": notebook.change_tags(change.item, change.add, change.remove)}
+        except UnknownItemError as exc:
+            detail = "This was removed from your notebook."
+            raise HTTPException(status_code=404, detail=detail) from exc
+
     @router.get("/library/backup")
     def back_up_library() -> StreamingResponse:
         """The library and the settings as one zip, with how to put them back."""
@@ -1396,19 +1456,11 @@ def _joined(text: str, chunk: str, overlap: int) -> str:
 
 
 def _active_source_ids(generated: GeneratedAnswer) -> list[str]:
-    source_ids = [_to_source_id(citation.source_id) for citation in generated.citations]
+    source_ids = [source_of(citation.source_id) for citation in generated.citations]
     if generated.trace is not None:
-        source_ids.extend(_to_source_id(node_id) for node_id in generated.trace.context_node_ids)
-        source_ids.extend(_to_source_id(hit.node_id) for hit in generated.trace.provenance[:8])
+        source_ids.extend(source_of(node_id) for node_id in generated.trace.context_node_ids)
+        source_ids.extend(source_of(hit.node_id) for hit in generated.trace.provenance[:8])
     return list(dict.fromkeys(source_id for source_id in source_ids if source_id))
-
-
-def _to_source_id(node_id: str) -> str:
-    node_id = paper_of(node_id)
-    if node_id.startswith("chk:"):
-        base = node_id.rsplit(":", 1)[0]
-        return "src:" + base.split(":", 1)[1]
-    return node_id
 
 
 def _exception_message(exc: Exception) -> str:

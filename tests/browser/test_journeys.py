@@ -427,6 +427,58 @@ def test_a_window_closed_after_a_deletion_does_not_delete_what_is_asked_later(
     page.errors = [error for error in page.errors if "404 (Not Found)" not in error]
 
 
+def test_what_was_kept_is_found_again_in_the_notebook(page: Page, app: App, tmp_path: Path) -> None:
+    page.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(tmp_path / "down"))
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage from 1 paper.")
+    save = ".save-button[aria-pressed='{}']"
+    page.click(save.format("false"))
+    page.until(f"document.querySelector({save.format('true')!r}) !== null")
+    page.run("location.reload()")
+    page.until(f"document.querySelector({save.format('true')!r}) !== null")
+
+    (source,) = app.ask("GET", "/sources")
+    place = {"first_page": 2, "first_word": 0, "last_page": 2, "last_word": 9}
+    words = {"source_id": source["id"], "kind": "result", "place": place, "text": FACT}
+    app.ask("POST", "/highlights", words)
+    app.ask("PATCH", f"/paper-work/{source['id']}", {"notes": "Compare with the crate paper."})
+    page.click("nav a", "Notebook")
+    page.sees("3 entries")
+    page.write(".notebook-bar input[type=search]", "compare CRATE")
+    page.sees("1 of 3 entries")
+    page.click(".notebook-tags button", "Add tag")
+    page.call("Input.insertText", text="Chapter 3")
+    page.press("Enter")
+    page.until("document.querySelector('.notebook-tag')?.innerText.includes('Chapter 3')")
+    page.press("Escape")
+    page.click("button", "Show all")
+    page.click(".notebook-open", "How often does the bagger")
+    page.sees("Answered by")
+    page.click(".notebook-answer button", "Open bagger, p")
+    page.sees("Marked on page 2 of 2.")
+    page.click(".notebook-open", FACT)
+    page.until("document.querySelectorAll('.source-panel .page-highlight.is-result').length > 0")
+    page.click("button", "Export as Markdown")
+    wait_until(lambda: list((tmp_path / "down").glob("rca-notebook-*.md")), "the file")
+    (file,) = (tmp_path / "down").glob("rca-notebook-*.md")
+    wait_until(lambda: "Chapter 3" in file.read_text(), "the whole file")
+    assert "Compare with the crate paper." in file.read_text()
+    assert FACT in file.read_text()
+
+    # The conversation and the paper go; the answer stays, and says what it has lost.
+    for conversation in app.ask("GET", "/conversations")["conversations"]:
+        app.ask("DELETE", f"/conversations/{conversation['id']}")
+    app.ask("DELETE", f"/sources/{source['id']}")
+    page.run("location.reload()")
+    page.sees("1 entry")
+    page.click(".notebook-open", "How often does the bagger")
+    page.click(".notebook-answer button", "Open bagger, p")
+    page.sees("This passage is no longer in your library.")
+    page.sees("This source is no longer in your library.")
+
+
 def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:
     page.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(tmp_path / "down"))
     add(page, tmp_path, "log.md", "The belt is fast.")

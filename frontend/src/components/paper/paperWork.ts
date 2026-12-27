@@ -6,6 +6,7 @@ export const paperWorkKey = (sourceId: string) => ['paper-work', sourceId];
 
 /** Shows what was kept, on the page and in the list, without asking the server for either again. */
 export async function showKept(queryClient: QueryClient, sourceId: string, change: Partial<ApiPaperWork>) {
+  void queryClient.invalidateQueries({ queryKey: ['notebook'] });
   // An answer that is still on its way is older than this change, and would put the old text back.
   await queryClient.cancelQueries({ queryKey: paperWorkKey(sourceId) });
   queryClient.setQueryData<ApiPaperWork>(paperWorkKey(sourceId), (now) => now && { ...now, ...change });

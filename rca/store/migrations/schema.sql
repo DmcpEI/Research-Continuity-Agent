@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS paper_work (
     source_id TEXT PRIMARY KEY,
     reading_status TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
-    summary TEXT
+    summary TEXT,
+    notes_at TEXT -- added in step 72a; empty for notes written before
 );
 
 -- Words the user marked in a paper (step 66a-2). The place is the one they were marked at, and is
@@ -78,6 +79,43 @@ CREATE TABLE IF NOT EXISTS messages (
     UNIQUE (conversation_id, id)
 );
 
+-- What the user keeps that is not about one paper; now saved answers, each a copy that stays when
+-- its conversation or its papers go (step 72a). `origin`: where it was saved from.
+CREATE TABLE IF NOT EXISTS entries (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sources TEXT NOT NULL DEFAULT '[]',
+    body TEXT NOT NULL,
+    origin TEXT UNIQUE,
+    created_at TEXT NOT NULL
+);
+
+-- `item`: "highlight:", "note:" (on a paper), "file:" (a note added as a file) or "answer:", and
+-- its ID. `key`: the tag without capitals and accents.
+CREATE TABLE IF NOT EXISTS tags (
+    item TEXT NOT NULL,
+    key TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (item, key)
+);
+
+-- Tags go with what they are on, whoever removes it.
+CREATE TRIGGER IF NOT EXISTS highlights_tags AFTER DELETE ON highlights BEGIN
+    DELETE FROM tags WHERE item = 'highlight:' || old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_tags AFTER DELETE ON paper_work BEGIN
+    DELETE FROM tags WHERE item = 'note:' || old.source_id;
+END;
+CREATE TRIGGER IF NOT EXISTS entries_tags AFTER DELETE ON entries BEGIN
+    DELETE FROM tags WHERE item = 'answer:' || old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS notes_tags AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
+    DELETE FROM tags WHERE item = 'file:' || old.id;
+END;
+
+CREATE INDEX IF NOT EXISTS idx_tags_key ON tags(key);
 CREATE INDEX IF NOT EXISTS idx_highlights_source_id ON highlights(source_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);
 CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source);

@@ -76,6 +76,13 @@ class GraphStore:
                 )
             }
             connection.executescript(schema_sql)
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(paper_work)")}
+            if "notes_at" not in columns:  # a library from before step 72a
+                try:
+                    connection.execute("ALTER TABLE paper_work ADD COLUMN notes_at TEXT")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column" not in str(exc):  # another process added it just now
+                        raise
             # The triggers keep the index current on every write, so a full rebuild (6.8 s at
             # 2,492 papers) is only needed when the table or a trigger was missing, or the index
             # no longer holds exactly the nodes' rowids (damaged, or restored from a dump).
@@ -641,6 +648,9 @@ class GraphStore:
         names = list(values)
         if not names or not set(names) <= {"reading_status", "notes", "summary"}:
             raise ValueError(f"not kept about a paper: {names}")
+        if "notes" in values:
+            values["notes_at"] = datetime.now(UTC).isoformat()
+            names = list(values)
         with self.connect() as connection:
             if notes_before is not None and "notes" in values:
                 connection.execute("BEGIN IMMEDIATE")  # nobody writes between the look and the save

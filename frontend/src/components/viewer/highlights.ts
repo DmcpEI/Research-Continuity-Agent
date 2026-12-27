@@ -54,6 +54,7 @@ export async function showHighlights(
   change: (now: ApiHighlight[]) => ApiHighlight[],
 ) {
   const queryKey = highlightsKey(sourceId);
+  void queryClient.invalidateQueries({ queryKey: ['notebook'] });
   // An answer that is still on its way is older than this change.
   await queryClient.cancelQueries({ queryKey });
   const now = queryClient.getQueryData<ApiHighlights>(queryKey);

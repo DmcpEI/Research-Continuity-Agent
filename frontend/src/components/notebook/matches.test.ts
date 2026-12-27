@@ -1,0 +1,30 @@
+import { excerpt } from './matches';
+
+const shown = (text: string, words: string, length = 1000) =>
+  excerpt(text, words, length)
+    .map((part) => (part.isMatch ? `[${part.text}]` : part.text))
+    .join('');
+
+describe('What is shown of an entry', () => {
+  it.each([
+    ['It slips once.', '', 'It slips once.'],
+    ['It slips once.', 'SLIP on', 'It [slip]s [on]ce.'],
+    ['A decisão e a Decisao.', 'decisão', 'A [decisão] e a [Decisao].'],
+    ['Decisa\u0303o final', 'decisao fi', '[Decisa\u0303o] [fi]nal'], // the accent is a letter of its own
+    ['The \ufb01nal 😀 grip', 'final grip', 'The [\ufb01nal] 😀 [grip]'], // one sign for "fi"
+    ['gripper', 'grip ripper', '[grip][per]'], // two words that overlap
+    ['', 'x', ''],
+    ['a (b) .*', '.* (', 'a [(]b) [.*]'],
+  ])('%j with %j', (text, words, expected) => {
+    expect(shown(text, words)).toBe(expected);
+  });
+
+  it('is cut between words, around the first word found', () => {
+    const text = `${'long before '.repeat(40)}needle ${'and after '.repeat(40)}`;
+    const cut = shown(text, 'needle', 200);
+    expect(cut).toMatch(/^… (?:long |before )+\[needle\] (?:and |after )*(?:and|after) …$/);
+    expect(cut.length).toBeLessThan(215);
+    expect(shown(text, '', 50)).toBe('long before long before long before long before …');
+    expect(shown(`${'x'.repeat(300)}needle`, 'needle', 100)).toContain('needle'); // no space to cut at
+  });
+});

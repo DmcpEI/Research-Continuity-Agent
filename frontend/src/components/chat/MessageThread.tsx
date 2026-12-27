@@ -39,6 +39,9 @@ type MessageThreadProps = {
   onAboutRemove?: () => void;
   /** Asks a refused question again, of the whole library. */
   onSearchAll?: (question: string) => void;
+  /** The answers that are in the notebook. */
+  savedIds?: ReadonlySet<string>;
+  onToggleSaved?: (answerId: string) => Promise<void>;
   // A problem the reader should know about, shown above the question box.
   notice?: string | null;
   // While a question runs: the server's current step, when it was sent, and how to stop it.
@@ -130,6 +133,8 @@ export function MessageThread({
   about,
   onAboutRemove,
   onSearchAll,
+  savedIds,
+  onToggleSaved,
   notice = null,
   stage = null,
   startedAt = null,
@@ -289,6 +294,8 @@ export function MessageThread({
                   outcome={message.outcome}
                   onCitationClick={onCitationClick}
                   onShowPassages={onShowPassages}
+                  isSaved={savedIds?.has(message.id)}
+                  onToggleSaved={onToggleSaved}
                   onRetry={message.id === retryId ? () => onRetry?.(message.id) : undefined}
                   trace={message.trace ?? null}
                 />

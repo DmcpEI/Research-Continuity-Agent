@@ -9,6 +9,7 @@ import { SourcePanel } from '../viewer/SourcePanel';
 import { useChat } from '../../hooks/useChat';
 import type { Conversations } from '../../hooks/useConversations';
 import { useIsWide } from '../../hooks/useIsWide';
+import { useSavedAnswers } from '../../hooks/useSavedAnswers';
 import { useSources } from '../../hooks/useSources';
 import { readFromStorage, saveToStorage } from '../../storage';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
@@ -62,6 +63,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
   }, []);
   const [picked, setPicked] = useState<Record<string, { answerId: string; shown: { marker: number; times: number } }>>({});
   const messages = chats.messagesByConversation[active.id];
+  const { savedIds, toggleSaved } = useSavedAnswers(active.id, messages);
   const isWaiting = isLoading && pendingConversationId === active.id;
   const pick = picked[active.id];
   const answers = messages?.filter(({ role }) => role === 'assistant') ?? [];
@@ -184,6 +186,8 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
           chats.pickChoice({});
           handleSend(question, {}).catch(() => undefined);
         }}
+        savedIds={savedIds}
+        onToggleSaved={toggleSaved}
         libraryEmpty={sourcesLoaded && (sources ?? []).length === 0}
         notice={
           chats.notSaved === 'nowhere'
