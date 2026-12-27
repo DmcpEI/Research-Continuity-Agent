@@ -49,7 +49,9 @@ class Chrome:
         )
         ready = profile / "DevToolsActivePort"
         try:
-            _until(lambda: ready.exists() and ready.read_text().count("\n") >= 1, "Chrome to start")
+            wait_until(
+                lambda: ready.exists() and ready.read_text().count("\n") >= 1, "Chrome to start"
+            )
             self.port = int(ready.read_text().splitlines()[0])
         except BaseException:
             self.close()
@@ -144,7 +146,7 @@ class Page:
 
     def until(self, script: str, what: str | None = None) -> None:
         try:
-            _until(lambda: self.run(script), what or script)
+            wait_until(lambda: self.run(script), what or script)
         except TimeoutError as exc:
             raise AssertionError(f"{exc}. The page shows:\n{self.text()}") from None
 
@@ -227,7 +229,7 @@ class Page:
         path.write_bytes(base64.b64decode(self.call("Page.captureScreenshot")["data"]))
 
 
-def _until(ready: Any, what: str) -> None:
+def wait_until(ready: Any, what: str) -> None:
     end = time.monotonic() + WAIT
     while not ready():
         if time.monotonic() > end:

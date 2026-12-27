@@ -187,6 +187,13 @@ class ConversationChange(BaseModel):
     is_old: bool = False
 
 
+class ConversationDeletion(BaseModel):
+    """The messages that were shown when it was deleted; see ConversationStore.delete."""
+
+    seen: list[str]
+    key: str = Field(min_length=1, max_length=200)
+
+
 class ChatRequest(BaseModel):
     query: str
     conversation_id: str | None = None
@@ -1240,8 +1247,11 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @router.delete("/conversations/{conversation_id}")
-    def delete_conversation(conversation_id: ConversationId) -> dict[str, str]:
-        return changed(conversations.delete(conversation_id))
+    def delete_conversation(
+        conversation_id: ConversationId, deletion: ConversationDeletion | None = None
+    ) -> dict[str, str]:
+        what = (deletion.seen, deletion.key) if deletion else ()
+        return changed(conversations.delete(conversation_id, *what))
 
     @router.get("/library/backup")
     def back_up_library() -> StreamingResponse:

@@ -497,10 +497,20 @@ export async function keepConversation(id: string, change: ConversationChange): 
   return parseJson<ConversationStates>(response);
 }
 
-export async function deleteConversation(id: string): Promise<ConversationStates> {
-  return parseJson<ConversationStates>(
-    await fetch(`/api/conversations/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true }),
-  );
+/** Only the messages `seen`: what another window asked since was not deleted by anyone. */
+export async function deleteConversation(
+  id: string,
+  /** `key`: the same one when it is sent again, so that it is done once. */
+  deletion: { seen: string[]; key: string },
+): Promise<ConversationStates> {
+  const body = JSON.stringify(deletion);
+  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: body.length < 20_000, // as in changePaperWork
+  });
+  return parseJson<ConversationStates>(response);
 }
 
 export async function getHighlights(sourceId: string): Promise<ApiHighlights> {

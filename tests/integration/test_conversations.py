@@ -115,6 +115,39 @@ def test_a_deleted_one_leaves_no_words_and_no_old_copy_brings_it_back(library, p
     assert put("never-seen", **WHOLE, is_old=True).status_code == 410
 
 
+def test_a_deletion_takes_only_what_was_seen(library, put) -> None:  # noqa: F811
+    def delete(key: str, *seen: str):
+        body = {"seen": list(seen), "key": key}
+        return library.client.request("DELETE", "/conversations/c1", json=body)
+
+    put("c1", **WHOLE)
+    put("c1", messages=[question(2), answer(2)])  # another window, which still shows it
+    assert delete("k1", "q1", "a1").status_code == 200
+    assert listed(library) == {"c1": ["q2", "a2"]}
+    [found] = library.client.get("/conversations").json()["conversations"]
+    assert found["about"] == ABOUT | {"title": "Question 2"}  # not the words deleted
+    delete("k2", "q2")  # its answer came after it was deleted, and stays with it
+    assert listed(library) == {"c1": ["q2", "a2"]}
+    delete("k2b", "q2", "a2")
+    assert listed(library) == {}
+    assert put("c1", **WHOLE, is_old=True).status_code == 410
+    put("c1", **WHOLE)  # asked on in the other window
+    delete("k2b", "q1", "a1")  # once more, as the page that closed did not hear it was done
+    assert listed(library) == {"c1": ["q1", "a1"]}
+    delete("k3", "q1", "a1")
+    assert listed(library) == {}
+
+
+def test_a_question_sent_late_stays_above_its_answer(library, put) -> None:  # noqa: F811
+    put("c1", **WHOLE)
+    put("c1", messages=[question(2), answer(2)])
+    put("c1", messages=[question(1)])
+    assert listed(library) == {"c1": ["q1", "a1", "q2", "a2"]}
+    note = {"id": "s", "role": "system", "content": "Switched"}
+    put("c1", messages=[question(1), note, answer(1)])
+    assert listed(library) == {"c1": ["q2", "a2", "q1", "s", "a1"]}
+
+
 def test_an_old_copy_only_adds_what_is_missing(library, put) -> None:  # noqa: F811
     put("c1", **WHOLE)
     other = question(1) | {"content": "Older words"}

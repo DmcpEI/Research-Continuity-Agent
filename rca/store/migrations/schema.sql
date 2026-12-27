@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
     about TEXT NOT NULL,
     is_deleted INTEGER NOT NULL DEFAULT 0,
+    deletion TEXT,
     version INTEGER NOT NULL
 );
 

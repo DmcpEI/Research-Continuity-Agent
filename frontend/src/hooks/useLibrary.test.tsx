@@ -265,6 +265,93 @@ describe('Conversations kept in the library', () => {
     expect(one.result.current.conversations.filter(({ id }) => id === 'conv-100')).toHaveLength(1);
   });
 
+  it.each(['another question', 'leaving the page'])('deletes only what was shown when Undo ends with %s', async (how) => {
+    await seed();
+    const one = await openWindow();
+    const two = await openWindow();
+    act(() => one.result.current.remove('conv-100'));
+    add(two, 'conv-100', question(9), answer(9));
+    await waitFor(() => expect(library.ids()['conv-100']).toHaveLength(4));
+    await lookAgain();
+    if (how === 'another question') {
+      act(() => one.result.current.noteQuestion('Another?'));
+    } else {
+      leave(one);
+    }
+    await waitFor(() => expect(library.ids()).toEqual({ 'conv-100': ['q9', 'a9'] }));
+    if (how === 'another question') {
+      await waitFor(() => expect(asked(one.result.current)).toEqual({ 'conv-100': ['q9', 'a9'] })); // by itself
+    }
+    await lookAgain();
+    expect(asked(two.result.current)).toEqual({ 'conv-100': ['q9', 'a9'] });
+  });
+
+  it('does not delete again, after a reload, what was asked on elsewhere', async () => {
+    await seed();
+    const closing = await openWindow();
+    const other = await openWindow();
+    act(() => closing.result.current.remove('conv-100'));
+    leave(closing); // it does not hear the reply
+    await waitFor(() => expect(library.rows.get('conv-100')!.isDeleted).toBe(true));
+    expect(inBrowser().deleted).toHaveLength(1);
+    add(other, 'conv-100', question(9), answer(9));
+    const all = { 'conv-100': ['q1', 'a1', 'q9', 'a9'] };
+    await waitFor(() => expect(library.ids()).toEqual(all));
+    leave(other);
+    const again = await openWindow();
+    await waitFor(() => expect(inBrowser().deleted).toEqual([]));
+    await lookAgain();
+    expect(library.ids()).toEqual(all);
+    expect(asked(again.result.current)).toEqual(all);
+  });
+
+  it('deletes all of several, also when the page is left at once', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify(oldCopy(3, 'conv-101')));
+    const here = await openWindow();
+    await waitFor(() => expect(Object.keys(library.ids())).toHaveLength(3));
+    act(() => here.result.current.remove('conv-100'));
+    act(() => here.result.current.remove('conv-101')); // the open one: not a deleted one opens instead
+    expect(here.result.current.active.id).toBe('conv-102');
+    act(() => here.result.current.remove('conv-102'));
+    leave(here);
+    await waitFor(() => expect(library.ids()).toEqual({}));
+  });
+
+  it('does not show again, after a reload, a failed question that was asked again', async () => {
+    await seed();
+    const first = await openWindow();
+    add(first, 'conv-100', question(2), says('msg-error-2', 'assistant', { outcome: 'error' }));
+    await waitFor(() => expect(library.ids()['conv-100']).toHaveLength(4));
+    library.isStopped = true;
+    act(() =>
+      first.result.current.setMessagesByConversation((previous) => ({
+        ...previous,
+        'conv-100': [...previous['conv-100'].slice(0, 2), question(3)],
+      })),
+    );
+    await waitFor(() => expect(first.result.current.notSaved).toBe('browser'));
+    leave(first);
+    library.isStopped = false;
+    const again = await openWindow();
+    await waitFor(() => expect(library.ids()).toEqual({ 'conv-100': ['q1', 'a1', 'q3'] }));
+    expect(asked(again.result.current)).toEqual(library.ids());
+  });
+
+  it('keeps what was asked in a window of an earlier version in a conversation deleted here', async () => {
+    await seed();
+    const here = await openWindow();
+    act(() => here.result.current.remove('conv-100'));
+    act(() => here.result.current.startNew());
+    await waitFor(() => expect(library.ids()).toEqual({}));
+    const old = oldCopy(1);
+    old.messagesByConversation['conv-100'] = [question(1), answer(1), question(9)];
+    window.localStorage.setItem(KEY, JSON.stringify(old));
+    act(() => here.result.current.startNew());
+    leave(here);
+    await openWindow();
+    await waitFor(() => expect(library.ids()['conv-100']).toContain('q9'));
+  });
+
   it('offers no Undo for what another window deleted too', async () => {
     await seed();
     const { result } = await openWindow();
@@ -365,7 +452,7 @@ describe('Conversations kept in the library', () => {
     act(() => two.result.current.select('conv-200'));
     const held = inBrowser().messagesByConversation['conv-100'].map((message: Message) => message.id);
     expect(held).toEqual(['q1', 'a1', 'q3', 'q2', 'a2']);
-    expect(inBrowser().deletedIds).toEqual(['conv-200']);
+    expect(inBrowser().deleted).toEqual([{ id: 'conv-200', seen: ['q1', 'a1'], key: expect.any(String) }]);
     one.unmount();
     two.unmount();
     library.isStopped = false;
@@ -374,7 +461,7 @@ describe('Conversations kept in the library', () => {
     await waitFor(() => expect(library.ids()).toEqual(all));
     await waitFor(() => expect(inBrowser().messagesByConversation).toEqual({}));
     expect(asked(again.result.current)).toEqual(all);
-    expect(inBrowser().deletedIds).toEqual([]);
+    expect(inBrowser().deleted).toEqual([]);
   });
 
   it('goes on after an ID that the library cannot have is deleted', async () => {
@@ -387,7 +474,7 @@ describe('Conversations kept in the library', () => {
     const { id } = here.result.current.active;
     add(here, id, question(5));
     await waitFor(() => expect(library.ids()).toEqual({ [id]: ['q5'] }));
-    await waitFor(() => expect(inBrowser().deletedIds).toEqual([]));
+    await waitFor(() => expect(inBrowser().deleted).toEqual([]));
     expect(here.result.current.notSaved).toBeNull();
   });
 
@@ -574,7 +661,7 @@ describe('Putting two windows together', () => {
     messagesByConversation: { c: messages },
     selectedSourceByConversation: {},
     activeConversationId: 'c',
-    deletedIds: [],
+    deleted: [],
     hidden: [],
   });
   const kept = (...messages: Message[]) =>
@@ -609,7 +696,11 @@ describe('Putting two windows together', () => {
     const before = kept(question(1));
     const { conversation, messages } = before.get('c')!;
     const here = { ...stateOf(messages), conversations: [conversation] };
-    expect(merge(here, new Map(), before, 'c').conversations).toHaveLength(1);
+    expect(idsOf(merge(here, new Map(), before, 'c'))).toEqual(['q1']);
+    // And when that window asked something new under the same ID.
+    const other = merge(here, kept(question(7), answer(7)), before, 'c');
+    expect(idsOf(other)).toEqual(['q7', 'a7', 'q1']);
+    expect((changeOf(other, other.conversations[0], kept(question(7), answer(7))).messages as Message[])[0].id).toBe('q1');
     // Not on the way, it goes; the open one is a new, empty one then, with what is typed in it.
     const gone = merge(here, new Map(), before, null);
     expect(gone.conversations.map(({ id, title }) => [id, title])).toEqual([['c', 'New conversation']]);

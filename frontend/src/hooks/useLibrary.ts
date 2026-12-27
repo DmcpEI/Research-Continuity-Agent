@@ -18,7 +18,7 @@ import {
   withAdded,
 } from './savedConversations';
 import type { Message, MessagesByConversation } from './useChat';
-import type { Conversation, State } from './useConversations';
+import type { Conversation, Deletion, State } from './useConversations';
 
 // What the library has not confirmed yet, and what is only of this browser: which conversation is
 // open, and the paper beside it. Versions before step 67a kept all conversations here, in the same
@@ -47,10 +47,12 @@ function dropLegacySeeds(
   );
 }
 
-type Kept = Pick<State, 'conversations' | 'messagesByConversation' | 'selectedSourceByConversation' | 'deletedIds'> & {
+type Kept = Pick<State, 'conversations' | 'messagesByConversation' | 'selectedSourceByConversation' | 'deleted'> & {
   activeConversationId?: string;
   /** Copies from before step 67a. The library may have deleted those since; the rest is unsent. */
   oldIds: string[];
+  /** Messages taken out here (asked again) that the library may still have. */
+  takenOut: Record<string, string[]>;
 };
 
 const toIds = (value: unknown): string[] | undefined =>
@@ -82,7 +84,12 @@ function readKept(): Kept | null {
         ? (saved.selectedSourceByConversation as Record<string, string>)
         : {},
       activeConversationId: typeof activeId === 'string' && !(activeId in LEGACY_SEEDS && !isListed) ? activeId : undefined,
-      deletedIds: toIds(saved.deletedIds) ?? [],
+      deleted: (Array.isArray(saved.deleted) ? saved.deleted : [])
+        .filter((item): item is Deletion => isRecord(item) && typeof item.id === 'string' && typeof item.key === 'string')
+        .map(({ id, seen, key }) => ({ id, seen: toIds(seen) ?? [], key })),
+      takenOut: Object.fromEntries(
+        Object.entries(isRecord(saved.takenOut) ? saved.takenOut : {}).map(([id, ids]) => [id, toIds(ids) ?? []]),
+      ),
       oldIds: toIds(saved.oldIds) ?? conversations.map(({ id }) => id),
     };
   } catch {
@@ -100,17 +107,16 @@ function idToSend({ id }: Conversation, messages: Message[]): string {
 }
 
 /** The messages and deletions this browser holds, each under a key of its own. */
-const partsOf = (kept: Pick<Kept, 'messagesByConversation' | 'deletedIds'> | null): Set<string> =>
-  new Set([
-    ...Object.entries(kept?.messagesByConversation ?? {}).flatMap(([id, messages]) =>
-      messages.map((message) => partOf(id, message)),
-    ),
-    ...(kept?.deletedIds ?? []),
-  ]);
+const partsOf = (kept: Pick<Kept, 'messagesByConversation' | 'deleted'> | null): string[] => [
+  ...Object.entries(kept?.messagesByConversation ?? {}).flatMap(([id, messages]) =>
+    messages.map((message) => partOf(id, message.id)),
+  ),
+  ...(kept?.deleted ?? []).flatMap((item) => [JSON.stringify(item), ...item.seen.map((messageId) => partOf(item.id, messageId))]),
+];
 
-const partOf = (id: string, message: Message): string => JSON.stringify([id, message.id]);
+const partOf = (id: string, messageId: string): string => JSON.stringify([id, messageId]);
 
-type Start = { state: State; oldCopies: Map<string, Message[]>; parts: Set<string> };
+type Start = { state: State; oldCopies: Map<string, Message[]>; known: Set<string>; takenOut: Map<string, Set<string>> };
 
 function start(): Start {
   const kept = readKept();
@@ -144,10 +150,11 @@ function start(): Start {
     selectedSourceByConversation,
     activeConversationId: first?.id ?? (isHere ? activeId! : conversations[0].id),
     wantedId: isHere ? undefined : activeId,
-    deletedIds: kept?.deletedIds ?? [],
+    deleted: kept?.deleted ?? [],
     hidden: [],
   };
-  return { state, oldCopies, parts: partsOf(kept) };
+  const takenOut = new Map(Object.entries(kept?.takenOut ?? {}).map(([id, ids]) => [id, new Set(ids)]));
+  return { state, oldCopies, known: new Set(partsOf(kept)), takenOut };
 }
 
 /** Opens the conversation that was open here before, once the library has shown it. */
@@ -158,7 +165,12 @@ function withWantedOpen(state: State): State {
 }
 
 /** What this window has to keep in the browser. */
-function ownPart(state: State, confirmed: Confirmed, oldCopies: ReadonlyMap<string, Message[]>): Kept {
+function ownPart(
+  state: State,
+  confirmed: Confirmed,
+  oldCopies: ReadonlyMap<string, Message[]>,
+  attempted: ReadonlyMap<string, ReadonlySet<string>>,
+): Kept {
   const waiting = unconfirmed(state, confirmed);
   const saved = new Set(state.conversations.map(({ id }) => id));
   waiting.forEach(({ id }) => saved.delete(id));
@@ -172,7 +184,15 @@ function ownPart(state: State, confirmed: Confirmed, oldCopies: ReadonlyMap<stri
     ),
     selectedSourceByConversation: state.selectedSourceByConversation,
     activeConversationId: state.activeConversationId,
-    deletedIds: state.deletedIds,
+    deleted: state.deleted,
+    takenOut: Object.fromEntries(
+      waiting.flatMap(({ id }) => {
+        const here = new Set(messagesOf(state, id).map((message) => message.id));
+        const there = [...(confirmed.get(id)?.messages ?? []).map((message) => message.id), ...(attempted.get(id) ?? [])];
+        const gone = there.filter((messageId) => !here.has(messageId));
+        return gone.length > 0 ? [[id, gone]] : [];
+      }),
+    ),
     oldIds: waiting.map(({ id }) => id).filter((id) => oldCopies.get(id) === messagesOf(state, id)),
   };
 }
@@ -187,14 +207,15 @@ function withOthers(own: Kept, state: State, confirmed: Confirmed, known: Readon
     const { id } = conversation;
     const theirs = stored!.messagesByConversation[id] ?? [];
     const here = new Set([...messagesOf(state, id), ...(confirmed.get(id)?.messages ?? [])].map((message) => message.id));
-    const added = theirs.filter((message) => !here.has(message.id) && !known.has(partOf(id, message)));
+    const added = theirs.filter((message) => !here.has(message.id) && !known.has(partOf(id, message.id)));
     if (added.length === 0) {
       continue;
     }
     const isMine = kept.conversations.some((item) => item.id === id);
     if (!isMine) {
       kept.conversations.push(conversation);
-      if (stored!.oldIds.includes(id)) {
+      // Asked on in a window of an earlier version, it is no old copy.
+      if (stored!.oldIds.includes(id) && added.length === theirs.length) {
         kept.oldIds = [...kept.oldIds, id];
       }
     } else {
@@ -202,17 +223,14 @@ function withOthers(own: Kept, state: State, confirmed: Confirmed, known: Readon
     }
     kept.messagesByConversation[id] = isMine ? withAdded(kept.messagesByConversation[id] ?? [], added, theirs) : theirs;
   }
-  kept.deletedIds = [
-    ...own.deletedIds,
-    ...(stored?.deletedIds ?? []).filter((id) => !own.deletedIds.includes(id) && !known.has(id)),
-  ];
+  kept.deleted = [...own.deleted, ...(stored?.deleted ?? []).filter((item) => !known.has(JSON.stringify(item)))];
   return kept;
 }
 
 /** The conversations of this window, kept in step with the library: what changes here is sent, and
  * what other windows did is read when this one is looked at again. */
 export function useLibrary(pendingId: string | null) {
-  const [{ state: first, oldCopies, parts }] = useState(start);
+  const [{ state: first, oldCopies, known, takenOut }] = useState(start);
   const [state, setState] = useState<State>(first);
   const [hasRead, setHasRead] = useState(false);
   const [isFailing, setFailing] = useState(false);
@@ -222,11 +240,9 @@ export function useLibrary(pendingId: string | null) {
   // What the library refused as it is: kept in the browser, and not sent again until it changes.
   const refused = useRef(new Map<string, Message[]>());
   // Messages sent whose reply never came: perhaps the library has them.
-  const attempted = useRef(new Map<string, Set<string>>());
+  const attempted = useRef(takenOut);
   // What the library could not take just now; the rest goes on, and it is tried again later.
   const skipped = useRef(new Set<string>());
-  // What this window read from the browser's storage or wrote there.
-  const known = useRef(parts);
   const now = useRef({ state, pendingId });
   now.current = { state, pendingId };
   const etag = useRef<string | null>(null);
@@ -264,17 +280,22 @@ export function useLibrary(pendingId: string | null) {
   }, [oldCopies]);
 
   const sendDeleted = useCallback(
-    async (id: string) => {
+    async (deletion: Deletion) => {
+      const { id, ...what } = deletion;
       try {
-        confirm(id, undefined, await deleteConversation(id));
+        await deleteConversation(id, what);
       } catch (error) {
         if (!isRefusal(error)) {
           throw error;
         }
-        confirm(id); // an ID the library cannot have, so there is nothing to delete
+        // An ID the library cannot have, so there is nothing to delete.
       }
+      confirm(id);
+      // What another window asked since is still there, and was left out here until now.
+      etag.current = null;
+      isToRead.current = true;
       flushSync(() =>
-        setState((previous) => ({ ...previous, deletedIds: previous.deletedIds.filter((item) => item !== id) })),
+        setState((previous) => ({ ...previous, deleted: previous.deleted.filter((item) => item !== deletion) })),
       );
     },
     [confirm],
@@ -326,9 +347,10 @@ export function useLibrary(pendingId: string | null) {
         console.warn(`The library could not take the conversation ${id} now`, error);
         skipped.current.add(id);
       });
-    const deletedId = current.deletedIds.find((id) => !skipped.current.has(id));
-    if (deletedId !== undefined) {
-      return orSkip(deletedId, sendDeleted(deletedId));
+    const deleted = current.deleted.filter(({ id }) => !skipped.current.has(id));
+    if (deleted.length > 0) {
+      // All at once: a page that closes has no time for one after the other.
+      return Promise.all(deleted.map((item) => orSkip(item.id, sendDeleted(item)))).then(() => undefined);
     }
     const next = unconfirmed(current, confirmed.current).find(({ id }) => isToSend(id));
     return next ? orSkip(next.id, sendChanged(current, next)) : null;
@@ -391,13 +413,10 @@ export function useLibrary(pendingId: string | null) {
   }, [sync]);
 
   useEffect(() => {
-    const own = ownPart(state, confirmed.current, oldCopies);
-    const isSaved = saveToStorage(STORAGE_KEY, JSON.stringify(withOthers(own, state, confirmed.current, known.current)));
-    if (isSaved) {
-      known.current = partsOf(own);
-    }
-    setBrowserFull(!isSaved);
-  }, [state, confirmations, oldCopies]);
+    const own = ownPart(state, confirmed.current, oldCopies, attempted.current);
+    setBrowserFull(!saveToStorage(STORAGE_KEY, JSON.stringify(withOthers(own, state, confirmed.current, known))));
+    partsOf(own).forEach((part) => known.add(part));
+  }, [state, confirmations, oldCopies, known]);
 
   const isStuck = unconfirmed(state, confirmed.current).some(
     ({ id }) => isFailing || refused.current.get(id) === messagesOf(state, id),

@@ -40,11 +40,13 @@ function toAbout(value: unknown): AboutWords | undefined {
 
 const toScope = (value: unknown): Scope | undefined => (value === 'papers' || value === 'notes' ? value : undefined);
 
+/** Two windows opened together make theirs in the same millisecond. */
+export const newId = (kind: string): string => `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 export function makeConversation(): Conversation {
   const now = new Date();
   return {
-    // Two windows opened together make theirs in the same millisecond.
-    id: `conv-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: newId('conv'),
     title: NEW_TITLE,
     timestamp: now.toISOString(),
     messageCount: 0,
@@ -203,7 +205,10 @@ export function merge(
       }
       continue;
     }
-    if (isConfirmed(state, conversation, before)) {
+    // The question whose answer is on the way stays, also when it was deleted elsewhere meanwhile.
+    const waiting = id === pendingId ? mine.filter((message) => message.role === 'user').pop() : undefined;
+    const isTaken = waiting !== undefined && !there.messages.some((message) => message.id === waiting.id);
+    if (isConfirmed(state, conversation, before) && !isTaken) {
       conversations.push(there.conversation);
       messagesByConversation[id] = there.messages;
       continue;
@@ -214,7 +219,9 @@ export function merge(
     const kept = there.messages.filter(
       (message) => now.has(message.id) || !(known.has(message.id) || attempted.get(id)?.has(message.id)),
     );
-    const added = mine.filter((message) => !known.has(message.id) && !theirs.has(message.id));
+    const added = mine.filter(
+      (message) => !theirs.has(message.id) && (!known.has(message.id) || message === waiting),
+    );
     // Of a copy this browser kept from before, the title and choices count when it was asked later.
     const isMine = was ? was.conversation !== conversation : conversation.timestamp > there.conversation.timestamp;
     conversations.push(isMine ? conversation : there.conversation);
@@ -225,7 +232,7 @@ export function merge(
   }
   const listed = new Set(conversations.map(({ id }) => id));
   for (const [id, { conversation, messages }] of found) {
-    if (!listed.has(id) && !state.deletedIds.includes(id)) {
+    if (!listed.has(id) && !state.deleted.some((item) => item.id === id)) {
       conversations.push(conversation);
       messagesByConversation[id] = messages;
       listed.add(id);

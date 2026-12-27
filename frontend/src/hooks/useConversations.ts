@@ -4,7 +4,7 @@ import type { Message, MessagesByConversation } from './useChat';
 import type { AboutWords, AnswerLength, Scope } from '../api/client';
 import { withWords } from '../components/chat/aboutWords';
 import type { Choice } from '../components/chat/SourceChoice';
-import { makeConversation, NEW_TITLE } from './savedConversations';
+import { makeConversation, NEW_TITLE, newId } from './savedConversations';
 import { useLibrary } from './useLibrary';
 
 export type Conversation = {
@@ -32,10 +32,13 @@ export type State = {
   // The one that was open here before, until the library has been read.
   wantedId?: string;
   // Deleted here, until the library knows.
-  deletedIds: string[];
+  deleted: Deletion[];
   // Deleted a moment ago, oldest first, and still kept whole: Undo shows them again.
-  hidden: { id: string; wasOpen: boolean }[];
+  hidden: (Deletion & { wasOpen: boolean })[];
 };
+
+/** A conversation, and the messages it showed when it was deleted. */
+export type Deletion = { id: string; seen: string[]; key: string };
 
 function titleFromQuestion(question: string): string {
   const trimmed = question.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
@@ -61,7 +64,7 @@ function withHiddenDeleted(state: State): State {
     conversations: state.conversations.filter(({ id }) => !ids.includes(id)),
     messagesByConversation: ids.reduce(without, state.messagesByConversation),
     selectedSourceByConversation: ids.reduce(without, state.selectedSourceByConversation),
-    deletedIds: [...state.deletedIds, ...ids],
+    deleted: [...state.deleted, ...state.hidden.map(({ wasOpen: _, ...deletion }) => deletion)],
     hidden: [],
   };
 }
@@ -138,7 +141,8 @@ export function useConversations() {
         return previous;
       }
       const wasOpen = id === previous.activeConversationId;
-      const next = { ...previous, hidden: [...previous.hidden, { id, wasOpen }] };
+      const seen = (previous.messagesByConversation[id] ?? []).map((message) => message.id);
+      const next = { ...previous, hidden: [...previous.hidden, { id, seen, key: newId('deletion'), wasOpen }] };
       if (!wasOpen) {
         return next;
       }

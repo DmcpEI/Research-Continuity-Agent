@@ -1,6 +1,7 @@
 import type { ConversationChange, KeptConversation } from '../api/client';
 
-type Row = { about: Record<string, unknown>; messages: { id: string }[]; isDeleted: boolean };
+type Kept = { id: string; role?: string };
+type Row = { about: Record<string, unknown>; messages: Kept[]; isDeleted: boolean; deletion?: string };
 
 /** The conversations of the server (rca/store/conversations.py), in memory behind `fetch`. */
 export class FakeLibrary {
@@ -43,7 +44,15 @@ export class FakeLibrary {
     }
     const row = this.rows.get(id);
     if (init.method === 'DELETE') {
-      this.rows.set(id, { about: {}, messages: [], isDeleted: true });
+      const { seen, key } = JSON.parse(String(init.body ?? 'null')) ?? { seen: row?.messages.map((item) => item.id) ?? [] };
+      if (key && row?.deletion === key) {
+        return reply(200, { before: etag, after: etag });
+      }
+      const there = row?.messages ?? [];
+      const said = there.filter((item) => item.role !== 'system');
+      const kept = said.filter((item, at) => said[at + 1]?.role === 'assistant' && !seen.includes(said[at + 1].id));
+      const left = there.filter((item) => !seen.includes(item.id) || kept.includes(item));
+      this.rows.set(id, left.length > 0 ? { ...row!, messages: left, deletion: key } : { about: {}, messages: [], isDeleted: true, deletion: key });
     } else {
       const change = JSON.parse(String(init.body)) as ConversationChange;
       this.sent.push({ id, change });
@@ -57,14 +66,19 @@ export class FakeLibrary {
       if (!known && !change.is_whole) {
         return reply(404);
       }
-      const added = (change.messages ?? []) as { id: string }[];
+      const added = (change.messages ?? []) as Kept[];
       const before = known?.messages ?? [];
       const has = (list: { id: string }[], item: { id: string }) => list.some((other) => other.id === item.id);
-      const left = before.filter((item) => !change.removed?.includes(item.id) && (change.is_old || !has(added, item)));
+      const turns = added.filter((item) => item.role !== 'system');
+      const moved = turns.filter((item, at) =>
+        item.role === 'user' ? turns[at + 1]?.role === 'assistant' : turns[at - 1]?.role === 'user',
+      );
+      const left = before.filter((item) => !change.removed?.includes(item.id) && (change.is_old || !has(moved, item)));
       this.rows.set(id, {
         about: known && (change.is_old || !change.about) ? known.about : change.about!,
         messages: [...left, ...added.filter((item) => !has(left, item))],
         isDeleted: false,
+        deletion: row?.deletion,
       });
     }
     this.version += 1;

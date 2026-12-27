@@ -11,7 +11,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from tests.browser.chrome import Chrome, Page
+from tests.browser.chrome import Chrome, Page, wait_until
 from tests.browser.conftest import App
 from tests.pdf_fixtures import make_pdf
 
@@ -374,10 +374,7 @@ def test_two_windows_keep_what_both_ask(
             found = app.ask("GET", "/conversations")["conversations"]
             return found[0]["messages"] if found else []
 
-        end = time.monotonic() + 15
-        while len(kept()) < 6:
-            assert time.monotonic() < end, kept()
-            time.sleep(0.05)
+        wait_until(lambda: len(kept()) == 6, "both answers in the library")
         assert [message["role"] for message in kept()] == ["user", "assistant"] * 3
 
         # Deleted in one window and asked on in the other: Undo gives back all of it.
@@ -387,15 +384,47 @@ def test_two_windows_keep_what_both_ask(
         page.sees("Deleted “How often")
         other.call("Page.bringToFront")
         ask(other, "Is the belt wet?")
-        while len(kept()) < 8:
-            assert time.monotonic() < end, kept()
-            time.sleep(0.05)
+        wait_until(lambda: len(kept()) == 8, "the last answer in the library")
         page.call("Page.bringToFront")
         page.click("button", "Undo")
         page.sees("Is the belt wet?")
         assert len(kept()) == 8
         assert page.run("document.querySelectorAll('.recent-open').length") == 1
         assert other.errors == []
+
+
+def test_a_window_closed_after_a_deletion_does_not_delete_what_is_asked_later(
+    page: Page, chrome: Chrome, app: App, tmp_path: Path
+) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage")
+    with chrome.second_window() as other:
+        other.open(app.url)
+        other.click("button[aria-label^='Delete “How often']")
+        other.sees("Deleted “How often")  # Undo is still offered when it closes
+    page.call("Page.bringToFront")
+    ask(page, "What seals foam cups?")
+    page.sees("What seals foam cups?")
+    page.until(
+        "!document.body.innerText.includes('Searching') && !document.querySelector('.pending')"
+    )
+
+    def asked() -> list[str]:
+        found = app.ask("GET", "/conversations")["conversations"]
+        said = [message for item in found for message in item["messages"]]
+        return [message["content"] for message in said if message["role"] == "user"]
+
+    wait_until(lambda: "What seals foam cups?" in asked(), "the question in the library")
+    page.open(app.url)
+    page.until(
+        "JSON.parse(localStorage.getItem('rca-conversations')).deleted.length === 0"
+        " && document.querySelectorAll('.recent-open').length === 1"
+    )
+    assert "What seals foam cups?" in asked()
+    # "Deleted elsewhere", when it was asked before this window had looked at the list again.
+    page.errors = [error for error in page.errors if "404 (Not Found)" not in error]
 
 
 def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:
