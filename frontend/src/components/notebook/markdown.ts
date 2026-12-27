@@ -1,8 +1,9 @@
-import type { ApiNotebookItem } from '../../api/client';
+import type { ApiLinked, ApiNotebookItem, EntryKind } from '../../api/client';
 import type { Message } from '../../hooks/useChat';
 import { toMessages } from '../../hooks/savedConversations';
 import { citeText, MARKER_TOKEN, ownLabel, pagesLabel } from '../chat/citations';
 import { displayTitle } from '../chat/suggestions';
+import { type Entry, isEntry, linkKind, STATUS_WORDS } from '../entries/entries';
 import { toDay } from '../paper/paperWork';
 import { KINDS } from '../viewer/highlights';
 
@@ -92,12 +93,42 @@ function answerText(item: ApiNotebookItem): string[] {
   ];
 }
 
-/** Everything given, as one Markdown file: by paper, then the answers. `texts`: of notes that were
+function linkText(linked: ApiLinked): string {
+  const { text, titles, page, gone } = linked;
+  const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
+  const where = factsOf([text ? from && asWords(from) : '', page ? `p. ${page}` : '', gone && 'no longer in RCA']);
+  const words = linked.kind === 'highlight' ? `“${text.trim()}”` : text.trim() || from;
+  return `- ${linkKind(linked)}: ${asWords(words)}${where ? ` (${where})` : ''}`;
+}
+
+function entryText(item: Entry): string[] {
+  const { kind, status, title, text, at, rests_on: restsOn = [] } = item;
+  return [
+    `### ${asWords(title)}`,
+    `${factsOf([STATUS_WORDS[kind][status], isDay(at) && `written down on ${toDay(at)}`])}. ${tagsOf(item)}`.trim(),
+    closed(text),
+    restsOn.length > 0 ? `Rests on:
+
+${restsOn.map(linkText).join('\n')}` : '',
+  ];
+}
+
+const ENTRY_PARTS: [EntryKind, string][] = [
+  ['decision', 'Decisions'],
+  ['idea', 'Ideas'],
+  ['question', 'Questions'],
+];
+
+/** Everything given, as one Markdown file: what was decided and asked, by paper, then the answers. `texts`: of notes that were
  * added as files, by their source; the list has only a part of each. */
 export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string): string {
   const parts = ['# Research notebook', about];
   const papers = new Map<string, ApiNotebookItem[]>();
-  for (const item of items.filter(({ kind }) => kind !== 'answer')) {
+  for (const [kind, heading] of ENTRY_PARTS) {
+    const own = items.filter(isEntry).filter((item) => item.kind === kind);
+    parts.push(...(own.length > 0 ? [`## ${heading}`, ...own.flatMap(entryText)] : []));
+  }
+  for (const item of items.filter((one) => one.kind !== 'answer' && !isEntry(one))) {
     papers.set(item.sources[0], [...(papers.get(item.sources[0]) ?? []), item]);
   }
   for (const [, ofPaper] of papers) {

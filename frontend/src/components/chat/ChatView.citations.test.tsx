@@ -56,7 +56,7 @@ describe('Conversation-scoped citation state', () => {
       }),
     );
 
-    render(<AskPage />);
+    render(<AskPage />, { hasRouter: true });
 
     await user.click(screen.getByRole('button', { name: 'cite-conv-a' }));
     expect(openSource()).toContain('/src:conv-a/pdf');
@@ -83,7 +83,7 @@ describe('Conversation-scoped citation state', () => {
         activeConversationId: 'a',
       }),
     );
-    render(<AskPage />);
+    render(<AskPage />, { hasRouter: true });
     await user.click(screen.getByRole('button', { name: 'Full width' }));
     await user.click(screen.getByRole('button', { name: 'b' }));
     expect(screen.getByRole('button', { name: 'Full width' })).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('Conversation-scoped citation state', () => {
 
   it('keeps a closed source closed, and the same citation opens it again', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<AskPage />);
+    const { unmount } = render(<AskPage />, { hasRouter: true });
     expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
 
     const citation = screen.getByRole('button', { name: /^cite-/ });
@@ -106,7 +106,7 @@ describe('Conversation-scoped citation state', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     unmount();
-    render(<AskPage />); // a reload
+    render(<AskPage />, { hasRouter: true }); // a reload
     expect(screen.queryByRole('region', { name: 'Pages' })).not.toBeInTheDocument();
   });
 
@@ -122,7 +122,7 @@ describe('Conversation-scoped citation state', () => {
         activeConversationId: 'a',
       }),
     );
-    render(<AskPage />);
+    render(<AskPage />, { hasRouter: true });
     expect(openSource()).toContain('/src:pdf/gone/pdf');
 
     await user.click(screen.getByRole('button', { name: 'gone from the library' }));

@@ -1,40 +1,70 @@
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ApiNotebookItem, changeTags, errorText, removeSavedAnswer } from '../../api/client';
+import { type ApiLinked, type ApiNotebookItem, changeTags, errorText, removeSavedAnswer } from '../../api/client';
 import { refreshNotebook } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { AnswerBubble } from '../chat/AnswerBubble';
 import { displayTitle } from '../chat/suggestions';
+import { isEntry } from '../entries/entries';
+import { EntryItem } from '../entries/EntryItem';
+import { UsedIn } from '../entries/UsedIn';
+import { UseIn } from '../entries/UseIn';
 import { Icon } from '../Icon';
 import { toDay } from '../paper/paperWork';
 import { KINDS } from '../viewer/highlights';
 import type { OpenSource } from '../viewer/openPassage';
 import { isDay, toSaved } from './markdown';
-import { excerpt, withoutMarks } from './matches';
+import { Marked } from './Marked';
+import { withoutMarks } from './matches';
 
 type NotebookItemProps = {
   item: ApiNotebookItem;
   /** What is searched for, to be seen in it. */
   words: string;
   knownTags: string[];
-  /** Goes to where it was made; a saved answer opens here. */
+  /** The only one shown: open from the start. */
+  isAlone: boolean;
+  /** Goes to where it was made; a saved answer and an entry open here. */
   onOpen: () => void;
+  onOpenLinked: (linked: ApiLinked) => void;
+  onEdit: () => void;
   onOpenSource: OpenSource;
   onTag: (tag: string) => void;
   /** Why it did not open. */
   problem: string;
 };
 
-export function NotebookItem({ item, words, knownTags, onOpen, onOpenSource, onTag, problem }: NotebookItemProps) {
-  const [isWhole, setWhole] = useState(false);
+export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLinked, onEdit, onOpenSource, onTag, problem }: NotebookItemProps) {
+  const [isWhole, setWhole] = useState(isAlone);
   const { kind, highlight_kind, titles, page, at, question, about, note, text } = item;
   const isAnswer = kind === 'answer';
   const from = isAnswer
     ? titles.length > 1
       ? `${titles.length} sources`
       : displayTitle(titles[0] ?? '')
-    : displayTitle(titles[0]);
+    : displayTitle(titles[0] ?? '');
+  const usedIn = item.used_in ?? [];
+  const foot = (
+    <>
+      <p className="notebook-problem" role="status">
+        {problem}
+      </p>
+      <UsedIn entries={usedIn} />
+      <div className="notebook-foot">
+        <Tags item={item} knownTags={knownTags} onTag={onTag} />
+        <UseIn item={item.id} usedIn={usedIn.map(({ id }) => id)} />
+      </div>
+    </>
+  );
+  if (isEntry(item)) {
+    return (
+      <li className="notebook-item">
+        <EntryItem entry={item} isWhole={isWhole} onEdit={onEdit} onOpenLinked={onOpenLinked} onToggle={() => setWhole(!isWhole)} words={words} />
+        {foot}
+      </li>
+    );
+  }
   return (
     <li className="notebook-item">
       <button aria-expanded={isAnswer ? isWhole : undefined} className="notebook-open" onClick={isAnswer ? () => setWhole(!isWhole) : onOpen} type="button">
@@ -70,20 +100,8 @@ export function NotebookItem({ item, words, knownTags, onOpen, onOpenSource, onT
         ) : null}
       </button>
       {isWhole ? <SavedAnswer item={item} onOpenSource={onOpenSource} /> : null}
-      <p className="notebook-problem" role="status">
-        {problem}
-      </p>
-      <Tags item={item} knownTags={knownTags} onTag={onTag} />
+      {foot}
     </li>
-  );
-}
-
-type MarkedProps = { text: string; words: string; length: number; before?: number };
-
-/** The start of a text, or the part of it around the words searched for, with those marked. */
-export function Marked({ text, words, length, before }: MarkedProps) {
-  return excerpt(text, words, length, before).map(({ text: part, isMatch }, index) =>
-    isMatch ? <mark key={index}>{part}</mark> : part,
   );
 }
 

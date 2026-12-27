@@ -23,3 +23,12 @@ if (typeof window.localStorage?.clear !== 'function') {
 
 // jsdom has no layout, so it has no scrollIntoView; code that scrolls must not fail tests by it.
 Element.prototype.scrollIntoView ??= () => undefined;
+
+// Nor can it open a dialog over the page.
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+  this.querySelector<HTMLElement>('button, input, textarea')?.focus(); // as a browser does
+};
+HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+  this.open = false;
+};

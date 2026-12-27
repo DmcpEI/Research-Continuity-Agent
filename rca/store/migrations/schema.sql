@@ -79,8 +79,9 @@ CREATE TABLE IF NOT EXISTS messages (
     UNIQUE (conversation_id, id)
 );
 
--- What the user keeps that is not about one paper; now saved answers, each a copy that stays when
--- its conversation or its papers go (step 72a). `origin`: where it was saved from.
+-- What the user keeps that is not about one paper: saved answers, each a copy that stays when its
+-- conversation or its papers go (step 72a), and questions, ideas and decisions (step 72b).
+-- `origin`: where it was saved from. `updated_at`: when the words were last changed.
 CREATE TABLE IF NOT EXISTS entries (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -90,11 +91,23 @@ CREATE TABLE IF NOT EXISTS entries (
     sources TEXT NOT NULL DEFAULT '[]',
     body TEXT NOT NULL,
     origin TEXT UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT '', -- added in step 72b, with the next
+    updated_at TEXT
 );
 
--- `item`: "highlight:", "note:" (on a paper), "file:" (a note added as a file) or "answer:", and
--- its ID. `key`: the tag without capitals and accents.
+-- What a question, idea or decision rests on. `item`: as in `tags`, or "source:" (a paper or an
+-- experiment). `seen`: what it was when it was linked, for when it is gone.
+CREATE TABLE IF NOT EXISTS links (
+    entry TEXT NOT NULL,
+    item TEXT NOT NULL,
+    seen TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (entry, item)
+);
+
+-- `item`: "highlight:", "note:" (on a paper), "file:" (a note added as a file), "answer:" or
+-- "entry:" (a question, idea or decision), and its ID. `key`: the tag without capitals and accents.
 CREATE TABLE IF NOT EXISTS tags (
     item TEXT NOT NULL,
     key TEXT NOT NULL,
@@ -116,6 +129,10 @@ WHEN trim(new.notes, char(9, 10, 11, 12, 13, 32)) = '' BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS entries_tags AFTER DELETE ON entries BEGIN
     DELETE FROM tags WHERE item = 'answer:' || old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS entries_links AFTER DELETE ON entries BEGIN
+    DELETE FROM tags WHERE item = 'entry:' || old.id;
+    DELETE FROM links WHERE entry = old.id;
 END;
 CREATE TRIGGER IF NOT EXISTS notes_tags AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
     DELETE FROM tags WHERE item = 'file:' || old.id;

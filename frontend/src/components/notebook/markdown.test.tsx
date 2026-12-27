@@ -125,4 +125,39 @@ describe('The notebook as a Markdown file', () => {
     const file: ApiNotebookItem = { ...highlight('a part'), id: 'file:src:note/n', kind: 'note', sources: ['src:note/n'], titles: ['Week'] };
     expect(toMarkdown([file], { 'src:note/n': 'All of the week.' }, 'About.')).toContain('All of the week.');
   });
+
+  it('has what was decided and asked first, with what each rests on', () => {
+    const own = { sources: [], titles: [], tags: [], at: '2026-12-27T10:00:00+00:00', updated_at: 'v1' };
+    const paper = { sources: ['src:pdf/a'], titles: ['Bag_All_You_Need'] };
+    const decision: ApiNotebookItem = {
+      ...own,
+      id: 'entry:d',
+      kind: 'decision',
+      title: '# Use *512* px',
+      text: 'Because:\n\n```\nleft open',
+      status: 'done',
+      tags: ['Chapter 3'],
+      rests_on: [
+        { ...paper, id: 'source:src:pdf/a', kind: 'paper', text: '' },
+        { ...paper, id: 'highlight:h', kind: 'highlight', highlight_kind: 'result', text: 'We won 9 * 3 of _ten_.', page: 3, gone: true },
+        { id: 'entry:q', kind: 'question', text: 'Which size?', sources: [], titles: [] },
+      ],
+    };
+    const question: ApiNotebookItem = { ...own, id: 'entry:q', kind: 'question', title: 'Which size?', text: '', status: 'open', rests_on: [] };
+    const page = read(toMarkdown([question, highlight('quoted'), decision], {}, 'About.'));
+    expect([...page.querySelectorAll('h2, h3')].map((heading) => heading.textContent)).toEqual([
+      'Decisions',
+      '# Use *512* px',
+      'Questions',
+      'Which size?',
+      'Bag All You Need',
+    ]);
+    expect([...page.querySelectorAll('li')].map((line) => line.textContent)).toEqual([
+      'Paper: Bag All You Need',
+      'Result: “We won 9 * 3 of _ten_.” (Bag All You Need, p. 3, no longer in RCA)',
+      'Question: Which size?',
+    ]);
+    expect(page.textContent).toContain(`Decided, written down on ${toDay('2026-12-27T10:00:00+00:00')}. Tags: Chapter 3`);
+    expect(quotes(page)).toEqual(['quoted']);
+  });
 });

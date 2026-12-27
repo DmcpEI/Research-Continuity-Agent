@@ -165,7 +165,7 @@ def test_filters_and_pages(library, book) -> None:  # noqa: F811
     parts = [book(start=start, limit=2) for start in (0, 2, 4)]
     assert [ids(part) for part in parts] == [[answer, f"note:{two}"], [marked], []]
     assert {part["total"] for part in parts} == {3}
-    for wrong in ({"kind": "idea"}, {"start": -1}, {"limit": 0}):
+    for wrong in ({"kind": "plan"}, {"status": "maybe"}, {"start": -1}, {"limit": 0}):
         assert library.client.get("/notebook", params=wrong).status_code == 422
 
 

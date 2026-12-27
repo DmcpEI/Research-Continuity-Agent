@@ -80,6 +80,14 @@ export const withChange = (id: string, change: Partial<ApiHighlight>) => (now: A
 
 export const withoutHighlight = (id: string) => (now: ApiHighlight[]) => now.filter((highlight) => highlight.id !== id);
 
+/** Asks before something goes that cannot be marked again. */
+export function mayRemove(note: string, usedIn: number): boolean {
+  const hasNote = note.trim() !== '';
+  const question = hasNote ? 'Remove this highlight and your note on it?' : 'Remove this highlight?';
+  const lost = usedIn > 0 ? ' What you use it in keeps its words, but no longer leads to the paper.' : '';
+  return (!hasNote && !lost) || window.confirm(question + lost);
+}
+
 export const noteKey = (id?: string) => `highlight ${id}`;
 
 /** The note of a highlight, for useNotes. */

@@ -1,7 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../Icon';
-import { Marked } from '../notebook/NotebookItem';
+import { Marked } from '../notebook/Marked';
 import { toSearched, toWords } from '../notebook/matches';
 import { type Conversation, type Conversations, nameOf } from '../../hooks/useConversations';
 import { showQuestion } from '../../hooks/useChatLinks';

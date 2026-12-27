@@ -30,6 +30,11 @@ export default function App() {
   if (pathname === '/library') {
     lastPaper.current = new URLSearchParams(search).get('paper') || null;
   }
+  // The same for the one thing shown in the notebook.
+  const lastItem = useRef<string | null>(null);
+  if (pathname === '/notebook') {
+    lastItem.current = new URLSearchParams(search).get('item') || null;
+  }
   const openPaper = useCallback((id: string | null) => navigate(toLibrary(id)), [navigate]);
   const [pickerOpen, setPickerOpen] = useState(false);
   // A task can be refused after the user has gone to another page: that page's list stays shut.
@@ -95,7 +100,7 @@ export default function App() {
           />
         </div>
         <div className="page" hidden={pathname !== '/notebook'}>
-          <Notebook isOpen={pathname === '/notebook'} onOpenPaper={openPaper} />
+          <Notebook isOpen={pathname === '/notebook'} itemId={lastItem.current} onOpenPaper={openPaper} />
         </div>
         <div className="page" hidden={pathname !== '/agent'}>
           <Tasks onModelRefused={openPicker} />

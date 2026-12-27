@@ -171,14 +171,19 @@ What it finds shows the words around the first match under the name, and opens a
 
 ### Notebook
 
-- One list, newest first: highlights, notes, saved answers. An entry says its kind in words, its source, page and day, then the words
+- One list, newest first: highlights, notes, saved answers, and questions, ideas and decisions. An entry says its kind in words, its source, page and day, then the words
   themselves: a paper's in the quote typeface, the reader's own in that of the app. The whole entry is the button.
 - Find, Kind, Source and Tag stand in one row and act at once. The words looked for are marked, and a long text shows the part they are in.
   "Nothing matches" comes with "Show all"; an empty notebook says how something gets into it.
 - A highlight or a note file opens in the panel at the right, a note on a paper opens the paper's page, a saved answer opens in its place in
   the list. What cannot be opened says why, under that entry.
 - "Save" under an answer is a bookmark beside "Copy", filled when saved; pressed again it takes the answer out, and asks first only
-  when it has tags.
+  when it has tags or is used somewhere.
+- A question, idea or decision opens in the list: its details, "Rests on" with a line for each thing (a click opens it, the cross takes it
+  off), status, Edit and Remove. What is gone is a line without a button. "Used in" is the way back, wherever the thing is shown.
+- "Use in…" opens under the thing itself: one field that finds an entry or names a new one, and a button for each kind.
+- An entry is written in a dialog over the page, so that no search or filter can take the form away. Escape asks when something was written.
+  Shown alone (`/notebook?item=`), an entry is open and the filters are away; "Show all" leads back to the list as it was.
 
 ### Settings
 

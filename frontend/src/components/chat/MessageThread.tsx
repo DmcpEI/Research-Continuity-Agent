@@ -42,6 +42,7 @@ type MessageThreadProps = {
   /** The answers that are in the notebook. */
   savedIds?: ReadonlySet<string>;
   onToggleSaved?: (answerId: string) => Promise<void>;
+  onKeepAnswer?: (answerId: string) => Promise<string>;
   // A problem the reader should know about, shown above the question box.
   notice?: string | null;
   // While a question runs: the server's current step, when it was sent, and how to stop it.
@@ -135,6 +136,7 @@ export function MessageThread({
   onSearchAll,
   savedIds,
   onToggleSaved,
+  onKeepAnswer,
   notice = null,
   stage = null,
   startedAt = null,
@@ -295,6 +297,7 @@ export function MessageThread({
                   onCitationClick={onCitationClick}
                   onShowPassages={onShowPassages}
                   isSaved={savedIds?.has(message.id)}
+                  onKeep={onKeepAnswer}
                   onToggleSaved={onToggleSaved}
                   onRetry={message.id === retryId ? () => onRetry?.(message.id) : undefined}
                   trace={message.trace ?? null}

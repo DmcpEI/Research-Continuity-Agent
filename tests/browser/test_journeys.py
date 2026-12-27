@@ -542,6 +542,55 @@ def test_what_was_kept_is_found_again_in_the_notebook(page: Page, app: App, tmp_
     page.sees("This source is no longer in your library.")
 
 
+def test_a_decision_leads_to_what_it_rests_on_and_back(
+    page: Page, app: App, tmp_path: Path
+) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage from 1 paper.")
+    page.click(".answer-foot button", "Use in…")
+    page.call("Input.insertText", text="Seal porous boxes twice")
+    page.click(".use-in button", "New decision")
+    page.sees("Used in “Seal porous boxes twice”.")
+    page.until("document.querySelector(\".save-button[aria-pressed='true']\") !== null")
+
+    # A highlight, linked from its card in the paper.
+    (source,) = app.ask("GET", "/sources")
+    place = {"first_page": 2, "first_word": 0, "last_page": 2, "last_word": 9}
+    words = {"source_id": source["id"], "kind": "result", "place": place, "text": FACT}
+    app.ask("POST", "/highlights", words)
+    page.click("nav a", "Library")
+    page.click(".library-list button", "bagger")
+    page.click(".paper-highlights button", FACT)
+    page.click(".highlight-card button", "Use in…")
+    page.call("Input.insertText", text="porous")
+    page.click(".highlight-card .use-in button", "Seal porous boxes twice")
+    page.until("document.querySelector('.highlight-card .used-in') !== null")
+
+    # Back from the paper, and from there to each of the two.
+    page.click("[aria-labelledby=paper-entries] .paper-questions button", "Seal porous boxes twice")
+    page.sees("1 of 3 entries")
+    page.sees("To decide")
+    assert page.run("document.querySelectorAll('.entry-links li').length") == 2
+    page.click(".entry-links button", FACT)
+    page.until("document.querySelectorAll('.source-panel .page-highlight.is-result').length > 0")
+    page.click(".entry-links button", "How often does the bagger")
+    page.sees("Answered by")
+
+    # Words written in the form are not lost to Escape, and the paper can go without the decision.
+    page.click(".used-in button", "Seal porous boxes twice")
+    page.click(".entry-opened button", "Edit")
+    page.call("Input.insertText", text=", once each side")
+    page.press("Enter")
+    page.until("document.querySelector('dialog') === null")
+    page.sees("Seal porous boxes twice, once each side")
+    app.ask("DELETE", f"/sources/{source['id']}")
+    page.run("location.reload()")
+    page.sees("no longer there")
+    page.sees(FACT)
+
+
 def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:
     page.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(tmp_path / "down"))
     add(page, tmp_path, "log.md", "The belt is fast.")

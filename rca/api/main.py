@@ -64,7 +64,14 @@ from rca.store.conversations import (
     UnknownConversationError,
 )
 from rca.store.graph_store import GraphStore, NotesChangedError
-from rca.store.notebook import Kind, NotebookStore, UnknownItemError
+from rca.store.notebook import (
+    EntryChangedError,
+    EntryKind,
+    Kind,
+    NotebookStore,
+    Status,
+    UnknownItemError,
+)
 from rca.store.vector_store import VectorStore, backend_status
 
 logger = logging.getLogger(__name__)
@@ -203,6 +210,41 @@ class SavedAnswer(BaseModel):
     conversation_id: str = Field(min_length=1, max_length=200)
     question: KeptMessage | None = None
     answer: KeptMessage
+
+
+ItemId = Annotated[str, Field(min_length=1, max_length=500)]
+EntryTitle = Annotated[str, Field(min_length=1, max_length=500)]
+EntryText = Annotated[str, Field(max_length=20_000)]
+
+
+class NewEntry(BaseModel):
+    """A question, an idea or a decision, and what it rests on (step 72b)."""
+
+    kind: EntryKind
+    title: EntryTitle
+    text: EntryText = ""
+    status: Status = "open"
+    links: list[ItemId] = Field(default_factory=list, max_length=200)
+
+    _whole = field_validator("title", "text", mode="before")(_whole_characters)
+
+
+class EntryChange(BaseModel):
+    """What changes in an entry; `seen`: the `updated_at` with which its words were read."""
+
+    kind: EntryKind | None = None
+    title: EntryTitle | None = None
+    text: EntryText | None = None
+    status: Status | None = None
+    seen: str | None = None
+
+    _whole = field_validator("title", "text", mode="before")(_whole_characters)
+
+
+class LinksChange(BaseModel):
+    entry: ItemId
+    add: list[ItemId] = Field(default_factory=list, max_length=200)
+    remove: list[ItemId] = Field(default_factory=list, max_length=200)
 
 
 class TagsChange(BaseModel):
@@ -1282,11 +1324,60 @@ def create_app(
         kind: Kind | None = None,
         source_id: str | None = None,
         tag: str | None = None,
+        status: Status | None = None,
+        item: str | None = None,
         start: int = Query(default=0, ge=0),
         limit: int = Query(default=50, ge=1, le=100_000),
     ) -> dict[str, Any]:
-        """Highlights, notes and saved answers that hold every word of `q`, newest first."""
-        return notebook.find(q, kind=kind, source_id=source_id, tag=tag, start=start, limit=limit)
+        """All that is kept and holds every word of `q`, newest first; `item`: only that one."""
+        return notebook.find(
+            q,
+            kind=kind,
+            source_id=source_id,
+            tag=tag,
+            status=status,
+            item_id=item,
+            start=start,
+            limit=limit,
+        )
+
+    @contextmanager
+    def entry_errors() -> Iterator[None]:
+        try:
+            yield
+        except UnknownItemError as exc:
+            what = "This" if exc.args[0].startswith("entry:") else "What you chose"
+            detail = f"{what} is no longer in your notebook or library."
+            raise HTTPException(status_code=404, detail=detail) from exc
+        except EntryChangedError as exc:
+            detail = "This was changed in another window."
+            raise HTTPException(status_code=409, detail=detail) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.post("/notebook/entries")
+    def add_entry(new: NewEntry) -> dict[str, str]:
+        with entry_errors():
+            return {"id": notebook.add_entry(new.kind, new.title, new.text, new.status, new.links)}
+
+    @router.patch("/notebook/entries/{item_id}")
+    def change_entry(item_id: str, change: EntryChange) -> dict[str, str]:
+        values = change.model_dump(exclude_none=True)
+        with entry_errors():
+            notebook.change_entry(item_id, **values)
+        return {"id": item_id}
+
+    @router.delete("/notebook/entries/{item_id}")
+    def remove_entry(item_id: str) -> dict[str, str]:
+        """Also fine when it is gone already: two windows can remove the same one."""
+        notebook.remove_entry(item_id)
+        return {"id": item_id}
+
+    @router.patch("/notebook/links")
+    def change_links(change: LinksChange) -> dict[str, str]:
+        with entry_errors():
+            notebook.change_links(change.entry, change.add, change.remove)
+        return {"id": change.entry}
 
     @router.get("/notebook/answers")
     def get_saved_answers() -> dict[str, Any]:

@@ -1,10 +1,12 @@
 import { type FocusEvent, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ApiHighlight, type ApiNotebookItem, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
+import { type ApiHighlight, type ApiLinked, type ApiNotebookItem, type EntryStatus, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
 import { download } from '../../download';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
+import { type Entry, isEntry, useShowInNotebook } from '../entries/entries';
+import { EntryDialog } from '../entries/EntryDialog';
 import { Icon } from '../Icon';
 import { toDay } from '../paper/paperWork';
 import { highlightsKey } from '../viewer/highlights';
@@ -14,6 +16,10 @@ import { NotebookItem } from './NotebookItem';
 import { toMarkdown } from './markdown';
 
 const KIND_OPTIONS: Record<NotebookKind, string> = {
+  entry: 'Questions, ideas, decisions',
+  question: 'Questions',
+  idea: 'Ideas',
+  decision: 'Decisions',
   highlight: 'Highlights',
   important: 'Highlights: important',
   method: 'Highlights: method',
@@ -23,22 +29,35 @@ const KIND_OPTIONS: Record<NotebookKind, string> = {
   answer: 'Saved answers',
 };
 
-const NO_FILTERS: NotebookFilters = { q: '', kind: '', source_id: '', tag: '' };
+const ENTRY_OPTIONS = ['entry', 'question', 'idea', 'decision'];
+const STATUS_OPTIONS: [EntryStatus, string][] = [
+  ['open', 'Open'],
+  ['done', 'Done'],
+  ['dropped', 'Dropped'],
+];
+
+const NO_FILTERS: NotebookFilters = { q: '', kind: '', status: '', source_id: '', tag: '' };
 const PAGE = 50;
 const ALL = 100_000; // the most the server gives at once
 
 type Opened = { sourceId: string; title: string; passage?: OpenPassage; mark?: ApiHighlight };
 
-type NotebookViewProps = { isOpen: boolean; onOpenPaper: (sourceId: string) => void };
+type NotebookViewProps = {
+  isOpen: boolean;
+  /** The one thing to show, instead of the list. */
+  itemId: string | null;
+  onOpenPaper: (sourceId: string) => void;
+};
 
 /** Everything the user keeps, from every paper and conversation, to be found by what it says. */
-export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
+export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps) {
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [shown, setShown] = useState(PAGE);
-  const { data, isError, error, refetch } = useQuery({
-    queryKey: ['notebook', filters, shown],
-    queryFn: () => getNotebook(filters, shown),
+  const show = useShowInNotebook();
+  const { data, isError, error, refetch, isPlaceholderData } = useQuery({
+    queryKey: ['notebook', itemId ?? filters, shown],
+    queryFn: () => getNotebook(itemId ? { item: itemId } : filters, shown),
     enabled: isOpen,
     gcTime: 10_000, // each letter typed is another list
     placeholderData: keepPreviousData,
@@ -49,6 +68,10 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
   const [problem, setProblem] = useState<{ itemId: string; text: string } | null>(null);
   const press = useRef(0);
   const { papers = [], tags = [] } = data ?? {};
+  const isAlone = itemId !== null && !isPlaceholderData;
+  const [written, setWritten] = useState<{ entry?: Entry } | null>(null);
+  // As the list has it now: another window may have changed it since.
+  const writtenNow = data?.items.filter(isEntry).find(({ id }) => id === written?.entry?.id) ?? written?.entry;
 
   // A button can go with what it did, or with its entry, and the focus with it. It then goes to the
   // entry that stands there now, else to the search field.
@@ -88,7 +111,8 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
     setOpened({ sourceId, title: displayTitle(source?.title ?? '') || sourceId, passage });
   };
 
-  const openHighlight = async (item: ApiNotebookItem) => {
+  /** `at`: the entry it was opened from, which says so when it cannot be. */
+  const openHighlight = async (item: Pick<ApiLinked, 'id' | 'sources' | 'titles'>, at = item.id) => {
     const [sourceId] = item.sources;
     press.current += 1;
     const own = press.current; // another one can be pressed while a long paper is read
@@ -119,7 +143,20 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
     if ('mark' in found) {
       setOpened({ sourceId, title: displayTitle(item.titles[0]), mark: found.mark });
     } else {
-      setProblem({ itemId: item.id, text: found.text });
+      setProblem({ itemId: at, text: found.text });
+    }
+  };
+
+  const openLinked = (at: string, linked: ApiLinked) => {
+    const [sourceId] = linked.sources;
+    if (linked.kind === 'highlight') {
+      void openHighlight(linked, at);
+    } else if (linked.id.startsWith('file:') || linked.kind === 'experiment') {
+      openSource(at, sourceId);
+    } else if (linked.id.startsWith('note:') || linked.kind === 'paper') {
+      onOpenPaper(sourceId);
+    } else {
+      show(linked.id);
     }
   };
 
@@ -137,18 +174,19 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
 
   const exportAll = useMutation({
     mutationFn: async () => {
-      const { items } = await getNotebook(filters, ALL);
+      const { items } = await getNotebook(itemId ? { item: itemId } : filters, ALL);
       const files = items.filter(({ id }) => id.startsWith('file:')).map(({ sources: [id] }) => id);
       const texts: Record<string, string> = {};
       for (const id of files) {
         texts[id] = (await getSourceText(id)).text;
       }
-      const chosen = [
+      const chosen = (itemId ? [] : [
         filters.q.trim() && `with “${filters.q.trim()}”`,
         filters.kind && KIND_OPTIONS[filters.kind].toLowerCase(),
+        STATUS_OPTIONS.find(([status]) => status === filters.status)?.[1].toLowerCase(),
         filters.source_id && `from “${displayTitle(papers.find(({ id }) => id === filters.source_id)?.title ?? '')}”`,
         filters.tag && `tagged “${filters.tag}”`,
-      ].filter(Boolean);
+      ]).filter(Boolean);
       const about = `Exported from RCA on ${toDay(new Date())}: ${count(items.length)}${chosen.length > 0 ? `, only ${chosen.join(', ')}` : ''}.`;
       const now = new Date();
       const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
@@ -162,6 +200,9 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
         <header className="library-header">
           <h1>Notebook</h1>
           <div className="library-add">
+            <button className="main-button" onClick={() => setWritten({})} type="button">
+              New entry
+            </button>
             <button
               className="plain-button"
               disabled={!data || data.total === 0 || exportAll.isPending}
@@ -177,7 +218,7 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
           <p className="library-problem" role="alert">{`Not exported: ${errorText(exportAll.error)}`}</p>
         ) : null}
 
-        {isFiltered || (data && data.kept > 0) ? (
+        {itemId === null && (isFiltered || (data && data.kept > 0)) ? (
           <div className="library-bar notebook-bar">
             <label className="library-find">
               Find
@@ -191,10 +232,18 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
             </label>
             <Choice
               label="Kind"
-              onChange={(kind) => change({ kind: kind as NotebookKind | '' })}
+              onChange={(kind) => change({ kind: kind as NotebookKind | '', status: ENTRY_OPTIONS.includes(kind) ? filters.status : '' })}
               options={Object.entries(KIND_OPTIONS)}
               value={filters.kind}
             />
+            {ENTRY_OPTIONS.includes(filters.kind) ? (
+              <Choice
+                label="Status"
+                onChange={(status) => change({ status: status as EntryStatus | '' })}
+                options={STATUS_OPTIONS}
+                value={filters.status}
+              />
+            ) : null}
             <Choice
               label="Source"
               onChange={(source_id) => change({ source_id })}
@@ -224,15 +273,15 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
           {!data && !isError ? <p className="library-empty">Loading your notebook…</p> : null}
           {data?.kept === 0 ? (
             <p className="library-empty">
-              Nothing here yet. Select words in a paper and press Highlight, write notes on a paper’s page, or press Save
-              under an answer.
+              Nothing here yet. Select words in a paper and press Highlight, write notes on a paper’s page, press Save under an
+              answer, or write down a question, an idea or a decision with New entry.
             </p>
           ) : null}
           {data && data.kept > 0 ? (
             <p className="notebook-count" role="status">
-              {data.total === 0 ? 'Nothing matches.' : isFiltered ? `${data.total} of ${count(data.kept)}` : count(data.kept)}
-              {isFiltered ? (
-                <button className="text-button" onClick={() => change(NO_FILTERS)} type="button">
+              {data.total === 0 ? (isAlone ? 'This is no longer in your notebook.' : 'Nothing matches.') : isFiltered || isAlone ? `${data.total} of ${count(data.kept)}` : count(data.kept)}
+              {isFiltered || isAlone ? (
+                <button className="text-button" onClick={() => (isAlone ? show(null) : change(NO_FILTERS))} type="button">
                   Show all
                 </button>
               ) : null}
@@ -242,14 +291,22 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
             <ul className="notebook-items" ref={list}>
               {data.items.map((item) => (
                 <NotebookItem
+                  isAlone={isAlone}
                   item={item}
-                  key={item.id}
+                  key={isAlone ? `only ${item.id}` : item.id}
                   knownTags={tags.map(({ name }) => name)}
+                  onEdit={() => isEntry(item) && setWritten({ entry: item })}
                   onOpen={() => open(item)}
+                  onOpenLinked={(linked) => openLinked(item.id, linked)}
                   onOpenSource={(sourceId, passage) => openSource(item.id, sourceId, passage)}
-                  onTag={(tag) => change({ tag })}
+                  onTag={(tag) => {
+                    change({ tag });
+                    if (itemId !== null) {
+                      show(null);
+                    }
+                  }}
                   problem={problem?.itemId === item.id ? problem.text : ''}
-                  words={filters.q}
+                  words={isAlone ? '' : filters.q}
                 />
               ))}
             </ul>
@@ -268,6 +325,18 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
           ) : null}
         </div>
       </section>
+      {written ? (
+        <EntryDialog
+          entry={writtenNow}
+          onClose={() => setWritten(null)}
+          onSaved={(id) => {
+            setWritten(null);
+            if (!written.entry) {
+              show(id); // open, to say what it rests on
+            }
+          }}
+        />
+      ) : null}
       {opened ? <OpenedSource onClose={() => setOpened(null)} onOpenPaper={onOpenPaper} opened={opened} /> : null}
     </div>
   );

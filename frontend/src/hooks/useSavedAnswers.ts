@@ -16,6 +16,24 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
   const own = useMemo(() => data?.filter((answer) => answer.conversation_id === conversationId) ?? [], [conversationId, data]);
   const savedIds = useMemo(() => new Set(own.map(({ message_id }) => message_id)), [own]);
 
+  /** Its ID in the notebook; saved before or not. */
+  const keep = useCallback(
+    async (answerId: string): Promise<string> => {
+      const at = messages?.findIndex(({ id }) => id === answerId) ?? -1;
+      if (!messages || at < 0) {
+        throw new Error('This answer is no longer here.');
+      }
+      const question = messages.slice(0, at).reverse().find(({ role }) => role !== 'system');
+      const { id } = await saveAnswer({
+        conversation_id: conversationId,
+        question: question?.role === 'user' ? question : null,
+        answer: messages[at],
+      });
+      return id;
+    },
+    [conversationId, messages],
+  );
+
   const toggleSaved = useCallback(
     async (answerId: string) => {
       const isShownSaved = own.some(({ message_id }) => message_id === answerId);
@@ -25,23 +43,19 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
             (one) => one.conversation_id === conversationId && one.message_id === answerId,
           )
         : undefined;
-      const at = messages?.findIndex(({ id }) => id === answerId) ?? -1;
       if (saved) {
-        if (saved.has_tags && !window.confirm('Take this answer and its tags out of your notebook?')) {
+        const question = saved.has_tags ? 'Take this answer and its tags out of your notebook?' : 'Take this answer out of your notebook?';
+        const lost = saved.is_used ? ' What you use it in keeps only its question.' : '';
+        if ((saved.has_tags || lost) && !window.confirm(question + lost)) {
           return;
         }
         await removeSavedAnswer(saved.id);
-      } else if (!isShownSaved && messages && at >= 0) {
-        const question = messages.slice(0, at).reverse().find(({ role }) => role !== 'system');
-        await saveAnswer({
-          conversation_id: conversationId,
-          question: question?.role === 'user' ? question : null,
-          answer: messages[at],
-        });
+      } else if (!isShownSaved) {
+        await keep(answerId);
       }
       await refreshNotebook(queryClient);
     },
-    [conversationId, messages, own, queryClient],
+    [conversationId, keep, own, queryClient],
   );
-  return { savedIds, toggleSaved };
+  return { savedIds, toggleSaved, keep };
 }

@@ -14,6 +14,8 @@ A paper opens on its own page, with its reading status, your notes, the question
 
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
+Your own questions, ideas and decisions are written down there too, each with a status and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper.
+
 Earlier questions are in the sidebar: "Find" looks through what you asked and what was answered, and each can have a name of your own.
 
 <sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) (CC BY 4.0), one of the demo papers.</sub>

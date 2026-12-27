@@ -64,6 +64,12 @@ class GraphStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    # Not in the tables of a library made by an earlier version.
+    _ADDED_COLUMNS = (
+        ("paper_work", "notes_at", "TEXT"),  # step 72a
+        ("entries", "status", "TEXT NOT NULL DEFAULT ''"),  # step 72b
+        ("entries", "updated_at", "TEXT"),
+    )
     _FTS_OBJECTS = ("nodes_fts", "nodes_ai", "nodes_ad", "nodes_au")
 
     def create_schema(self) -> None:
@@ -76,10 +82,12 @@ class GraphStore:
                 )
             }
             connection.executescript(schema_sql)
-            columns = {row["name"] for row in connection.execute("PRAGMA table_info(paper_work)")}
-            if "notes_at" not in columns:  # a library from before step 72a
+            for table, column, as_what in self._ADDED_COLUMNS:
+                rows = connection.execute(f"PRAGMA table_info({table})")
+                if column in {row["name"] for row in rows}:
+                    continue
                 try:
-                    connection.execute("ALTER TABLE paper_work ADD COLUMN notes_at TEXT")
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {as_what}")
                 except sqlite3.OperationalError as exc:
                     if "duplicate column" not in str(exc):  # another process added it just now
                         raise

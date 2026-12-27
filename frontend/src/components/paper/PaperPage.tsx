@@ -8,6 +8,8 @@ import {
   getPaperWork,
   type ReadingStatus,
 } from '../../api/client';
+import { ENTRY_KINDS, STATUS_WORDS, useEntriesOn, useShowInNotebook } from '../entries/entries';
+import { UseIn } from '../entries/UseIn';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { useIsWide } from '../../hooks/useIsWide';
 import { Icon } from '../Icon';
@@ -177,6 +179,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
             sourceId={id}
             title={title}
           />
+          <Entries sourceId={id} />
           <Questions
             onOpen={({ conversationId, messageId }) => openQuestion(conversationId, messageId)}
             questions={questionsAbout(id, chats.conversations, chats.messagesByConversation)}
@@ -221,6 +224,44 @@ function Notes({ sourceId }: { sourceId: string }) {
       <div className="paper-notes-foot" id="paper-notes-help">
         <span>Kept in your library. Answers can use them, marked as yours.</span>
         <NotesState {...notes} />
+      </div>
+    </section>
+  );
+}
+
+/** The way back from a paper: what rests on it, on words of it or on what cites it. */
+function Entries({ sourceId }: { sourceId: string }) {
+  const show = useShowInNotebook();
+  const { data: entries, isError, refetch } = useEntriesOn(sourceId);
+  const item = `source:${sourceId}`;
+  return (
+    <section aria-labelledby="paper-entries">
+      <h2 id="paper-entries">Used in</h2>
+      {isError ? (
+        <p className="library-problem" role="alert">
+          What you use this paper in could not be loaded.{' '}
+          <button className="plain-button" onClick={() => void refetch()} type="button">
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {entries?.length === 0 ? (
+        <p className="paper-empty">Nothing yet. Questions, ideas and decisions of yours that rest on this paper are listed here.</p>
+      ) : null}
+      {entries && entries.length > 0 ? (
+        <ul className="paper-questions">
+          {entries.map(({ id, kind, status, title }) => (
+            <li key={id}>
+              <button onClick={() => show(id)} type="button">
+                <span>{title}</span>
+                <small>{`${ENTRY_KINDS[kind]}, ${STATUS_WORDS[kind][status].toLowerCase()}`}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="paper-use">
+        <UseIn item={item} usedIn={entries?.filter(({ rests_on: links }) => links?.some(({ id }) => id === item)).map(({ id }) => id)} />
       </div>
     </section>
   );

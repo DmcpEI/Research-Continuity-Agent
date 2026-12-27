@@ -1,4 +1,5 @@
-"""What the user keeps, from everywhere in one list: highlights, notes and saved answers (72a)."""
+"""What the user keeps, from everywhere in one list: highlights, notes and saved answers (72a),
+and questions, ideas and decisions with what they rest on (72b)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any, Literal
@@ -15,8 +16,13 @@ from uuid import uuid4
 
 from rca.retrieval.own_notes import source_of
 
-# "highlight" is all four kinds of it.
-Kind = Literal["highlight", "important", "method", "result", "limitation", "note", "answer"]
+EntryKind = Literal["question", "idea", "decision"]
+Status = Literal["open", "done", "dropped"]
+# "highlight" is all four kinds of it, "entry" all three.
+Kind = Literal[
+    "highlight", "important", "method", "result", "limitation", "note", "answer",
+    "entry", "question", "idea", "decision",
+]  # fmt: skip
 
 # "[[1]]", "[[chk:pdf/a:0001]]" and "[src:pdf/a]" in an answer point at passages; nobody reads them.
 _MARKER = re.compile(r"\s*(?:\[\[[^\[\]]*\]\]|\[(?:src|chk):[^\[\]\s]+\])")
@@ -25,10 +31,15 @@ _CUT_WORD = re.compile(r"(?<=\w)[-\u00ad\u2010]\s+(?=\w)")
 # Accents, and the hyphen that is only seen where a line ends.
 _UNSEEN = re.compile("[\u0300-\u036f\u00ad]")
 _TAG_LENGTH = 60
+_SEEN_LENGTH = 1000  # of what a link points at
 
 
 class UnknownItemError(LookupError):
     """There is no such thing in the notebook, or it was removed."""
+
+
+class EntryChangedError(Exception):
+    """Its words were changed since they were read: saving now would lose those."""
 
 
 def folded(text: str) -> str:
@@ -51,6 +62,13 @@ def _searched(text: str) -> str:
 def _whole(text: str) -> str:
     """Half an emoji, where a passage was cut, could be kept but the list not be sent."""
     return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def _one_line(text: str) -> str:
+    line = " ".join(_whole(text).split())
+    if not line:
+        raise ValueError("Say in a few words what it is.")
+    return line
 
 
 def _as_json(value: object) -> str:
@@ -153,6 +171,25 @@ class NotebookStore:
                 about=row["about"],
                 text=row["text"],
             )
+        for row in connection.execute(
+            "SELECT id, kind, title, text, status, created_at, updated_at FROM entries "
+            "WHERE kind <> 'answer'"
+        ):
+            add(
+                f"entry:{row['id']}",
+                row["kind"],
+                row["created_at"],
+                [],
+                title=row["title"],
+                text=row["text"],
+                status=row["status"],
+                updated_at=row["updated_at"],
+            )
+        links = connection.execute("SELECT entry, item FROM links ORDER BY rowid")
+        rests_on: dict[str, list[str]] = {}
+        for entry, item_id in links:
+            rests_on.setdefault(f"entry:{entry}", []).append(item_id)
+        self._add_sources(items, rests_on)
         # The title a source has now, also for what was saved when it had another.
         cited = json.dumps(list({source for item in items for source in item["sources"]}))
         titles |= dict(
@@ -165,10 +202,85 @@ class NotebookStore:
             tags.setdefault(item_id, []).append(tag)
         for item in items:
             item["tags"] = tags.get(item["id"], [])
+            # A paper that is linked can be gone; one that an answer cites has its title kept.
+            item["sources"] = [source for source in item["sources"] if source in titles]
             item["titles"] = [titles[source] for source in item["sources"]]
         # Notes from before their date was kept come last.
         items.sort(key=lambda item: (item["at"] or "", item["id"]), reverse=True)
         return items
+
+    @staticmethod
+    def _add_sources(items: Iterable[dict[str, Any]], rests_on: dict[str, list[str]]) -> None:
+        """Gives each entry the sources of all it rests on, through other entries too."""
+        of = {item["id"]: item["sources"] for item in items}
+        for entry in rests_on.keys() & of.keys():
+            found: dict[str, None] = {}
+            seen = {entry}
+            to_read = [entry]
+            while to_read:  # entries can rest on each other
+                for item_id in rests_on.get(to_read.pop(0), []):
+                    if item_id.startswith("source:"):
+                        found[item_id.removeprefix("source:")] = None
+                    elif item_id.startswith("entry:") and item_id not in seen:
+                        seen.add(item_id)
+                        to_read.append(item_id)
+                    elif not item_id.startswith("entry:"):
+                        found |= dict.fromkeys(of.get(item_id, []))
+            of[entry].extend(found)
+
+    @staticmethod
+    def _as_linked(item: dict[str, Any]) -> dict[str, Any]:
+        """What the other end of a link shows of it."""
+        text = item.get("title") or item.get("question") or item.get("text", "")
+        return {
+            "id": item["id"],
+            "kind": item["kind"],
+            "text": text[:_SEEN_LENGTH],  # none for a note file: its title says what it is
+            "sources": item["sources"],
+            "titles": item["titles"],
+            **{name: item[name] for name in ("page", "status", "highlight_kind") if name in item},
+        }
+
+    def _linked(
+        self, connection: sqlite3.Connection, item_id: str, by_id: dict[str, dict[str, Any]]
+    ) -> dict[str, Any] | None:
+        """What a link points at as it is now; None when it is gone."""
+        if item_id in by_id:
+            return self._as_linked(by_id[item_id])
+        kind, _, source_id = item_id.partition(":")
+        row = (
+            kind == "source"
+            and connection.execute(
+                "SELECT kind, title FROM nodes WHERE id = ? AND kind IN ('paper', 'experiment')",
+                (source_id,),
+            ).fetchone()
+        )
+        if not row:
+            return None
+        about = {"sources": [source_id], "titles": [row["title"]]}
+        return {"id": item_id, "kind": row["kind"], "text": "", **about}
+
+    def _add_links(
+        self,
+        connection: sqlite3.Connection,
+        shown: Sequence[dict[str, Any]],
+        items: Sequence[dict[str, Any]],
+    ) -> None:
+        """Both ends: what an entry rests on, and in which entries a thing is used."""
+        by_id = {item["id"]: item for item in items}
+        for item in shown:
+            item["used_in"] = []
+            if item["id"].startswith("entry:"):
+                item["rests_on"] = []
+        are_shown = {item["id"] for item in shown}
+        for row in connection.execute("SELECT * FROM links ORDER BY rowid").fetchall():
+            entry = f"entry:{row['entry']}"
+            if entry in are_shown:
+                now = self._linked(connection, row["item"], by_id)
+                seen = json.loads(row["seen"]) | {"gone": True}
+                by_id[entry]["rests_on"].append(now or seen)
+            if row["item"] in are_shown and entry in by_id:
+                by_id[row["item"]]["used_in"].append(self._as_linked(by_id[entry]))
 
     def find(
         self,
@@ -177,6 +289,8 @@ class NotebookStore:
         kind: Kind | None = None,
         source_id: str | None = None,
         tag: str | None = None,
+        status: Status | None = None,
+        item_id: str | None = None,
         start: int = 0,
         limit: int = 50,
     ) -> dict[str, Any]:
@@ -195,12 +309,15 @@ class NotebookStore:
             found = [
                 item
                 for item in items
-                if (kind is None or kind in (item["kind"], item.get("highlight_kind")))
+                if (item_id is None or item["id"] == item_id)
+                and (kind is None or kind in self._kinds(item))
+                and (status is None or item.get("status") == status)
                 and (source_id is None or source_id in item["sources"])
                 and (tag is None or tag in item["tags"])
                 and self._holds(item, wanted)
             ]
             shown = found[start : start + limit]
+            self._add_links(connection, shown, items)
             for item in shown:
                 if item["kind"] == "answer":
                     row = connection.execute(
@@ -226,6 +343,11 @@ class NotebookStore:
         }
 
     @staticmethod
+    def _kinds(item: dict[str, Any]) -> tuple[str | None, ...]:
+        is_entry = item["id"].startswith("entry:")
+        return item["kind"], item.get("highlight_kind"), "entry" if is_entry else None
+
+    @staticmethod
     def _holds(item: dict[str, Any], wanted: Sequence[str]) -> bool:
         if not wanted:
             return True
@@ -233,7 +355,7 @@ class NotebookStore:
             _searched(part)
             for part in (
                 *item.get("passages", ()),
-                *(item.get(name) or "" for name in ("question", "about", "text", "note")),
+                *(item.get(name) or "" for name in ("title", "question", "about", "text", "note")),
                 *item["titles"],
                 *item["tags"],
             )
@@ -277,7 +399,8 @@ class NotebookStore:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT id, origin, EXISTS (SELECT 1 FROM tags WHERE item = 'answer:' || e.id) "
-                "AS has_tags FROM entries AS e WHERE kind = 'answer'"
+                "AS has_tags, EXISTS (SELECT 1 FROM links WHERE item = 'answer:' || e.id) AS is_used "
+                "FROM entries AS e WHERE kind = 'answer'"
             ).fetchall()
         return [
             {
@@ -285,13 +408,98 @@ class NotebookStore:
                 "conversation_id": json.loads(row["origin"])[0],
                 "message_id": json.loads(row["origin"])[1],
                 "has_tags": bool(row["has_tags"]),
+                "is_used": bool(row["is_used"]),
             }
             for row in rows
         ]
 
     def remove_answer(self, item_id: str) -> None:
         with self._connect() as connection:
-            connection.execute("DELETE FROM entries WHERE 'answer:' || id = ?", (item_id,))
+            connection.execute(
+                "DELETE FROM entries WHERE kind = 'answer' AND 'answer:' || id = ?", (item_id,)
+            )
+
+    def add_entry(
+        self,
+        kind: EntryKind,
+        title: str,
+        text: str = "",
+        status: Status = "open",
+        links: Sequence[str] = (),
+    ) -> str:
+        """Keep a question, an idea or a decision, and give its id."""
+        own = uuid4().hex
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT INTO entries (id, kind, title, text, body, created_at, status, updated_at) "
+                "VALUES (?, ?, ?, ?, '{}', ?, ?, ?)",
+                (own, kind, _one_line(title), _whole(text), now, status, now),
+            )
+            self._link(connection, f"entry:{own}", links)
+        return f"entry:{own}"
+
+    def change_entry(self, item_id: str, seen: str | None = None, **values: str) -> None:
+        """Change its kind, status, title or text. `seen`: the `updated_at` with which its words
+        were read; other words than those are not written over."""
+        own = item_id.removeprefix("entry:")
+        writes = {"title", "text"} & values.keys()
+        if "title" in values:
+            values["title"] = _one_line(values["title"])
+        if "text" in values:
+            values["text"] = _whole(values["text"])
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not self._is_kept(connection, item_id):
+                raise UnknownItemError(item_id)
+            row = connection.execute("SELECT * FROM entries WHERE id = ?", (own,)).fetchone()
+            if all(row[name] == value for name, value in values.items()):
+                return  # also when it is sent again after a reply that was lost
+            if writes and seen is not None and row["updated_at"] != seen:
+                raise EntryChangedError(item_id)
+            if writes:
+                values["updated_at"] = datetime.now(UTC).isoformat()
+            connection.execute(
+                f"UPDATE entries SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
+                (*values.values(), own),
+            )
+
+    def remove_entry(self, item_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM entries WHERE kind <> 'answer' AND 'entry:' || id = ?", (item_id,)
+            )
+
+    def change_links(
+        self, item_id: str, add: Sequence[str] = (), remove: Sequence[str] = ()
+    ) -> None:
+        """What an entry rests on: more of it, or less."""
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not item_id.startswith("entry:") or not self._is_kept(connection, item_id):
+                raise UnknownItemError(item_id)
+            connection.executemany(
+                "DELETE FROM links WHERE entry = ? AND item = ?",
+                [(item_id.removeprefix("entry:"), other) for other in remove],
+            )
+            self._link(connection, item_id, add)
+
+    def _link(self, connection: sqlite3.Connection, item_id: str, add: Sequence[str]) -> None:
+        if not add:
+            return
+        by_id = {item["id"]: item for item in self._all(connection)}
+        now = datetime.now(UTC).isoformat()
+        for other in add:
+            if other == item_id:
+                raise ValueError("An entry cannot rest on itself.")
+            seen = self._linked(connection, other, by_id)
+            if seen is None:
+                raise UnknownItemError(other)
+            connection.execute(
+                "INSERT OR IGNORE INTO links (entry, item, seen, created_at) VALUES (?, ?, ?, ?)",
+                (item_id.removeprefix("entry:"), other, _as_json(seen), now),
+            )
 
     def change_tags(
         self, item_id: str, add: Sequence[str] = (), remove: Sequence[str] = ()
@@ -326,6 +534,7 @@ class NotebookStore:
             "highlight": "SELECT 1 FROM highlights WHERE id = ?",
             "note": "SELECT 1 FROM paper_work WHERE source_id = ?",
             "file": "SELECT 1 FROM nodes WHERE id = ? AND kind = 'note'",
-            "answer": "SELECT 1 FROM entries WHERE id = ?",
+            "answer": "SELECT 1 FROM entries WHERE id = ? AND kind = 'answer'",
+            "entry": "SELECT 1 FROM entries WHERE id = ? AND kind <> 'answer'",
         }.get(kind)
         return query is not None and connection.execute(query, (of,)).fetchone() is not None

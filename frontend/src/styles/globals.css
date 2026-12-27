@@ -1609,7 +1609,7 @@ button.note-number {
 }
 
 .highlight-card {
-  width: 380px;
+  width: 420px;
   max-width: 100%;
 }
 
@@ -2353,7 +2353,7 @@ button.note-number {
 
 .notebook-bar .quiet-select {
   min-width: 0;
-  max-width: 260px;
+  max-width: 180px;
 }
 
 .notebook-bar select {
@@ -2539,6 +2539,258 @@ button.note-number {
 
 .notebook-more {
   margin: var(--s-3) 0 var(--s-8);
+}
+
+/* Questions, ideas and decisions, and what they rest on. */
+.notebook-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: var(--s-1);
+}
+
+.notebook-foot .notebook-tags {
+  margin-top: 0;
+}
+
+.entry-status.is-open {
+  color: var(--accent);
+}
+
+.entry-text {
+  white-space: pre-wrap;
+}
+
+.entry-opened {
+  padding: var(--s-1) var(--s-2);
+}
+
+.entry-opened h3 {
+  margin: var(--s-2) 0 var(--s-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.entry-opened > p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.entry-links li {
+  display: flex;
+  align-items: center;
+}
+
+.entry-links li > button:first-child,
+.entry-links li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry-links li > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-1) var(--s-2);
+  color: var(--text-2);
+}
+
+/* Not a line to open, as the other button in it is. */
+.entry-links li > .icon-button {
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--text-2);
+}
+
+.entry-link-text {
+  display: block;
+}
+
+.entry-add,
+.used-in,
+.use-in-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+}
+
+.entry-add .quiet-select {
+  min-width: 0;
+  max-width: 320px;
+  margin-left: calc(-1 * var(--s-2));
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.entry-add select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.used-in {
+  margin: var(--s-1) 0;
+  padding: 0 var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: normal;
+}
+
+.used-in .chip-button,
+.use-in-done {
+  overflow-wrap: anywhere;
+}
+
+.use-in-done {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: normal;
+}
+
+.use-in {
+  flex: 1 0 100%;
+  max-width: 560px;
+  margin: var(--s-1) 0;
+  padding: var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  white-space: normal;
+}
+
+.use-in input {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+
+.use-in ul {
+  margin: var(--s-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.use-in li .text-button {
+  display: flex;
+  justify-content: flex-start;
+  gap: var(--s-3);
+  width: 100%;
+  text-align: left;
+}
+
+.use-in-kind {
+  flex: none;
+  width: 5em;
+}
+
+.use-in-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.use-in-new {
+  margin-top: var(--s-2);
+}
+
+.use-in > .is-problem {
+  margin: var(--s-1) 0 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+.use-in > .is-problem:empty {
+  display: none;
+}
+
+.paper-use {
+  margin: var(--s-1) 0 0 calc(-1 * var(--s-2));
+}
+
+.entry-dialog {
+  width: min(560px, 100% - 2 * var(--s-6));
+  padding: var(--s-4) var(--s-6) var(--s-6);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.entry-dialog::backdrop {
+  background: var(--bg);
+  opacity: 0.7;
+}
+
+.entry-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.entry-dialog .highlight-kinds {
+  margin-left: calc(-1 * var(--s-2));
+}
+
+.entry-dialog label {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.entry-dialog input,
+.entry-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--s-1);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+
+.entry-dialog textarea {
+  min-height: 7em;
+  max-height: 40vh;
+  field-sizing: content; /* as the notes of a paper */
+  resize: none;
+}
+
+.entry-dialog .is-problem {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+.entry-dialog blockquote {
+  max-height: 20vh;
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-3);
+  overflow-y: auto;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.entry-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
 }
 
 .save-button[aria-pressed='true'] {

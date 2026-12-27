@@ -174,20 +174,30 @@ CREATE TABLE highlights (                    -- words the user marked in a paper
     updated_at      TEXT NOT NULL
 );
 
-CREATE TABLE entries (                       -- what is kept and is not about one paper: saved answers (step 72a)
+CREATE TABLE entries (                       -- what is kept and is not about one paper: saved answers (step 72a); questions, ideas, decisions (72b)
     id              TEXT PRIMARY KEY,
-    kind            TEXT NOT NULL,           -- answer
-    title           TEXT NOT NULL,           -- the question
+    kind            TEXT NOT NULL,           -- answer | question | idea | decision
+    title           TEXT NOT NULL,           -- the question; of the others, the one line that says it
     about           TEXT NOT NULL DEFAULT '', -- the words of a paper that were selected for the question
-    text            TEXT NOT NULL,           -- the answer without its citation markers, to be searched
+    text            TEXT NOT NULL,           -- the answer without its citation markers, to be searched; of the others, the details
     sources         TEXT NOT NULL,           -- JSON: [{id, title}] of what it cites, as they were
     body            TEXT NOT NULL,           -- JSON: {question, answer}, the messages as the app had them
     origin          TEXT UNIQUE,             -- JSON: [conversation, message]; saving it twice keeps one
-    created_at      TEXT NOT NULL
+    created_at      TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT '', -- open | done | dropped; empty for answers
+    updated_at      TEXT                     -- when title or text was last changed; a save says which it read
 );
 
+CREATE TABLE links (                         -- what a question, idea or decision rests on (step 72b)
+    entry           TEXT NOT NULL,           -- entries.id
+    item            TEXT NOT NULL,           -- as in tags, or "source:" and the id of a paper or an experiment
+    seen            TEXT NOT NULL,           -- JSON: what it was when it was linked, shown when it is gone
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY (entry, item)
+);                                           -- deleted with the entry, not with what it points at
+
 CREATE TABLE tags (                          -- in the notebook (step 72a)
-    item            TEXT NOT NULL,           -- "highlight:" | "note:" (on a paper) | "file:" (a note) | "answer:", and its id
+    item            TEXT NOT NULL,           -- "highlight:" | "note:" (on a paper) | "file:" (a note) | "answer:" | "entry:", and its id
     key             TEXT NOT NULL,           -- the tag without capitals and accents
     tag             TEXT NOT NULL,
     PRIMARY KEY (item, key)

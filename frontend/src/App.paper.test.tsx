@@ -91,6 +91,9 @@ function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: Ap
       if (url === '/api/passages/check') {
         return json({ results: body.passages.map(({ node_id }: { node_id: string }) => ({ node_id, status: 'same' })) });
       }
+      if (url.startsWith('/api/notebook?')) {
+        return json({ items: [], total: 0, kept: 0, papers: [], tags: [] });
+      }
       return json({});
     }),
   );

@@ -1,10 +1,13 @@
 import { type ReactNode, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiHighlight, changeHighlight, errorText, type HighlightKind, removeHighlight } from '../../api/client';
+import { useEntriesOn } from '../entries/entries';
+import { UsedIn } from '../entries/UsedIn';
+import { UseIn } from '../entries/UseIn';
 import { NotesState } from '../paper/NotesState';
 import { discardNotes, useNotes } from '../paper/useNotes';
 import { Icon } from '../Icon';
-import { KINDS, noteOf, showHighlights, withChange, withoutHighlight } from './highlights';
+import { KINDS, mayRemove, noteOf, showHighlights, withChange, withoutHighlight } from './highlights';
 
 type HighlightCardProps = {
   sourceId: string;
@@ -22,6 +25,8 @@ export function HighlightCard({ sourceId, highlight, onKind, onRemove, children 
   const target = noteOf(queryClient, sourceId, highlight);
   const notes = useNotes(target);
   const [problem, setProblem] = useState('');
+  const { data: entries = [] } = useEntriesOn(sourceId);
+  const usedIn = entries.filter(({ rests_on: links }) => links?.some((linked) => linked.id === `highlight:${id}`));
 
   const change = useMutation({
     scope: { id: `highlight-${id}` }, // one after the other: the last choice is the one kept
@@ -79,13 +84,15 @@ export function HighlightCard({ sourceId, highlight, onKind, onRemove, children 
           </span>
         ) : null}
       </div>
+      <UsedIn entries={usedIn.map(({ id: entry, title }) => ({ id: entry, text: title }))} />
       <div className="highlight-actions">
         {children}
+        <UseIn item={`highlight:${id}`} usedIn={usedIn.map((entry) => entry.id)} />
         <button
           className="text-button"
           disabled={remove.isPending}
           onClick={() => {
-            if (!notes.text.trim() || window.confirm('Remove this highlight and your note on it?')) {
+            if (mayRemove(notes.text, usedIn.length)) {
               remove.mutate();
             }
           }}

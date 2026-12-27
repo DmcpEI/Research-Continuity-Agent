@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper } from '../../api/client';
+import { UseIn } from '../entries/UseIn';
 import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
 import { type CitedText, citeText, type Note, withReferences } from './citations';
@@ -34,6 +35,8 @@ type AnswerBubbleProps = {
   isSaved?: boolean;
   /** Puts the answer in the notebook, or takes it out. */
   onToggleSaved?: (answerId: string) => Promise<void>;
+  /** Saves the answer when it is not yet, and gives its ID in the notebook. */
+  onKeep?: (answerId: string) => Promise<string>;
 };
 
 const OUTCOMES: readonly BubbleOutcome[] = [
@@ -176,6 +179,7 @@ export const AnswerBubble = memo(function AnswerBubble({
   onSearchAll,
   isSaved = false,
   onToggleSaved,
+  onKeep,
 }: AnswerBubbleProps) {
   const cited = useMemo(() => citeText(content, citations), [citations, content]);
   // An outcome this build does not know (newer server) falls back to the grounded flag too.
@@ -214,6 +218,7 @@ export const AnswerBubble = memo(function AnswerBubble({
             <div className="answer-foot">
               {isAnswer ? <CopyButton cited={cited} /> : null}
               {isAnswer && onToggleSaved ? <SaveButton isSaved={isSaved} onToggle={() => onToggleSaved(id)} /> : null}
+              {isAnswer && onKeep ? <UseIn item={() => onKeep(id)} /> : null}
               {onShowPassages && !isInPanel && cited.notes.length > 0 ? (
                 <button
                   className="text-button"

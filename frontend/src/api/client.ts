@@ -558,13 +558,32 @@ export async function writeSummary(sourceId: string): Promise<ApiPaperSummary> {
   return parseJson<ApiPaperSummary>(response);
 }
 
-export type NotebookKind = 'highlight' | HighlightKind | 'note' | 'answer';
+export type EntryKind = 'question' | 'idea' | 'decision';
+export type EntryStatus = 'open' | 'done' | 'dropped';
+export type NotebookKind = 'highlight' | HighlightKind | 'note' | 'answer' | 'entry' | EntryKind;
 
-/** Something the user keeps: a highlight, notes on a paper, a note added as a file, a saved answer. */
-export type ApiNotebookItem = {
-  /** "highlight:", "note:" (on a paper), "file:" or "answer:", and its own ID. */
+/** The other end of a link: what an entry rests on, or an entry that rests on it. */
+export type ApiLinked = {
+  /** As in the notebook, or "source:" and the ID of a paper or an experiment. */
   id: string;
-  kind: 'highlight' | 'note' | 'answer';
+  kind: 'highlight' | 'note' | 'answer' | 'paper' | 'experiment' | EntryKind;
+  /** Empty when the title of its source says it. */
+  text: string;
+  sources: string[];
+  titles: string[];
+  page?: number;
+  highlight_kind?: HighlightKind;
+  status?: EntryStatus;
+  /** It was removed; this is what it was when it was linked. */
+  gone?: boolean;
+};
+
+/** Something the user keeps: a highlight, notes on a paper, a note added as a file, a saved answer, or
+ * a question, an idea or a decision ("entry:"). */
+export type ApiNotebookItem = {
+  /** "highlight:", "note:" (on a paper), "file:", "answer:" or "entry:", and its own ID. */
+  id: string;
+  kind: 'highlight' | 'note' | 'answer' | EntryKind;
   /** Null for notes from before their date was kept. */
   at: string | null;
   sources: string[];
@@ -581,9 +600,15 @@ export type ApiNotebookItem = {
   conversation_id?: string;
   /** The messages as they were saved, by this version of the app or another. */
   saved?: { question: unknown; answer: unknown };
+  /** Of a question, an idea or a decision; `updated_at`: when its words were last changed. */
+  title?: string;
+  status?: EntryStatus;
+  updated_at?: string;
+  rests_on?: ApiLinked[];
+  used_in?: ApiLinked[];
 };
 
-export type NotebookFilters = { q: string; kind: NotebookKind | ''; source_id: string; tag: string };
+export type NotebookFilters = { q: string; kind: NotebookKind | ''; status: EntryStatus | ''; source_id: string; tag: string };
 
 export type ApiNotebook = {
   items: ApiNotebookItem[];
@@ -594,12 +619,12 @@ export type ApiNotebook = {
   tags: { name: string; count: number }[];
 };
 
-export async function getNotebook(filters: NotebookFilters, limit: number): Promise<ApiNotebook> {
+export async function getNotebook(filters: Partial<NotebookFilters> & { item?: string }, limit: number): Promise<ApiNotebook> {
   const asked = Object.entries({ ...filters, limit: String(limit) }).filter(([, value]) => value);
   return parseJson<ApiNotebook>(await fetch(`/api/notebook?${new URLSearchParams(asked)}`));
 }
 
-export type ApiSavedAnswer = { id: string; conversation_id: string; message_id: string; has_tags: boolean };
+export type ApiSavedAnswer = { id: string; conversation_id: string; message_id: string; has_tags: boolean; is_used?: boolean };
 
 export async function getSavedAnswers(): Promise<ApiSavedAnswer[]> {
   return (await parseJson<{ answers: ApiSavedAnswer[] }>(await fetch('/api/notebook/answers'))).answers;
@@ -614,6 +639,26 @@ export async function saveAnswer(answer: { conversation_id: string; question: un
 
 export async function removeSavedAnswer(id: string): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await fetch(`/api/notebook/answers/${id}`, { method: 'DELETE' }));
+}
+
+export async function addEntry(entry: { kind: EntryKind; title: string; text?: string; links?: string[] }): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson('/api/notebook/entries', 'POST', entry));
+}
+
+/** `seen`: the `updated_at` with which its words were read; the server refuses to replace later ones. */
+export async function changeEntry(
+  id: string,
+  change: { kind?: EntryKind; title?: string; text?: string; status?: EntryStatus; seen?: string },
+): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson(`/api/notebook/entries/${id}`, 'PATCH', change));
+}
+
+export async function removeEntry(id: string): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await fetch(`/api/notebook/entries/${id}`, { method: 'DELETE' }));
+}
+
+export async function changeLinks(entry: string, change: { add?: string[]; remove?: string[] }): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson('/api/notebook/links', 'PATCH', { entry, ...change }));
 }
 
 export async function changeTags(item: string, change: { add?: string[]; remove?: string[] }): Promise<{ tags: string[] }> {
