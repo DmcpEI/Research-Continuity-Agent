@@ -2920,3 +2920,33 @@ not a rate for other papers. A selection saves the call that rewrites the questi
 | One word in 50 changed | 2,551 | 2,525 (99.0%) | 26 | 0 |
 
 The bar was none wrong, so it is missed by 5 of about 10,000: four are marks of a download notice printed on every page, one is two words at the top of a swapped page. One more is not counted: it ran over a page end into the header of the next page, and now ends in the same header of the page that follows there. The rule was made on the first of the eight sets and corrected after looking at the others, so none of them is untouched. Time for 100 marks in a paper of 50 pages: 0.4 s to read its words the first time, 9 ms after, 23 ms when all must be searched.
+
+## Answers from the user's own notes (step 66b)
+A real set of thesis notes (46 passages, plain text without Markdown) and 8 made-up highlights and notes on
+papers, in a library of 29 papers, `qwen3.5:4b`. The questions and notes are private, so only counts are here.
+24 questions were written and locked before the code; the bar for them was 15 of the 20 about notes right, and
+nothing invented.
+
+| Questions | Before | First run of the new code | After fixing what that run showed |
+|---|---|---|---|
+| 20 held-out ones about the notes (3 of them the notes do not answer) | 13 right | 18 right, 1 wrong, 1 invented | 20 right |
+| 4 held-out ones about papers, or a note on one: from the right side | 2 | 4 | 4 |
+| 16 working questions, used while building | 5 right | 15 | 14 to 16 (14 in the last run) |
+| 8 about highlights and notes on papers, citing paper and page | not possible | 8 | 7 |
+
+The bar of nothing invented is missed by the first run: asked about week 40, which is not in the notes, the
+model gave weeks 19-21 as week 40. The prompt now says when no passage is of a week that is named. The last
+column is not held out any more. The working questions change by one or two between runs: a passage ranked
+seventh of seven falls out when another note comes in, and the model once refused with the right passage in
+front of it. The miss among the highlights names a paper by a word that is not in its title.
+
+| 94 paper questions (golden dev split and robotics), 25 papers | Result |
+|---|---|
+| Without own notes in the library | the same passages and the same prompt, to the letter, in all 94 |
+| With the notes and highlights in it: expected facts in the context | 210 of 297 before and after |
+| Time before the model starts, median | 164 ms before, 311 ms with them (bar: at most 150 ms more) |
+
+The last run was made after the independent review, whose fixes changed which questions leave notes out and how
+weeks are read; it changed no result above.
+
+Written and judged by one person, on one set of notes: it shows that it works there, not a rate for others.

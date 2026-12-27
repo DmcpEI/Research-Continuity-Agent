@@ -36,7 +36,7 @@ from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
 from rca.contracts.revisions import IngestStatus
-from rca.extractors.marks import Marked, PaperWords, Place, file_version, letters, paper_words
+from rca.extractors.marks import PaperWords, Place, file_version, letters, paper_words, place_now
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
 from rca.extractors.plain_files import UnreadableFileError
@@ -1049,17 +1049,10 @@ def create_app(
 
     def shown_highlight(row: dict[str, Any], words: PaperWords | None) -> dict[str, Any]:
         """A highlight with the place its words have now: null when they are not found."""
-        kept = Place(*(row[name] for name in Place._fields))
-        marked = Marked(
-            row["text"], row["text_before"], row["text_after"], row["alike"], row["version"]
-        )
-        try:
-            now = words.find(marked, kept) if words else None
-        except (UnreadablePDFError, OSError):  # gone since it was opened
-            now = None
+        now = place_now(row, words)
         return {
             **{name: row[name] for name in ("id", "kind", "note", "text", "created_at")},
-            "page": (now or kept).first_page,
+            "page": now.first_page if now else row["first_page"],
             "place": now._asdict() if now else None,
         }
 

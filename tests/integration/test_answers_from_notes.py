@@ -6,6 +6,7 @@ import pytest
 
 from rca.llm.client import ChatResponse
 from tests.integration.test_paper_work import LONGER, Library, library  # noqa: F401
+from tests.pdf_fixtures import make_pdf
 
 NOTE = """Thesis
 Week 1
@@ -200,3 +201,45 @@ def test_earlier_turns_stay_out_of_an_answer_with_a_scope(library, asked) -> Non
     question = "How does BoxBot pack porous boxes?"
     assert "turquoise" in asked(question, messages=turns)[1]
     assert "turquoise" not in asked(question, messages=turns, scope="papers")[1]
+
+
+def test_a_question_that_only_mentions_papers_may_be_answered_by_a_note(library, asked) -> None:  # noqa: F811
+    library.add("boxbot.pdf", LONGER)
+    library.add(
+        "plan.md",
+        "Papers on the reading list: BoxBot.\nThe literature review is due on 14 March.\n",
+    )
+    for question in ("When is the literature review due?", "Which papers are on the reading list?"):
+        assert "due on 14 March" in asked(question)[1], question
+
+
+def test_a_highlight_is_cited_with_the_page_it_is_on_now(library, asked) -> None:  # noqa: F811
+    path = library.folder / "papers" / "boxbot.pdf"
+    path.parent.mkdir()
+
+    def read(text: str) -> str:
+        path.write_bytes(make_pdf(text.split("\n")))
+        return library.ingest.ingest_path(path).source_id
+
+    paper = read(LONGER)
+    new = {"source_id": paper, "kind": "result", "place": PLACE, "text": "moved crate 28"}
+    mark = library.client.post("/highlights", json=new).json()["id"]
+    question = "What did I highlight about crate 28?"
+
+    def cited() -> dict:
+        answer, prompt = asked(question, cites="The paper's words")
+        [passage] = answer["citations"][0]["passages"]
+        assert passage["node_id"] == f"{paper}#highlight-{mark}"
+        assert passage["under"] in prompt
+        return {key: passage.get(key) for key in ("under", "page_start", "text")}
+
+    words = {"text": "moved crate 28"}
+    on_page = "Highlighted as a result on page {}"
+    assert cited() == {"under": on_page.format(6), "page_start": 6} | words
+    assert read(f"A new cover page.\n{LONGER}") == paper
+    assert cited() == {"under": on_page.format(7), "page_start": 7} | words
+    assert read(LONGER.replace("Trial 4 moved crate 28", "Trial 4 failed")) == paper
+    lost = "Highlighted as a result in an earlier version of the PDF"
+    assert cited() == {"under": lost, "page_start": None} | words
+    path.unlink()  # nobody can say: the page it was made on
+    assert cited() == {"under": on_page.format(6), "page_start": 6} | words

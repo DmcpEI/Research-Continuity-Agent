@@ -1,5 +1,7 @@
 """When a question is about the user, and what of theirs is searched (step 66b)."""
 
+from time import perf_counter
+
 import pytest
 
 from rca.flows.retrieve_flow import RetrievalHit, merged, own_first
@@ -33,6 +35,14 @@ PAPER = "src:pdf/boxbot"
         "Que perguntas fiz sobre o cluster?",
         "Quais são os meus resultados?",
         "O que testei na semana 3?",
+        "O que decidi sobre o dataset?",
+        "O que escrevi na semana 3?",
+        "Que artigos li sobre garras?",
+        "O que decidimos na reunião?",
+        "Quais foram as nossas conclusões?",
+        "What did I want to know about grippers?",
+        "Do I need to run the baseline again?",
+        "When did I say the literature review is due?",
     ],
 )
 def test_questions_about_the_user(question) -> None:
@@ -56,6 +66,15 @@ def test_questions_about_the_user(question) -> None:
         "What does Wei et al. report?",
         "Does phase II work?",
         "What are the limits of BoxBot?",
+        "I don't understand diffusion policy, can you explain it?",
+        "I'm trying to understand how ACT chunks actions",
+        "I want to know what zebras eat",
+        "Summarize the BoxBot paper for me",
+        "What do we know about grasping deformable bags?",
+        "Do I need a depth camera to run BoxBot?",
+        "Explica-me a diferença entre ACT e diffusion policy",
+        "Podes dizer-me como funciona o BoxBot?",
+        "How do demos and memos differ in Li-ion cells, a li-ion thermos?",
         "",
     ],
 )
@@ -67,9 +86,16 @@ def test_questions_that_are_not(question) -> None:
     ("question", "for_papers"),
     [
         ("What do the papers say about foam?", True),
-        ("Which papers use a gripper?", True),
         ("What does the literature say?", True),
+        ("What do published studies report on foam?", True),
+        ("According to the literature, which gripper is best?", True),
         ("Which of my papers are about bags?", True),
+        # A note may hold the answer to these.
+        ("Which papers use a gripper?", False),
+        ("Which papers are on the reading list?", False),
+        ("When is the literature review due?", False),
+        ("What is the research question of the dissertation?", False),
+        ("What does the research plan say about week 3?", False),
         ("What does the BoxBot paper say?", False),  # one paper, by its name
         ("What are paper bags made of?", False),
         ("Which papers did I like?", False),
@@ -85,7 +111,16 @@ def test_questions_for_papers(question, for_papers) -> None:
         ("What did I do in week 40?", {40}),
         ("Weeks 7-8", {7, 8}),
         ("semanas 17 a 19", {17, 18, 19}),
-        ("Week 3, 4 boxes and week 12", {3, 4, 12}),
+        ("Week 3, 4 boxes and week 12", {3, 12}),
+        ("Weeks 3 and 5", {3, 5}),
+        ("weeks 3, 4 & 7-9", {3, 4, 7, 8, 9}),
+        ("Week 7/8", {7, 8}),
+        ("Week 1, 20 October", {1}),
+        ("Week 3 - 12 May", {3}),
+        ("Week 3 – 14/03/2026", {3}),
+        ("Week 3 - 10.03", {3}),
+        ("Week 3 - 12-05-2026", {3}),
+        ("Semana 2 - 5 de março", {2}),
         ("weekly 3 tests, a week of 7 days", set()),
         ("week 9 to 2026", {9}),
         ("week 9-2", {9}),
@@ -93,6 +128,12 @@ def test_questions_for_papers(question, for_papers) -> None:
 )
 def test_the_weeks_a_text_names(text, weeks) -> None:
     assert weeks_of(text) == weeks
+
+
+def test_a_very_long_question_is_read_quickly() -> None:
+    started = perf_counter()
+    assert not asks_about_me("“" * 60_000)
+    assert perf_counter() - started < 5  # 23 s when each mark looks to the end
 
 
 def test_passages_of_a_week_the_question_names_come_first() -> None:

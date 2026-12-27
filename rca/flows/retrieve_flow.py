@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
 from itertools import pairwise, takewhile
+from pathlib import Path
 from time import perf_counter
 from typing import Any
 
@@ -15,9 +16,12 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.ids import is_chunk_id, is_source_id, make_chunk_id
 from rca.contracts.nodes import Edge, EdgeKind, Node
 from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
+from rca.extractors.marks import paper_words, place_now
+from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.retrieval.own_notes import (
     Scope,
     asks_about_me,
+    highlighted,
     is_own,
     kept_passages,
     nearest_by_words,
@@ -761,7 +765,7 @@ class RetrieveFlow:
 
         final_hits = ordered_hits + source_hits_new
         if getattr(settings, "retrieval_skip_duplicate_source", False):
-            final_hits = [hit for hit in final_hits if not self._repeats_first_chunk(hit)]
+            final_hits = self._as_passages(final_hits)
         for hit in source_hits_new:
             hit_stages[hit.node_id] = "expansion"
 
@@ -929,6 +933,7 @@ class RetrieveFlow:
             final_hits = [hit for hit in final_hits if _source_of(hit.node_id) in within]
         if scope is not None:
             final_hits = [hit for hit in final_hits if is_own(hit.node_id) == (scope == "notes")]
+        final_hits = [self._where_now(hit) for hit in final_hits]
 
         for hit in final_hits:
             hit.named_text = with_column_names(hit.text, self._passages_before(hit.node_id))
@@ -1021,6 +1026,28 @@ class RetrieveFlow:
             )
             for passage in nearest_by_words(kept, asked, STOPWORDS)
         ]
+
+    def _where_now(self, hit: RetrievalHit) -> RetrievalHit:
+        """A highlight with the page its words are on now: the PDF may have been replaced since
+        it was made."""
+        if "words" not in hit.metadata:
+            return hit
+        row = self.graph_store.highlight(hit.node_id.rsplit("#highlight-", 1)[1])
+        paper = self.graph_store.get_node(paper_of(hit.node_id))
+        if row is None or paper is None:  # removed while the question ran
+            return hit
+        path = paper.metadata.get("latest_path") or paper.metadata.get("path")
+        try:
+            words = paper_words(Path(path)) if path else None
+        except (UnreadablePDFError, OSError):
+            words = None
+        if words is None:  # without the PDF nobody can say
+            return hit
+        now = place_now(row, words)
+        pages = {"page_start": now.first_page, "page_end": now.last_page} if now else {}
+        rest = {k: v for k, v in hit.metadata.items() if k not in ("page_start", "page_end")}
+        under = highlighted(row["kind"], now.first_page if now else None)
+        return hit.model_copy(update={"metadata": {**rest, "under": under, **pages}})
 
     def _first_of(self, source_id: str) -> list[RetrievalHit]:
         """Its opening passage, for a source the search by meaning does not see (written while
@@ -1177,6 +1204,26 @@ class RetrieveFlow:
         except ValueError:  # not a standard source ID: nothing to compare with
             return False
         return first is not None and first.text == hit.text
+
+    def _as_passages(self, hits: list[RetrievalHit]) -> list[RetrievalHit]:
+        """Without sources that only repeat their first passage. A note's text can go over several
+        weeks and does not say which: its best passage takes the place it was found at."""
+        found: dict[str, RetrievalHit] = {}
+        for hit in hits:
+            if self._repeats_first_chunk(hit):
+                continue
+            if hit.node_id.startswith("src:note/"):
+                of_note = f"chk:{hit.node_id.removeprefix('src:')}:"
+                passages = [h for h in hits if h.node_id.startswith(of_note)]
+                if passages:
+                    best = max(passages, key=lambda passage: passage.score)
+                    hit = best.model_copy(update={"score": max(hit.score, best.score)})
+                elif first := self.graph_store.get_node(f"{of_note}0000"):
+                    hit = _named_paper_hit(first).model_copy(
+                        update={"score": hit.score, "metadata": dict(first.metadata)}
+                    )
+            found.setdefault(hit.node_id, hit)
+        return list(found.values())
 
     def _expand_to_sources(self, hits: list[RetrievalHit]) -> list[RetrievalHit]:
         """Follow chunk → source edges to surface parent paper nodes."""

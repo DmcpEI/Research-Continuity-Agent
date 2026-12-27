@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable
 from typing import Any, Literal
 
+from rca.extractors.note_sections import MONTH
 from rca.retrieval.terms import query_terms, term_in_text
 
 # Where a question looks: None is everything.
@@ -17,24 +18,37 @@ _OF_PAPER = "#"
 MOST_KEPT = 60
 _PART = 1200  # characters of "My notes" in one passage, as a chunk
 
-# "I", "my", "me": also in Portuguese, where the verb alone says it ("fiz", "tenho", "testei").
+# "I", "my", "me": also in Portuguese, where the verb alone says it ("fiz", "testei", "fizemos").
 _FIRST_PERSON = re.compile(
     r"\b(?:I|I['’](?:m|ve|d|ll)|(?i:my|me|myself|we|our)"
-    r"|[Ee]u|(?i:meus?|minhas?|fiz|tenho|tive|estou|fui)|(?!nuclei\b)[a-zç]{3,}ei)\b"
+    r"|[Ee]u|(?i:meus?|minhas?|noss[ao]s?|fiz|tenho|tive|estou|fui)"
+    r"|(?:decid|escrev|aprend|defin|descobr|corr|escolh|percebi?|consegu)i|li(?!-)"
+    r"|(?!nuclei\b)[a-zç]{3,}ei|[a-zç]{2,}[aáei]mos)\b"
 )
 # The user is in the question, but not what it is about: how to do something, what to read, papers
-# they collected. Or it is no person at all: a quoted title ("Do As I Can"), "Type I error".
+# they collected, what they want explained. Or it is no person at all: a quoted title ("Do As I
+# Can"), "Type I error".
 _NOT_ABOUT_ME = re.compile(
-    r"[\"“][^\"”]*[\"”]|\b(?:type|phase|stage|part|class|level|table|section|appendix)\s+I\b"
+    r"[\"“][^\"“”]{0,300}[\"”]"
+    r"|\b(?:type|phase|stage|part|class|level|table|section|appendix)\s+I\b"
     r"|\b(?:(?:how\s+do|should|can|could|would|may|must|shall)\s+(?:I|we)"
-    r"|(?:tell|show|give|explain|help|let|remind)\s+me"
-    r"|(?:my|our|meus|minhas?|a\s+minha)\s+(?:[\w-]+\s+)?"
+    r"|do\s+(?:I|we)\s+need\s+an?|do\s+we\s+know|I(?:\s+do\s+not|\s+don['’]t)\s+(?:understand|get)"
+    r"|(?<!did )I(?:['’]m|\s+am)\s+trying\s+to|(?<!did )I(?:['’]d\s+like|\s+(?:want|need))\s+to"
+    r"\s+(?:know|understand|learn)"
+    r"|(?:tell|show|give|explain|help|let|remind)\s+me|for\s+me(?=\s*(?:[.,?!]|$))"
+    r"|[a-zà-ú]+-me|podemos|devemos|sabemos"
+    r"|(?:my|our|meus|nossos|minhas?|a\s+minha)\s+(?:[\w-]+\s+)?"
     r"(?:papers|library|articles|documents|collection|pdfs|artigos|biblioteca))\b",
     re.IGNORECASE,
 )
+# Only when it asks what papers say, or about "my papers". "Which papers are on the reading list" or "When is the
+# literature review due" a note may answer, so there notes stay in.
 _ASKS_PAPERS = re.compile(
-    r"\b(?:(?:the|my|our|these|those|other|which|what|do|of)\s+(?:papers|articles|studies)"
-    r"|(?:the|existing|published)\s+(?:literature|research)|(?:os|meus)\s+artigos)\b",
+    r"\b(?:papers|articles|studies|literature|research)\s+"
+    r"(?:say|report|show|suggest|find|claim|conclude|recommend|propose|describe)s?\b"
+    r"|\baccording\s+to\s+(?:the\s+)?(?:papers|literature)\b"
+    r"|\b(?:my|our|meus|nossos)\s+(?:papers|articles|artigos)\b"
+    r"|\bdizem\s+os\s+(?:meus\s+)?artigos\b",
     re.IGNORECASE,
 )
 _ASKS_NOTES = re.compile(
@@ -59,22 +73,42 @@ def asks_about_me(question: str) -> bool:
     )
 
 
+# "Week 3 - 12 May" and "Week 3 - 14/03/2026" have a date behind the week, no second week.
 _WEEKS = re.compile(
-    r"\b(?:weeks?|semanas?)\s+(\d{1,3})(?:\s*(?:[-–—,&]|to|and|a|e)\s*(\d{1,3})\b)?", re.IGNORECASE
+    r"\b(?:week|semana)(s?)\s*#?(\d{1,3})\b"
+    rf"((?:\s*(?:[-–—/,&]|to|and|a|e)\s*\d{{1,3}}(?![\w%]|[./]\d|-\d+-|\s*(?:de\s+|of\s+)?{MONTH}))*)",
+    re.IGNORECASE,
 )
+_NEXT_WEEK = re.compile(r"([^\s\d]+)\s*(\d+)")
 
 
 def weeks_of(text: str) -> set[int]:
-    """The weeks a text names: "Weeks 7-8" is 7 and 8."""
+    """The weeks a text names: "Weeks 7-8" is 7 and 8, and so is "weeks 7 and 8"."""
     found: set[int] = set()
-    for first, last in _WEEKS.findall(text):
-        found |= {int(first)} | set(range(int(first), int(last or first) + 1))
+    for plural, first, others in _WEEKS.findall(text):
+        last = int(first)
+        found.add(last)
+        for between, number in _NEXT_WEEK.findall(others):
+            if between.lower() in {",", "&", "and", "e"}:
+                if not plural:  # "Week 3, 5 papers read"
+                    break
+                found.add(int(number))
+            else:
+                found |= set(range(last, int(number) + 1))
+            last = int(number)
     return found
 
 
 def asks_for_papers(question: str) -> bool:
     """Whether it asks what papers say, so that a note is no answer ("What do the papers say")."""
     return bool(_ASKS_PAPERS.search(question)) and not asks_about_me(question)
+
+
+def highlighted(kind: str, page: int | None) -> str:
+    """What stands above the words of a highlight; no page when they are not found any more."""
+    as_kind = "as important" if kind == "important" else f"as a {kind}"
+    where = f"on page {page}" if page else "in an earlier version of the PDF"
+    return f"Highlighted {as_kind} {where}"
 
 
 def kept_passages(
@@ -86,13 +120,12 @@ def kept_passages(
     for row in highlights:
         if row["note"].strip() or with_plain:
             words = " ".join(row["text"].split())
-            as_kind = "as important" if row["kind"] == "important" else f"as a {row['kind']}"
             note = row["note"].strip()
             found.append(
                 {
                     "id": f"{row['source_id']}{_OF_PAPER}highlight-{row['id']}",
                     "title": row["title"],
-                    "under": f"Highlighted {as_kind} on page {row['first_page']}",
+                    "under": highlighted(row["kind"], row["first_page"]),
                     # Whose words: else the paper's results are told as the user's.
                     "text": f"The paper's words: “{words}”"
                     + (f"\nThe user's note on these words: {note}" if note else ""),

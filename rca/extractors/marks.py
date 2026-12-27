@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import cache, cached_property, lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
+from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import page_sizes, page_words
 
 _AROUND = 30  # words kept before and after a mark
@@ -188,3 +189,14 @@ def paper_words(path: Path) -> PaperWords:
     words = PaperWords(*_pages_of(path, version))
     words.file = version
     return words
+
+
+def place_now(row: Mapping[str, Any], words: PaperWords | None) -> Place | None:
+    """Where the words of a kept highlight are now; None when they are not found."""
+    marked = Marked(
+        row["text"], row["text_before"], row["text_after"], row["alike"], row["version"]
+    )
+    try:
+        return words.find(marked, Place(*(row[name] for name in Place._fields))) if words else None
+    except (UnreadablePDFError, OSError):  # gone since it was opened
+        return None
