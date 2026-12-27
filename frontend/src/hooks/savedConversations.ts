@@ -40,6 +40,17 @@ function toAbout(value: unknown): AboutWords | undefined {
 
 const toScope = (value: unknown): Scope | undefined => (value === 'papers' || value === 'notes' ? value : undefined);
 
+export function makeConversation(): Conversation {
+  const now = new Date();
+  return {
+    // Two windows opened together make theirs in the same millisecond.
+    id: `conv-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
+    title: NEW_TITLE,
+    timestamp: now.toISOString(),
+    messageCount: 0,
+  };
+}
+
 /** Messages from outside, as the app needs them: each with an id of its own. */
 export function toMessages(value: unknown): Message[] {
   const seen = new Set<string>();
@@ -108,10 +119,11 @@ function isConfirmed(state: State, conversation: Conversation, confirmed: Confir
 }
 
 /** The conversations that hold something the library has not confirmed. One without a question is
- * none yet, but one whose only question was taken back is. */
+ * none yet, but one whose only question was taken back is. One just deleted is not waited for. */
 export const unconfirmed = (state: State, confirmed: Confirmed): Conversation[] =>
   state.conversations.filter(
     (conversation) =>
+      !state.hidden.some(({ id }) => id === conversation.id) &&
       !isConfirmed(state, conversation, confirmed) &&
       (messagesOf(state, conversation.id).length > 0 || confirmed.has(conversation.id)),
   );
@@ -139,9 +151,40 @@ export function changeOf(state: State, conversation: Conversation, confirmed: Co
   };
 }
 
+/** Without a conversation that another window deleted. The open one stays, empty, so what is being
+ * typed in it does. */
+export function emptied(state: State, id: string): State {
+  const { [id]: _, ...messagesByConversation } = state.messagesByConversation;
+  const { [id]: __, ...selectedSourceByConversation } = state.selectedSourceByConversation;
+  return {
+    ...state,
+    conversations: state.conversations.flatMap((conversation) =>
+      conversation.id !== id ? [conversation] : id === state.activeConversationId ? [{ ...makeConversation(), id }] : [],
+    ),
+    messagesByConversation,
+    selectedSourceByConversation,
+  };
+}
+
+/** The list with messages added that stand in `from`, each answer under its question. */
+export const withAdded = (list: Message[], added: Message[], from: Message[]): Message[] =>
+  added.reduce(
+    (all, message) =>
+      message.role === 'assistant' ? withAnswer(all, message, questionOf(from, message)?.id) : [...all, message],
+    list,
+  );
+
 /** What a window shows after it looked at the library: what others did, and what of its own the
- * library does not have yet. `before` is what the library had confirmed until now. */
-export function merge(state: State, found: Confirmed, before: Confirmed, pendingId: string | null): State {
+ * library does not have yet. `before` is what the library had confirmed until now, `attempted` the
+ * messages it may have got without this window hearing so. */
+export function merge(
+  state: State,
+  found: Confirmed,
+  before: Confirmed,
+  pendingId: string | null,
+  attempted: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): State {
+  let next = state;
   const messagesByConversation: MessagesByConversation = { ...state.messagesByConversation };
   const conversations: Conversation[] = [];
   for (const conversation of state.conversations) {
@@ -154,7 +197,9 @@ export function merge(state: State, found: Confirmed, before: Confirmed, pending
       if (!was || !isConfirmed(state, conversation, before) || id === pendingId) {
         conversations.push(conversation);
       } else {
+        next = emptied(next, id);
         delete messagesByConversation[id];
+        conversations.push(...next.conversations.filter((item) => item.id === id));
       }
       continue;
     }
@@ -166,7 +211,9 @@ export function merge(state: State, found: Confirmed, before: Confirmed, pending
     const known = new Set(was?.messages.map((message) => message.id));
     const now = new Set(mine.map((message) => message.id));
     const theirs = new Set(there.messages.map((message) => message.id));
-    const kept = there.messages.filter((message) => !known.has(message.id) || now.has(message.id));
+    const kept = there.messages.filter(
+      (message) => now.has(message.id) || !(known.has(message.id) || attempted.get(id)?.has(message.id)),
+    );
     const added = mine.filter((message) => !known.has(message.id) && !theirs.has(message.id));
     // Of a copy this browser kept from before, the title and choices count when it was asked later.
     const isMine = was ? was.conversation !== conversation : conversation.timestamp > there.conversation.timestamp;
@@ -174,13 +221,7 @@ export function merge(state: State, found: Confirmed, before: Confirmed, pending
     messagesByConversation[id] =
       kept.length === there.messages.length && added.length === 0
         ? there.messages
-        : added.reduce(
-            (list, message) =>
-              message.role === 'assistant'
-                ? withAnswer(list, message, questionOf(mine, message)?.id)
-                : [...list, message],
-            kept,
-          );
+        : withAdded(kept, added, mine);
   }
   const listed = new Set(conversations.map(({ id }) => id));
   for (const [id, { conversation, messages }] of found) {
@@ -190,5 +231,5 @@ export function merge(state: State, found: Confirmed, before: Confirmed, pending
       listed.add(id);
     }
   }
-  return { ...state, conversations, messagesByConversation };
+  return { ...next, conversations, messagesByConversation };
 }

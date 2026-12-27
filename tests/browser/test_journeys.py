@@ -11,7 +11,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from tests.browser.chrome import Page
+from tests.browser.chrome import Chrome, Page
 from tests.browser.conftest import App
 from tests.pdf_fixtures import make_pdf
 
@@ -354,6 +354,48 @@ def test_what_an_earlier_version_kept_in_the_browser_is_taken_over(page: Page, a
     [found] = app.ask("GET", "/conversations")["conversations"]
     assert found["about"] == {key: about[key] for key in ("title", "timestamp")}
     assert [message["content"] for message in found["messages"]] == ["Is it dry?", "No."]
+
+
+def test_two_windows_keep_what_both_ask(
+    page: Page, chrome: Chrome, app: App, tmp_path: Path
+) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage")
+    with chrome.second_window() as other:
+        other.open(app.url)
+        other.sees("Cites 1 passage")
+        for window, question in ((page, "What seals foam cups?"), (other, "Which cartons slip?")):
+            window.write(QUESTION, question)
+            window.press("Enter")
+
+        def kept() -> list[dict]:
+            found = app.ask("GET", "/conversations")["conversations"]
+            return found[0]["messages"] if found else []
+
+        end = time.monotonic() + 15
+        while len(kept()) < 6:
+            assert time.monotonic() < end, kept()
+            time.sleep(0.05)
+        assert [message["role"] for message in kept()] == ["user", "assistant"] * 3
+
+        # Deleted in one window and asked on in the other: Undo gives back all of it.
+        page.call("Page.bringToFront")
+        page.sees("Which cartons slip?")
+        page.click("button[aria-label^='Delete “How often']")
+        page.sees("Deleted “How often")
+        other.call("Page.bringToFront")
+        ask(other, "Is the belt wet?")
+        while len(kept()) < 8:
+            assert time.monotonic() < end, kept()
+            time.sleep(0.05)
+        page.call("Page.bringToFront")
+        page.click("button", "Undo")
+        page.sees("Is the belt wet?")
+        assert len(kept()) == 8
+        assert page.run("document.querySelectorAll('.recent-open').length") == 1
+        assert other.errors == []
 
 
 def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:

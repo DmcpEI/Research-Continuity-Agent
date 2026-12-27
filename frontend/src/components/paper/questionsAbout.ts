@@ -20,7 +20,7 @@ export function questionsAbout(
         if (question.role !== 'user' || answer?.role !== 'assistant' || isFailedRequest(answer)) {
           return [];
         }
-        // Saved by this browser, perhaps by an older version: anything may be in the list.
+        // Kept as it was sent, perhaps by an older version: anything may be in the list.
         const citations = Array.isArray(answer.citations) ? answer.citations : [];
         const isRefused = answer.outcome === 'not_found';
         const isCited = !isRefused && citations.some(

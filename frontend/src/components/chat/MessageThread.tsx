@@ -15,6 +15,8 @@ type MessageThreadProps = {
   conversationId: string;
   messages: Message[];
   isLoading: boolean;
+  /** With every change of what is typed. */
+  onType?: () => void;
   onSend: (query: string) => Promise<void>;
   onRetry?: (errorId: string) => void;
   onCitationClick?: OpenSource;
@@ -110,6 +112,7 @@ export function MessageThread({
   conversationId,
   messages,
   isLoading,
+  onType,
   onSend,
   onRetry,
   onCitationClick,
@@ -138,7 +141,10 @@ export function MessageThread({
   // What is typed and not sent, kept per conversation.
   const [typed, setTyped] = useState<Record<string, string>>({});
   const query = typed[conversationId] ?? '';
-  const setQuery = (text: string) => setTyped((previous) => ({ ...previous, [conversationId]: text }));
+  const setQuery = (text: string) => {
+    setTyped((previous) => ({ ...previous, [conversationId]: text }));
+    onType?.();
+  };
   const lastTurnRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [isChoosing, setIsChoosing] = useState(false);

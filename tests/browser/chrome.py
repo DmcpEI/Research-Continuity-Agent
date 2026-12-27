@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import time
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +67,20 @@ class Chrome:
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=5) as reply:
             tabs = json.load(reply)
         return Page(next(tab for tab in tabs if tab["type"] == "page")["webSocketDebuggerUrl"])
+
+    @contextmanager
+    def second_window(self) -> Iterator[Page]:
+        """In front of the first, which `Page.bringToFront` shows again; the same storage."""
+        place = f"http://127.0.0.1:{self.port}/json"
+        new = urllib.request.Request(f"{place}/new?about:blank", method="PUT")
+        with urllib.request.urlopen(new, timeout=5) as reply:
+            tab = json.load(reply)
+        page = Page(tab["webSocketDebuggerUrl"])
+        try:
+            yield page
+        finally:
+            page.close()
+            urllib.request.urlopen(f"{place}/close/{tab['id']}", timeout=5).close()
 
 
 class Page:

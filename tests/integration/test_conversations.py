@@ -147,6 +147,15 @@ def test_nothing_is_read_again_when_nothing_changed(library, put) -> None:  # no
         assert ask(tag).status_code == 304
 
 
+def test_after_a_restart_the_list_is_read_again(library, put) -> None:  # noqa: F811
+    """A backup put back counts on from an earlier number: the same number, another list."""
+    put("c1", **WHOLE)
+    tag = library.client.get("/conversations").headers["etag"]
+    library.open()
+    reply = library.client.get("/conversations", headers={"If-None-Match": tag})
+    assert (reply.status_code, len(reply.json()["conversations"])) == (200, 1)
+
+
 @pytest.mark.parametrize(
     "change",
     [

@@ -147,6 +147,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
         onCitationClick={openCited}
         onShowPassages={isWide ? showPassages : undefined}
         answerInPanel={hasPanel ? answer?.id : undefined}
+        onType={chats.stay}
         onSend={(query) => {
           chats.pickWords(undefined); // they are for one question, and stand above it from now on
           return handleSend(query, undefined, active.about);

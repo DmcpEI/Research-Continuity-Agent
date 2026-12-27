@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { FakeLibrary } from '../test/fakeLibrary';
 import { changeOf, merge, toConfirmed, withAnswer } from './savedConversations';
 import type { Message } from './useChat';
@@ -55,10 +55,12 @@ describe('Conversations kept in the library', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    vi.useRealTimers();
+    cleanup(); // the windows first, and what they still wait for: they write to the storage
+    await new Promise((resolve) => setTimeout(resolve, 10));
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    vi.useRealTimers();
     window.localStorage.clear();
   });
 
@@ -75,7 +77,17 @@ describe('Conversations kept in the library', () => {
         [id]: [...(previous[id] ?? []), ...messages],
       })),
     );
-  const lookAgain = () => act(async () => void window.dispatchEvent(new Event('focus')));
+  /** The user comes back to the window, and it has read what is new. */
+  const lookAgain = () =>
+    act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  /** The page is left: Undo is gone. */
+  const leave = (window: Window) => {
+    act(() => void globalThis.window.dispatchEvent(new Event('pagehide')));
+    window.unmount();
+  };
   const seed = async (id = 'conv-100') => {
     await library.fetch(`/api/conversations/${id}`, {
       method: 'PUT',
@@ -188,6 +200,8 @@ describe('Conversations kept in the library', () => {
     );
     await waitFor(() => expect(library.ids()['conv-100']).toContain('a2'));
     await lookAgain();
+    expect(asked(one.result.current)).toEqual(library.ids()); // also in the same order
+    expect(asked(two.result.current)).toEqual(library.ids());
     for (const ids of [library.ids(), asked(one.result.current), asked(two.result.current)]) {
       expect(ids['conv-100']).toHaveLength(6);
       for (const n of [1, 2, 3]) {
@@ -204,6 +218,7 @@ describe('Conversations kept in the library', () => {
     act(() => two.result.current.select('conv-200'));
     act(() => one.result.current.remove('conv-100'));
     act(() => one.result.current.remove('conv-200'));
+    act(() => one.result.current.startNew());
     await waitFor(() => expect(library.ids()).toEqual({}));
     add(two, 'conv-200', question(9));
     await waitFor(() => expect(library.ids()).toEqual({ 'conv-200': ['q1', 'a1', 'q9'] }));
@@ -216,7 +231,7 @@ describe('Conversations kept in the library', () => {
     window.localStorage.setItem(KEY, JSON.stringify(oldCopy(1)));
     await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
     const { result } = await openWindow();
-    await waitFor(() => expect(inBrowser().messagesByConversation).toEqual({ 'conv-100': [] }));
+    await waitFor(() => expect(inBrowser().messagesByConversation).toEqual({}));
     expect(library.ids()).toEqual({});
     expect(result.current.conversations).toHaveLength(1);
     expect(result.current.active.messageCount).toBe(0);
@@ -227,10 +242,231 @@ describe('Conversations kept in the library', () => {
     const { result } = await openWindow();
     await waitFor(() => expect(library.ids()).toEqual({ 'conv-100': ['q0', 'a0'] }));
     act(() => result.current.remove('conv-100'));
-    await waitFor(() => expect(library.ids()).toEqual({}));
+    expect(asked(result.current)).toEqual({});
+    expect(inBrowser().messagesByConversation).toEqual({});
     act(() => result.current.undoRemove());
-    await waitFor(() => expect(library.ids()).toEqual({ 'conv-100': ['q0', 'a0'] }));
+    await lookAgain();
+    expect(library.ids()).toEqual({ 'conv-100': ['q0', 'a0'] });
     expect(asked(result.current)).toEqual({ 'conv-100': ['q0', 'a0'] });
+  });
+
+  it('undoes with what another window asked meanwhile', async () => {
+    await seed();
+    const one = await openWindow();
+    const two = await openWindow();
+    act(() => one.result.current.remove('conv-100'));
+    add(two, 'conv-100', question(9), answer(9));
+    const all = { 'conv-100': ['q1', 'a1', 'q9', 'a9'] };
+    await waitFor(() => expect(library.ids()).toEqual(all));
+    act(() => one.result.current.undoRemove());
+    await lookAgain();
+    await waitFor(() => expect(asked(one.result.current)).toEqual(all));
+    expect(library.ids()).toEqual(all);
+    expect(one.result.current.conversations.filter(({ id }) => id === 'conv-100')).toHaveLength(1);
+  });
+
+  it('offers no Undo for what another window deleted too', async () => {
+    await seed();
+    const { result } = await openWindow();
+    act(() => result.current.remove('conv-100'));
+    expect(result.current.lastDeleted?.id).toBe('conv-100');
+    await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
+    await lookAgain();
+    await waitFor(() => expect(result.current.lastDeleted).toBeNull());
+    act(() => result.current.undoRemove());
+    expect(asked(result.current)).toEqual({});
+  });
+
+  it('deletes when the page is left with Undo still offered', async () => {
+    await seed();
+    const here = await openWindow();
+    act(() => here.result.current.remove('conv-100'));
+    leave(here);
+    await waitFor(() => expect(library.rows.get('conv-100')!.isDeleted).toBe(true));
+  });
+
+  it('keeps what was asked on, while the library was stopped, in one deleted elsewhere', async () => {
+    await seed();
+    const first = await openWindow();
+    await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
+    library.isStopped = true;
+    add(first, 'conv-100', question(2), answer(2));
+    await waitFor(() => expect(first.result.current.notSaved).toBe('browser'));
+    leave(first);
+    library.isStopped = false;
+    const again = await openWindow();
+    const all = { 'conv-100': ['q1', 'a1', 'q2', 'a2'] };
+    await waitFor(() => expect(library.ids()).toEqual(all));
+    expect(asked(again.result.current)).toEqual(all);
+  });
+
+  it('keeps a question asked in an old copy while the library refuses that as deleted', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify(oldCopy(1)));
+    await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
+    const real = library.fetch;
+    let isAsked = false;
+    vi.mocked(fetch).mockImplementation((async (url: string, init?: RequestInit) => {
+      const reply = await real(url, init);
+      if (init?.method === 'PUT' && !isAsked) {
+        isAsked = true;
+        add(here, 'conv-100', question(5));
+      }
+      return reply;
+    }) as typeof fetch);
+    const here = renderHook(() => useConversations());
+    await waitFor(() => expect(library.ids()).toEqual({ 'conv-100': ['q0', 'a0', 'q5'] }));
+    expect(asked(here.result.current)).toEqual(library.ids());
+  });
+
+  it('still takes an old copy for one after taking over stopped', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify(oldCopy(1)));
+    library.isStopped = true;
+    leave(await openWindow());
+    library.isStopped = false;
+    await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
+    await openWindow();
+    await waitFor(() => expect(inBrowser().messagesByConversation).toEqual({}));
+    expect(library.ids()).toEqual({});
+  });
+
+  it('keeps an old copy that was asked on before the library could say it is deleted', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify(oldCopy(1)));
+    await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
+    library.isStopped = true;
+    const here = await openWindow();
+    add(here, 'conv-100', question(5));
+    library.isStopped = false;
+    await lookAgain();
+    await waitFor(() => expect(library.ids()).toEqual({ 'conv-100': ['q0', 'a0', 'q5'] }));
+  });
+
+  it('takes what a window of an earlier version writes for old copies', async () => {
+    const here = await openWindow();
+    await library.fetch('/api/conversations/conv-100', { method: 'DELETE' });
+    window.localStorage.setItem(KEY, JSON.stringify(oldCopy(2))); // as it does with each change: all it has
+    act(() => here.result.current.startNew());
+    leave(here);
+    const again = await openWindow();
+    await waitFor(() => expect(library.ids()).toEqual({ 'conv-101': ['q1', 'a1'] }));
+    await waitFor(() => expect(asked(again.result.current)).toEqual(library.ids()));
+  });
+
+  it('keeps in the browser what another window has not sent, whatever is done in this one', async () => {
+    await seed('conv-100');
+    await seed('conv-200');
+    const one = await openWindow();
+    const two = await openWindow();
+    library.isStopped = true;
+    add(one, 'conv-100', question(2), answer(2));
+    act(() => one.result.current.remove('conv-200'));
+    act(() => one.result.current.startNew());
+    await waitFor(() => expect(one.result.current.notSaved).toBe('browser'));
+    add(two, 'conv-100', question(3)); // the other window's stays also beside its own
+    act(() => two.result.current.select('conv-200'));
+    const held = inBrowser().messagesByConversation['conv-100'].map((message: Message) => message.id);
+    expect(held).toEqual(['q1', 'a1', 'q3', 'q2', 'a2']);
+    expect(inBrowser().deletedIds).toEqual(['conv-200']);
+    one.unmount();
+    two.unmount();
+    library.isStopped = false;
+    const again = await openWindow();
+    const all = { 'conv-100': ['q1', 'a1', 'q3', 'q2', 'a2'] };
+    await waitFor(() => expect(library.ids()).toEqual(all));
+    await waitFor(() => expect(inBrowser().messagesByConversation).toEqual({}));
+    expect(asked(again.result.current)).toEqual(all);
+    expect(inBrowser().deletedIds).toEqual([]);
+  });
+
+  it('goes on after an ID that the library cannot have is deleted', async () => {
+    const old = oldCopy(1);
+    old.conversations[0].id = 'a/b';
+    window.localStorage.setItem(KEY, JSON.stringify({ ...old, messagesByConversation: { 'a/b': [question(1)] } }));
+    const here = await openWindow();
+    act(() => here.result.current.remove('a/b'));
+    act(() => here.result.current.startNew());
+    const { id } = here.result.current.active;
+    add(here, id, question(5));
+    await waitFor(() => expect(library.ids()).toEqual({ [id]: ['q5'] }));
+    await waitFor(() => expect(inBrowser().deletedIds).toEqual([]));
+    expect(here.result.current.notSaved).toBeNull();
+  });
+
+  it('sends the others when the library fails at one, and tries that one again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.localStorage.setItem(KEY, JSON.stringify(oldCopy(3)));
+    library.fails = 'conv-100';
+    const { result } = await openWindow();
+    await waitFor(() => expect(Object.keys(library.ids())).toEqual(['conv-101', 'conv-102']));
+    await waitFor(() => expect(result.current.notSaved).toBe('browser'));
+    library.fails = undefined;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(6000)));
+    expect(Object.keys(library.ids())).toHaveLength(3);
+    expect(result.current.notSaved).toBeNull();
+  });
+
+  it('sends a conversation that is listed twice once', async () => {
+    const old = oldCopy(1);
+    old.conversations.push({ ...old.conversations[0], title: 'Again' });
+    window.localStorage.setItem(KEY, JSON.stringify(old));
+    const { result } = await openWindow();
+    await waitFor(() => expect(inBrowser().conversations).toEqual([]));
+    await lookAgain();
+    expect(library.sent).toHaveLength(1);
+    expect(result.current.conversations).toHaveLength(1);
+  });
+
+  it('takes out a failed question that was sent without hearing so', async () => {
+    await seed();
+    const here = await openWindow();
+    library.afterKeep = () => {
+      library.isStopped = true;
+      throw new TypeError('Failed to fetch');
+    };
+    add(here, 'conv-100', question(2), says('msg-error-2', 'assistant', { outcome: 'error' }));
+    await waitFor(() => expect(here.result.current.notSaved).toBe('browser'));
+    expect(library.ids()['conv-100']).toHaveLength(4);
+    library.afterKeep = () => undefined;
+    library.isStopped = false;
+    act(() =>
+      here.result.current.setMessagesByConversation((previous) => ({
+        ...previous,
+        'conv-100': [...previous['conv-100'].slice(0, 2), question(3)],
+      })),
+    );
+    await waitFor(() => expect(library.ids()['conv-100']).toEqual(['q1', 'a1', 'q3']));
+    expect(asked(here.result.current)).toEqual(library.ids());
+  });
+
+  it('keeps a title and choices changed here when it reads what others did', async () => {
+    await seed();
+    const { result } = await openWindow();
+    library.fails = 'conv-100';
+    act(() => result.current.select('conv-100'));
+    act(() => result.current.pickAnswerLength('concise'));
+    await library.fetch('/api/conversations/conv-300', { method: 'DELETE' });
+    await lookAgain();
+    expect(result.current.active.answerLength).toBe('concise');
+  });
+
+  it.each(['typed', 'chosen'])('does not open what was open here before over what is %s', async (how) => {
+    await seed();
+    window.localStorage.setItem(KEY, JSON.stringify({ ...oldCopy(0), activeConversationId: 'conv-100' }));
+    const { result } = renderHook(() => useConversations());
+    const { id } = result.current.active;
+    act(() => (how === 'typed' ? result.current.stay() : result.current.pickChoice({ scope: 'notes' })));
+    await waitFor(() => expect(result.current.reading).toBe('done'));
+    expect(result.current.active.id).toBe(id);
+  });
+
+  it('asks no more once it is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    library.isStopped = true;
+    const { unmount } = renderHook(() => useConversations());
+    unmount();
+    await vi.advanceTimersByTimeAsync(100);
+    const { length } = vi.mocked(fetch).mock.calls;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(length);
   });
 
   it('takes out a question that is asked again', async () => {
@@ -296,7 +532,7 @@ describe('Conversations kept in the library', () => {
     act(() => first.result.current.remove('conv-100'));
     act(() => first.result.current.remove('conv-200'));
     act(() => first.result.current.undoRemove());
-    first.unmount();
+    leave(first);
     library.isStopped = false;
     const again = await openWindow();
     await waitFor(() => expect(library.rows.get('conv-100')!.isDeleted).toBe(true));
@@ -339,6 +575,7 @@ describe('Putting two windows together', () => {
     selectedSourceByConversation: {},
     activeConversationId: 'c',
     deletedIds: [],
+    hidden: [],
   });
   const kept = (...messages: Message[]) =>
     toConfirmed([{ id: 'c', about: { title: 'Theirs', timestamp: '2026-12-27T11:00:00.000Z' }, messages }]);
@@ -373,6 +610,10 @@ describe('Putting two windows together', () => {
     const { conversation, messages } = before.get('c')!;
     const here = { ...stateOf(messages), conversations: [conversation] };
     expect(merge(here, new Map(), before, 'c').conversations).toHaveLength(1);
-    expect(merge(here, new Map(), before, null).conversations).toHaveLength(0);
+    // Not on the way, it goes; the open one is a new, empty one then, with what is typed in it.
+    const gone = merge(here, new Map(), before, null);
+    expect(gone.conversations.map(({ id, title }) => [id, title])).toEqual([['c', 'New conversation']]);
+    expect(gone.messagesByConversation).toEqual({});
+    expect(merge({ ...here, activeConversationId: 'd' }, new Map(), before, null).conversations).toEqual([]);
   });
 });

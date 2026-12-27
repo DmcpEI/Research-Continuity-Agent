@@ -8,7 +8,8 @@ export class FakeLibrary {
   sent: { id: string; change: ConversationChange }[] = [];
   isStopped = false;
   refuses?: string;
-  /** Called after a change was kept and before the reply arrives. */
+  fails?: string;
+  /** Called after a change or a deletion was kept and before the reply arrives. */
   afterKeep: () => void | Promise<void> = () => undefined;
   private version = 0;
 
@@ -24,6 +25,7 @@ export class FakeLibrary {
   fetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const reply = (status: number, body: unknown = {}, headers = {}) =>
       new Response(status === 304 ? null : JSON.stringify(body), { status, headers });
+    await new Promise((resolve) => setTimeout(resolve, 1)); // never at once, as over the network
     if (this.isStopped) {
       throw new TypeError('Failed to fetch');
     }
@@ -32,7 +34,13 @@ export class FakeLibrary {
       const isSame = (init.headers as Record<string, string>)['If-None-Match'] === etag;
       return isSame ? reply(304) : reply(200, { conversations: this.list() }, { ETag: etag });
     }
+    if (url.includes('%2F')) {
+      return reply(404); // no route has a slash in its ID
+    }
     const id = decodeURIComponent(url.replace('/api/conversations/', ''));
+    if (id === this.fails) {
+      return reply(500);
+    }
     const row = this.rows.get(id);
     if (init.method === 'DELETE') {
       this.rows.set(id, { about: {}, messages: [], isDeleted: true });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -26,13 +27,14 @@ class ConversationStore:
 
     def __init__(self, connect: Callable[[], sqlite3.Connection]) -> None:
         self._connect = connect
+        # A library put back from a backup counts on from an earlier number, with other changes.
+        self._start = uuid.uuid4().hex[:8]
 
-    @staticmethod
-    def _state(connection: sqlite3.Connection) -> str:
-        """Another one after every change."""
+    def _state(self, connection: sqlite3.Connection) -> str:
+        """Another one after every change, and after every start."""
         version = connection.execute("SELECT max(version) FROM conversations").fetchone()[0]
         last = connection.execute("SELECT max(place) FROM messages").fetchone()[0]
-        return f"{version or 0}-{last or 0}"
+        return f"{self._start}-{version or 0}-{last or 0}"
 
     def state(self) -> str:
         with self._connect() as connection:

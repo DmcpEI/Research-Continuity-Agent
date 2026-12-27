@@ -1,10 +1,11 @@
-import { createContext, type SetStateAction, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, type SetStateAction, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Message, MessagesByConversation } from './useChat';
 import type { AboutWords, AnswerLength, Scope } from '../api/client';
 import { withWords } from '../components/chat/aboutWords';
 import type { Choice } from '../components/chat/SourceChoice';
-import { NEW_TITLE } from './savedConversations';
-import { makeConversation, useLibrary } from './useLibrary';
+import { makeConversation, NEW_TITLE } from './savedConversations';
+import { useLibrary } from './useLibrary';
 
 export type Conversation = {
   id: string;
@@ -32,9 +33,9 @@ export type State = {
   wantedId?: string;
   // Deleted here, until the library knows.
   deletedIds: string[];
+  // Deleted a moment ago, oldest first, and still kept whole: Undo shows them again.
+  hidden: { id: string; wasOpen: boolean }[];
 };
-
-type Deleted = { conversation: Conversation; messages: Message[]; sourceId?: string; wasOpen: boolean };
 
 function titleFromQuestion(question: string): string {
   const trimmed = question.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
@@ -47,21 +48,46 @@ function titleFromQuestion(question: string): string {
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
 
+const isHidden = (state: State, id: string): boolean => state.hidden.some((item) => item.id === id);
+
+/** What was deleted is, now that Undo is no longer offered. */
+function withHiddenDeleted(state: State): State {
+  if (state.hidden.length === 0) {
+    return state;
+  }
+  const ids = state.hidden.map(({ id }) => id);
+  return {
+    ...state,
+    conversations: state.conversations.filter(({ id }) => !ids.includes(id)),
+    messagesByConversation: ids.reduce(without, state.messagesByConversation),
+    selectedSourceByConversation: ids.reduce(without, state.selectedSourceByConversation),
+    deletedIds: [...state.deletedIds, ...ids],
+    hidden: [],
+  };
+}
+
 /** Every conversation and which one is open. */
 export function useConversations() {
   // The conversation waiting for an answer; one question runs at a time.
   const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
   const { state, setState, reading, notSaved } = useLibrary(pendingConversationId);
-  // What was deleted, oldest first, until something else is opened or asked.
-  const [deleted, setDeleted] = useState<Deleted[]>([]);
+
+  // The window closes or reloads: Undo is gone. What is deleted is sent, or kept for the next time.
+  useEffect(() => {
+    const leave = () => flushSync(() => setState(withHiddenDeleted));
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, [setState]);
 
   const conversations = useMemo(
     () =>
-      state.conversations.map((conversation) => ({
-        ...conversation,
-        messageCount: state.messagesByConversation[conversation.id]?.length ?? 0,
-      })),
-    [state.conversations, state.messagesByConversation],
+      state.conversations
+        .filter(({ id }) => !state.hidden.some((item) => item.id === id))
+        .map((conversation) => ({
+          ...conversation,
+          messageCount: state.messagesByConversation[conversation.id]?.length ?? 0,
+        })),
+    [state.conversations, state.messagesByConversation, state.hidden],
   );
 
   const { activeConversationId } = state;
@@ -70,6 +96,7 @@ export function useConversations() {
   const updateConversation = (id: string, change: Partial<Conversation>) =>
     setState((previous) => ({
       ...previous,
+      wantedId: undefined,
       conversations: previous.conversations.map((conversation) =>
         conversation.id === id ? { ...conversation, ...change } : conversation,
       ),
@@ -85,16 +112,15 @@ export function useConversations() {
   );
 
   const select = (id: string) => {
-    setDeleted([]);
-    setState((previous) => ({ ...previous, activeConversationId: id, wantedId: undefined }));
+    setState((previous) => ({ ...withHiddenDeleted(previous), activeConversationId: id, wantedId: undefined }));
   };
 
   /** Opens an empty conversation, reusing one that has no messages yet; asked only of `sourceIds`,
    * the first question about the words `about`. */
   const startNew = (sourceIds?: string[], about?: AboutWords) => {
-    setDeleted([]);
     const fresh = { ...makeConversation(), sourceIds, about };
     const empty = conversations.find(({ messageCount }) => messageCount === 0);
+    setState(withHiddenDeleted);
     setState((previous) => ({
       ...previous,
       conversations: [
@@ -106,53 +132,36 @@ export function useConversations() {
     }));
   };
 
-  const remove = (id: string) => {
-    const conversation = conversations.find((item) => item.id === id);
-    if (!conversation) {
-      return;
-    }
-    setDeleted((previous) => [
-      ...previous,
-      {
-        conversation,
-        messages: state.messagesByConversation[id] ?? [],
-        sourceId: state.selectedSourceByConversation[id],
-        wasOpen: id === activeConversationId,
-      },
-    ]);
+  const remove = (id: string) =>
     setState((previous) => {
-      const left = previous.conversations.filter((item) => item.id !== id);
+      if (isHidden(previous, id) || !previous.conversations.some((item) => item.id === id)) {
+        return previous;
+      }
+      const wasOpen = id === previous.activeConversationId;
+      const next = { ...previous, hidden: [...previous.hidden, { id, wasOpen }] };
+      if (!wasOpen) {
+        return next;
+      }
       // Never zero conversations: new messages would land in one that no list shows.
-      const next = left.length > 0 ? left : [makeConversation()];
-      return {
-        ...previous,
-        conversations: next,
-        deletedIds: [...previous.deletedIds, id],
-        messagesByConversation: without(previous.messagesByConversation, id),
-        selectedSourceByConversation: without(previous.selectedSourceByConversation, id),
-        activeConversationId: previous.activeConversationId === id ? next[0].id : previous.activeConversationId,
-      };
+      const open = next.conversations.find((item) => !isHidden(next, item.id));
+      const fresh = makeConversation();
+      return open
+        ? { ...next, activeConversationId: open.id }
+        : { ...next, conversations: [fresh, ...next.conversations], activeConversationId: fresh.id };
     });
-  };
+
+  // Not one that another window deleted too: there is nothing to give back.
+  const lastHidden = state.hidden.filter(({ id }) => state.conversations.some((item) => item.id === id)).pop();
 
   /** Gives back the conversation deleted last; the one being read stays open. */
   const undoRemove = () => {
-    const last = deleted[deleted.length - 1];
-    if (!last) {
-      return;
+    if (lastHidden) {
+      setState((previous) => ({
+        ...previous,
+        hidden: previous.hidden.filter(({ id }) => id !== lastHidden.id),
+        activeConversationId: lastHidden.wasOpen ? lastHidden.id : previous.activeConversationId,
+      }));
     }
-    const { conversation, messages, sourceId, wasOpen } = last;
-    setDeleted((previous) => previous.slice(0, -1));
-    setState((previous) => ({
-      ...previous,
-      conversations: [conversation, ...previous.conversations],
-      deletedIds: previous.deletedIds.filter((id) => id !== conversation.id),
-      messagesByConversation: { ...previous.messagesByConversation, [conversation.id]: messages },
-      selectedSourceByConversation: sourceId
-        ? { ...previous.selectedSourceByConversation, [conversation.id]: sourceId }
-        : previous.selectedSourceByConversation,
-      activeConversationId: wasOpen ? conversation.id : previous.activeConversationId,
-    }));
   };
 
   /** The model for this conversation from now on; Settings has the one for new ones. */
@@ -172,7 +181,7 @@ export function useConversations() {
 
   /** Names a conversation after its first question and moves it to the top of the list. */
   const noteQuestion = (question: string, about?: AboutWords) => {
-    setDeleted([]);
+    setState(withHiddenDeleted);
     updateConversation(activeConversationId, {
       timestamp: new Date().toISOString(),
       ...(active.messageCount === 0 ? { title: titleFromQuestion(withWords(question, about)) } : {}),
@@ -193,9 +202,6 @@ export function useConversations() {
   /** Closes a source that left the library in every conversation that had it open. */
   const forgetSource = useCallback(
     (removed: string) => {
-      setDeleted((previous) =>
-        previous.map((item) => (item.sourceId === removed ? { ...item, sourceId: undefined } : item)),
-      );
       setState((previous) => ({
         ...previous,
         selectedSourceByConversation: Object.fromEntries(
@@ -218,7 +224,9 @@ export function useConversations() {
     setPendingConversationId,
     reading,
     notSaved,
-    lastDeleted: deleted[deleted.length - 1]?.conversation ?? null,
+    lastDeleted: state.conversations.find(({ id }) => id === lastHidden?.id) ?? null,
+    /** Something is being typed: what was open here before is not opened over it. */
+    stay: () => setState((previous) => (previous.wantedId ? { ...previous, wantedId: undefined } : previous)),
     select,
     startNew,
     remove,
