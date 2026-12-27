@@ -1414,10 +1414,15 @@ def create_app(
 
     @router.get("/notebook/offers")
     def get_offers() -> dict[str, Any]:
-        """Open questions that something added since may answer, and whether RCA is still looking.
+        """Open questions that something added since may answer, and whether RCA is still looking,
+        or tries again later.
         Asking for them is what starts it, so also what `rca-ingest` added is found."""
         is_looking = open_questions.look()  # first: what it finds meanwhile is asked for again
-        return {"offers": notebook.offers(), "is_looking": is_looking}
+        return {
+            "offers": notebook.offers(),
+            "is_looking": is_looking,
+            "is_waiting": open_questions.is_waiting,
+        }
 
     @router.patch("/notebook/offers")
     def turn_down_offers(offer: TurnedDown) -> dict[str, str]:

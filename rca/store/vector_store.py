@@ -116,6 +116,11 @@ class VectorStore:
         return "chroma" if self._collection is not None and self._chroma_error is None else "json"
 
     @property
+    def is_behind(self) -> bool:
+        """Something was added that the index does not find yet, because Chroma failed."""
+        return self._collection is not None and bool(self._chroma_error or self._documents)
+
+    @property
     def backend_warning(self) -> str | None:
         error = self._chroma_error
         if self._collection is None:

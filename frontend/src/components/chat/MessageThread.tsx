@@ -162,11 +162,16 @@ export function MessageThread({
     setTyped((previous) => ({ ...previous, [conversationId]: text }));
     onType?.();
   };
+  const lastToType = useRef('');
   useEffect(() => {
     if (toType) {
+      const before = lastToType.current;
+      lastToType.current = toType;
       setTyped((previous) => {
         const now = previous[conversationId] ?? '';
-        const text = now.endsWith(toType) ? now : [now, toType].filter((part) => part.trim()).join('\n');
+        // In place of one put there before and not sent.
+        const own = before && now.endsWith(before) ? now.slice(0, -before.length) : now;
+        const text = [own.trim(), toType].filter(Boolean).join('\n');
         return { ...previous, [conversationId]: text };
       });
       onTyped?.();

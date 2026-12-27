@@ -22,6 +22,7 @@ LOGGER = logging.getLogger(__name__)
 # question would be offered. Above 0 it is 1 in 14 to 1 in 200, for 95 to 100% of the right ones.
 MAY_ANSWER = 0.0
 _AFTER_FAILURE_S = 60.0
+_MOST_FAILURES = 3  # at once: it is not the question then
 
 
 class OpenQuestions:
@@ -34,6 +35,12 @@ class OpenQuestions:
         self._lock = threading.Lock()
         self._is_looking = False
         self._not_before = 0.0
+        self._failed: set[str] = set()  # the others come first
+
+    @property
+    def is_waiting(self) -> bool:
+        """The last search failed, and it is not time to try again yet."""
+        return monotonic() < self._not_before
 
     def look(self) -> bool:
         """Starts looking when there is something new for an open question, and says whether it is
@@ -43,46 +50,68 @@ class OpenQuestions:
                 return True
             # Without the reranker there is no score to go by.
             has_scores = getattr(self._retrieve_flow, "_reranker", None) is not None
-            if not has_scores or monotonic() < self._not_before:
+            if not has_scores or self.is_waiting or self._notebook.next_to_look_at() is None:
                 return False
-            if self._notebook.next_to_look_at() is None:
-                return False
+            threading.Thread(target=self._look_at_all, daemon=True).start()
             self._is_looking = True
-        threading.Thread(target=self._look_at_all, daemon=True).start()
         return True
 
     def _look_at_all(self) -> None:
+        failures = 0
         try:
-            while (todo := self._notebook.next_to_look_at()) is not None:
-                self._scheduler.wait_for_answers()
+            while failures < _MOST_FAILURES:
+                todo = self._notebook.next_to_look_at(self._failed)
+                if todo is None and self._failed and not failures:
+                    self._failed.clear()  # their turn again
+                    continue
+                if todo is None:
+                    break
                 entry, question, added = todo
-                scores = self._scores(question, set(added))
-                self._notebook.keep_looks(
-                    entry,
-                    question,
-                    {source: (at, scores.get(source)) for source, at in added.items()},
-                )
-        except Exception:  # Ollama is not running, the disk is full: tried again later
+                try:
+                    self._scheduler.wait_for_answers()
+                    scores = self._scores(question, set(added))
+                    looks = {source: (at, scores.get(source)) for source, at in added.items()}
+                    self._notebook.keep_looks(entry, question, looks)
+                except Exception:  # Ollama is not running, the disk is full: tried again later
+                    LOGGER.warning("Could not look for an answer to a question", exc_info=True)
+                    self._failed.add(entry)
+                    failures += 1
+        except Exception:
             LOGGER.warning("Could not look for answers to open questions", exc_info=True)
-            self._not_before = monotonic() + _AFTER_FAILURE_S
+            failures += 1
         finally:
             with self._lock:
+                if failures:
+                    self._not_before = monotonic() + _AFTER_FAILURE_S
                 self._is_looking = False
 
     def _scores(self, question: str, sources: set[str]) -> dict[str, float]:
-        """The sources that may answer, with their best score."""
-        failures = getattr(self._retrieve_flow.vector_store, "fallback_events", 0)
+        """The sources that may answer, with their best score. One that says much about it can fill
+        the whole result, so the others are searched again without it, until none is found."""
+        best: dict[str, float] = {}
+        while sources:
+            scored = self._search(question, sources)
+            found = {source: score for source, score in scored.items() if score > MAY_ANSWER}
+            if not found:
+                break
+            best |= found
+            sources = sources - scored.keys()
+        return best
+
+    def _search(self, question: str, sources: set[str]) -> dict[str, float]:
+        vectors = self._retrieve_flow.vector_store
+        was_behind = getattr(vectors, "is_behind", False)
         bundle = self._retrieve_flow.retrieve(
             question, query_type=classify_query(question), within=sources, asked=question
         )
-        if getattr(self._retrieve_flow.vector_store, "fallback_events", 0) != failures:
-            raise RuntimeError("the vector search failed")
+        if was_behind or getattr(vectors, "is_behind", False):
+            raise RuntimeError("not everything can be found by the vector search yet")
         if bundle.rerank_error:
             raise RuntimeError(bundle.rerank_error)
-        best: dict[str, float] = {}
+        scores: dict[str, float] = {}
         for hit in bundle.hits:
             score = hit.metadata.get("rerank_score")
-            if score is not None and score > MAY_ANSWER:
+            if score is not None:
                 source = source_of(hit.node_id)
-                best[source] = max(score, best.get(source, score))
-        return best
+                scores[source] = max(score, scores.get(source, score))
+        return scores

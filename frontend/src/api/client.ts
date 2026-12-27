@@ -626,8 +626,8 @@ export async function getNotebook(filters: Partial<NotebookFilters> & { item?: s
 
 export type ApiSavedAnswer = { id: string; conversation_id: string; message_id: string; has_tags: boolean; is_used?: boolean };
 
-/** `questions`: the messages that did not answer one that was then kept, and its ID in the notebook. */
-export type ApiKept = { answers: ApiSavedAnswer[]; questions: { id: string; conversation_id: string; message_id: string }[] };
+/** `questions`: the open ones in the notebook, and all kept from a message that did not answer them, with which one that was. */
+export type ApiKept = { answers: ApiSavedAnswer[]; questions: { id: string; title: string; conversation_id: string; message_id: string }[] };
 
 export async function getSavedAnswers(): Promise<ApiKept> {
   const { answers, questions } = await parseJson<Partial<ApiKept>>(await fetch('/api/notebook/answers'));
@@ -637,7 +637,8 @@ export async function getSavedAnswers(): Promise<ApiKept> {
 /** An open question, and what was added since that may answer it, the best first. */
 export type ApiOffer = { id: string; question: string; sources: { id: string; title: string }[] };
 
-export async function getOffers(): Promise<{ offers: ApiOffer[]; is_looking: boolean }> {
+/** `is_waiting`: the last search failed, and is tried again when this is asked later. */
+export async function getOffers(): Promise<{ offers: ApiOffer[]; is_looking: boolean; is_waiting?: boolean }> {
   return parseJson(await fetch('/api/notebook/offers'));
 }
 

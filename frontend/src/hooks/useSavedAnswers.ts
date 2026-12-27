@@ -19,6 +19,19 @@ export const refreshAfter = (queryClient: QueryClient) => (_: unknown, error: un
   return error ? undefined : read;
 };
 
+/** The question that a message did not answer, in one line that can be searched and asked by itself. */
+function toKeep(messages: readonly Message[], answerId: string) {
+  const at = messages.findIndex(({ id }) => id === answerId);
+  const question = messages.slice(0, Math.max(at, 0)).reverse().find(({ role }) => role !== 'system');
+  if (question?.role !== 'user') {
+    return undefined;
+  }
+  const readAs = messages[at].trace?.read_as;
+  const asked = (typeof readAs === 'string' && readAs.trim()) || question.content.trim();
+  const words = question.about ? `${asked} (about “${question.about.text}”)` : asked;
+  return { title: words.slice(0, LONGEST).trim(), text: words.length > LONGEST ? words : '', askedAt: new Date(question.timestamp) };
+}
+
 /** Which answers of a conversation are in the notebook, and how to put one in or take it out. */
 export function useSavedAnswers(conversationId: string, messages: readonly Message[] | undefined) {
   const queryClient = useQueryClient();
@@ -26,26 +39,34 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
   const own = useMemo(() => data?.answers.filter((answer) => answer.conversation_id === conversationId) ?? [], [conversationId, data]);
   const savedIds = useMemo(() => new Set(own.map(({ message_id }) => message_id)), [own]);
 
-  const openQuestions = useMemo(
-    () => new Map(data?.questions.filter((one) => one.conversation_id === conversationId).map(({ message_id, id }) => [message_id, id])),
-    [conversationId, data],
-  );
+  // Under each message that answered nothing: its question, when that is kept, from there or in the same words.
+  const openQuestions = useMemo(() => {
+    const kept = data?.questions ?? [];
+    const found = new Map<string, string>();
+    for (const { id, outcome } of kept.length > 0 ? messages ?? [] : []) {
+      const words = outcome === 'not_found' ? toKeep(messages ?? [], id)?.title.replace(/\s+/g, ' ') : undefined;
+      const one =
+        kept.find(({ conversation_id, message_id }) => conversation_id === conversationId && message_id === id) ??
+        kept.find(({ title }) => title === words);
+      if (one) {
+        found.set(id, one.id);
+      }
+    }
+    return found;
+  }, [conversationId, data, messages]);
 
   /** Keeps the question that this message did not answer, as RCA read it. */
   const keepQuestion = useCallback(
     async (answerId: string) => {
-      const at = messages?.findIndex(({ id }) => id === answerId) ?? -1;
-      const question = messages?.slice(0, Math.max(at, 0)).reverse().find(({ role }) => role !== 'system');
-      if (!messages || question?.role !== 'user') {
+      const question = toKeep(messages ?? [], answerId);
+      if (!question) {
         throw new Error('This question is no longer here.');
       }
-      const readAs = messages[at].trace?.read_as;
-      const words = (typeof readAs === 'string' && readAs.trim()) || question.content.trim();
-      const askedAt = new Date(question.timestamp);
+      const { title, text, askedAt } = question;
       await addEntry({
         kind: 'question',
-        title: words.slice(0, LONGEST),
-        text: [words.length > LONGEST ? words : '', question.about ? `About these words: “${question.about.text}”` : ''].filter(Boolean).join('\n\n'),
+        title,
+        text,
         asked_in: {
           conversation_id: conversationId,
           message_id: answerId,

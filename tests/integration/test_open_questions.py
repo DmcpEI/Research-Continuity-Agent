@@ -12,13 +12,15 @@ from rca.store.notebook import NotebookStore
 from tests.integration.test_entries import change, keep
 from tests.integration.test_notebook import book, ids  # noqa: F401
 from tests.integration.test_paper_work import LONGER, Library, library  # noqa: F401
+from tests.pdf_fixtures import make_pdf
 
 ON_GLUE = LONGER + "\nThe glue holds for nine hours at forty degrees."
 QUESTION = "How long does the glue hold?"
 
 
 class Reranker:
-    """Finds an answer in a passage that has the word the question is about."""
+    """Finds an answer in a passage that has the word the question is about, a doubtful one in
+    "paste" and next to none in "string"."""
 
     def __init__(self, word: str = "glue") -> None:
         self.word = word
@@ -31,12 +33,14 @@ class Reranker:
         self.before()
         if self.error:
             raise self.error
+        words = {self.word: 4.0, "paste": 0.5, "string": -1.0}
+
+        def score(text: str) -> float:
+            return max([value for word, value in words.items() if word in text], default=-6.0)
+
         scored = [
             hit.model_copy(
-                update={
-                    "metadata": hit.metadata
-                    | {"rerank_score": 4.0 if self.word in (hit.text or "") else -6.0}
-                }
+                update={"metadata": hit.metadata | {"rerank_score": score(hit.text or "")}}
             )
             for hit in hits
         ]
@@ -154,18 +158,178 @@ def test_a_search_that_failed_is_made_again(library, reranker, monkeypatch) -> N
     assert offers(library) == {question: [glue]}
 
 
-def test_a_vector_search_that_fell_back_does_not_count(library, reranker, monkeypatch) -> None:  # noqa: F811
+def test_what_the_index_does_not_find_yet_is_looked_for_later(  # noqa: F811
+    library,  # noqa: F811
+    reranker,
+    monkeypatch,
+) -> None:
+    """Added while Ollama was off: the first search does not find it, and only then copies it."""
+    monkeypatch.setattr(open_questions, "_AFTER_FAILURE_S", 0.2)
+    question = keep(library, "question", QUESTION)
+    glue = library.add("glue.pdf", ON_GLUE)
+    vectors, copied = library.retrieve.vector_store, []
+    everything = vectors.query
+
+    def query(*args, **kwargs):
+        copied.append(vectors._documents)
+        vectors._documents = {}
+        return []
+
+    vectors._collection = object()
+    monkeypatch.setattr(vectors, "query", query)
+    monkeypatch.setattr(library.retrieve.graph_store, "search_nodes", lambda *_, **__: [])
+    assert offers(library) == {}
+    vectors._documents, vectors._collection = copied[0], None
+    monkeypatch.setattr(vectors, "query", everything)
+    time.sleep(0.25)
+    assert offers(library) == {question: [glue]}
+
+
+def test_one_that_says_much_does_not_hide_the_others(library, reranker) -> None:  # noqa: F811
+    question = keep(library, "question", QUESTION)
+    much = "\n".join(
+        f"Batch {n}: the glue holds {n} hours, then the glue lets go." for n in range(300)
+    )
+    added = [library.add("much.md", much), library.add("glue.pdf", ON_GLUE)]
+    added += [library.add(f"note{n}.md", f"# Day {n}\n\nThe glue held.") for n in range(25)]
+    assert sorted(offers(library)[question]) == sorted(added)
+
+
+def test_the_best_is_first_and_a_doubtful_one_is_not_there(library, reranker) -> None:  # noqa: F811
+    question = keep(library, "question", QUESTION)
+    paste = library.add("a.md", "The paste holds long.")
+    library.add("b.md", "The string holds long.")
+    glue = library.add("c.yaml", "glue: holds long\nseed: 1\n")
+    assert offers(library) == {question: [glue, paste]}
+
+
+def test_only_what_is_new_is_searched(library, reranker, monkeypatch) -> None:  # noqa: F811
+    library.add("before.pdf", ON_GLUE + "\nBefore.")
     keep(library, "question", QUESTION)
-    library.add("glue.pdf", ON_GLUE)
-    vectors, query = library.retrieve.vector_store, library.retrieve.vector_store.query
+    glue = library.add("glue.pdf", ON_GLUE)
+    asked, retrieve = [], library.retrieve.retrieve
+
+    def noted(*args, **kwargs):
+        asked.append((kwargs["within"], kwargs["asked"]))
+        return retrieve(*args, **kwargs)
+
+    monkeypatch.setattr(library.retrieve, "retrieve", noted)
+    offers(library)
+    assert asked == [({glue}, QUESTION)]
+
+
+def test_a_question_asked_while_the_paper_is_added(library, reranker, monkeypatch) -> None:  # noqa: F811
+    made, vectors = [], library.ingest.vector_store
+    add = vectors.upsert_texts
+
+    def slow(*args, **kwargs):
+        made.append(keep(library, "question", QUESTION))
+        return add(*args, **kwargs)
+
+    monkeypatch.setattr(vectors, "upsert_texts", slow)
+    glue = library.add("glue.pdf", ON_GLUE)
+    assert offers(library) == {made[0]: [glue]}
+
+
+def test_a_question_asked_between_two_tries_to_add_it(library, reranker, monkeypatch) -> None:  # noqa: F811
+    path = library.folder / "glue.pdf"
+    path.write_bytes(make_pdf(ON_GLUE.split("\n")))
 
     def failing(*args, **kwargs):
-        vectors.fallback_events += 1
-        return query(*args, **kwargs)
+        raise OSError("disk full")
 
-    monkeypatch.setattr(vectors, "query", failing)
+    with monkeypatch.context() as broken:
+        broken.setattr(library.ingest.vector_store, "upsert_texts", failing)
+        with pytest.raises(OSError, match="disk full"):
+            library.ingest.ingest_path(path)
+    question = keep(library, "question", QUESTION)
     assert offers(library) == {}
-    assert NotebookStore(library.retrieve.graph_store.connect).next_to_look_at() is not None
+    glue = library.ingest.ingest_path(path).source_id
+    assert offers(library) == {question: [glue]}
+
+
+def test_a_note_that_only_moved_is_not_new(library, reranker) -> None:  # noqa: F811
+    old, new = library.folder / "one" / "week.md", library.folder / "two" / "week.md"
+    old.parent.mkdir()
+    new.parent.mkdir()
+    old.write_text("The glue holds.")
+    before = keep(library, "question", QUESTION)
+    note = library.ingest.ingest_path(old).source_id
+    after = keep(library, "question", QUESTION + " And why?")
+    assert offers(library) == {before: [note]}
+    library.client.patch("/notebook/offers", json={"entry": before, "sources": [note]})
+    old.rename(new)
+    assert library.ingest.ingest_path(new).source_id == note
+    assert offers(library) == {}
+    new.write_text("The glue holds. It is the green one.")
+    library.ingest.ingest_path(new)
+    assert offers(library) == {before: [note], after: [note]}
+
+
+def test_a_new_version_of_a_paper_is_not_offered_again(library, reranker) -> None:  # noqa: F811
+    question = keep(library, "question", QUESTION)
+    path = library.folder / "glue.pdf"
+    path.write_bytes(make_pdf(ON_GLUE.split("\n")))
+    glue = library.ingest.ingest_path(path).source_id
+    assert offers(library) == {question: [glue]}
+    library.client.patch("/notebook/offers", json={"entry": question, "sources": [glue]})
+    path.write_bytes(make_pdf([*ON_GLUE.split("\n"), "Accepted version."]))
+    again = library.ingest.ingest_path(path)
+    assert (again.source_id, again.ingest_status) == (glue, "updated")
+    assert offers(library) == {}
+
+
+def test_one_that_cannot_be_searched_does_not_stop_the_others(
+    library, reranker, monkeypatch
+) -> None:  # noqa: F811
+    monkeypatch.setattr(open_questions, "_AFTER_FAILURE_S", 0.2)
+    first = keep(library, "question", QUESTION)
+    bad = keep(library, "question", "Bad glue?")
+    glue = library.add("glue.pdf", ON_GLUE)
+
+    def fail() -> None:
+        if reranker.asked[-1] == "Bad glue?":
+            raise RuntimeError("no")
+
+    reranker.before = fail
+    assert offers(library) == {first: [glue]}
+    assert library.client.get("/notebook/offers").json()["is_waiting"]
+    reranker.before = lambda: None
+    time.sleep(0.25)
+    assert offers(library) == {bad: [glue], first: [glue]}
+    assert not library.client.get("/notebook/offers").json()["is_waiting"]
+
+
+def test_it_can_start_later_when_no_thread_could(library, reranker, monkeypatch) -> None:  # noqa: F811
+    question = keep(library, "question", QUESTION)
+    glue = library.add("glue.pdf", ON_GLUE)
+
+    def refuse(*_) -> None:
+        raise RuntimeError("can't start new thread")
+
+    looker = open_questions.OpenQuestions(
+        NotebookStore(library.retrieve.graph_store.connect),
+        library.retrieve,
+        library.client.app.state.scheduler,
+    )
+    with monkeypatch.context() as full:
+        full.setattr(threading.Thread, "start", refuse)
+        with pytest.raises(RuntimeError):
+            looker.look()
+    end = time.monotonic() + 10
+    while looker.look():
+        assert time.monotonic() < end, "it says that it is looking, and is not"
+        time.sleep(0.01)
+    assert offers(library) == {question: [glue]}
+
+
+def test_what_was_looked_at_goes_with_the_question(library, reranker) -> None:  # noqa: F811
+    question = keep(library, "question", QUESTION)
+    library.add("glue.pdf", ON_GLUE)
+    offers(library)
+    library.client.delete(f"/notebook/entries/{question}")
+    with library.retrieve.graph_store.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM looks").fetchone()[0] == 0
 
 
 def test_a_source_that_is_still_being_added_waits(library, reranker) -> None:  # noqa: F811
@@ -208,6 +372,7 @@ def test_many_ask_at_once_and_one_looks(library, reranker) -> None:  # noqa: F81
 def test_without_the_reranker_nothing_is_offered(library) -> None:  # noqa: F811
     keep(library, "question", QUESTION)
     library.add("glue.pdf", ON_GLUE)
+    library.retrieve.vector_store._collection = None  # a search would work
     assert offers(library) == {}
     assert NotebookStore(library.retrieve.graph_store.connect).next_to_look_at() is not None
 
@@ -224,7 +389,8 @@ def test_a_refused_question_is_kept_once(library, reranker, book) -> None:  # no
     assert book()["items"][0]["at"] == "2026-01-01T09:00:00+00:00"
     assert offers(library) == {first: [glue]}
     kept = library.client.get("/notebook/answers").json()
-    assert kept["questions"] == [{"id": first, "conversation_id": "c1", "message_id": "m2"}]
+    (one,) = kept["questions"]
+    assert one == {"id": first, "title": QUESTION, "conversation_id": "c1", "message_id": "m2"}
     assert kept["answers"] == []
     library.client.delete(f"/notebook/entries/{first}")
     assert keep(library, "question", QUESTION, asked_in=asked_in) != first

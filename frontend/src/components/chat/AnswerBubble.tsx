@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper } from '../../api/client';
 import { useShowInNotebook } from '../entries/entries';
@@ -170,7 +170,17 @@ function KeepQuestion({ entry, onKeep }: { entry?: string; onKeep: () => Promise
   const show = useShowInNotebook();
   const [isSending, setIsSending] = useState(false);
   const [problem, setProblem] = useState('');
+  const open = useRef<HTMLButtonElement>(null);
+  const isPressed = useRef(false);
+  useEffect(() => {
+    // The button pressed has gone, and the focus with it.
+    if (entry && isPressed.current && document.activeElement === document.body) {
+      open.current?.focus();
+    }
+    isPressed.current = false;
+  }, [entry]);
   const keep = async () => {
+    isPressed.current = true;
     setIsSending(true);
     try {
       await onKeep();
@@ -191,7 +201,7 @@ function KeepQuestion({ entry, onKeep }: { entry?: string; onKeep: () => Promise
       <span className={problem ? 'is-problem' : undefined} role="status">
         {problem || (entry ? 'Kept as an open question. Your notebook tells you when something you add may answer it. ' : '')}
         {entry && !problem ? (
-          <button className="chip-button" onClick={() => show(entry)} type="button">
+          <button className="chip-button" onClick={() => show(entry)} ref={open} type="button">
             Open
           </button>
         ) : null}

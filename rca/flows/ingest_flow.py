@@ -10,6 +10,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -350,6 +351,8 @@ class IngestFlow:
             chunk_ids = self.graph_store.list_source_chunk_ids(source_id)
 
         if pending_revision is not None:
+            # From now on it can be found: open questions go by this time (step 72b).
+            pending_revision.created_at = datetime.now(UTC)
             self.graph_store.insert_source_revision(pending_revision)
 
         return IngestResult(

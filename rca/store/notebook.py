@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any, Literal
@@ -530,33 +530,46 @@ class NotebookStore:
             )
 
     def kept_questions(self) -> list[dict[str, str]]:
-        """Which messages of which conversations left a question that was kept."""
+        """The open questions, and all that were kept from a message that did not answer them,
+        with which one that was."""
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT id, origin FROM entries WHERE kind <> 'answer' AND origin IS NOT NULL"
+                "SELECT id, title, origin FROM entries WHERE kind <> 'answer' AND "
+                "(origin IS NOT NULL OR (kind = 'question' AND status = 'open'))"
             ).fetchall()
-        origins = [(row["id"], *json.loads(row["origin"])[1:]) for row in rows]
-        return [
-            {"id": f"entry:{own}", "conversation_id": conversation, "message_id": message}
-            for own, conversation, message in origins
-        ]
+        kept = []
+        for row in rows:
+            _, conversation, message = json.loads(row["origin"] or '["", "", ""]')
+            kept.append(
+                {
+                    "id": f"entry:{row['id']}",
+                    "title": row["title"],
+                    "conversation_id": conversation,
+                    "message_id": message,
+                }
+            )
+        return kept
 
-    def next_to_look_at(self) -> tuple[str, str, dict[str, str]] | None:
+    def next_to_look_at(
+        self, skipped: Collection[str] = ()
+    ) -> tuple[str, str, dict[str, str]] | None:
         """An open question, and what was added since it was asked and not searched for it yet, with
-        when. Not what is still being added: its passages may not be there yet. A note or an
-        experiment counts again when it changes, a paper once: a new version says the same."""
+        when: since when it can be found, which is when its first version was written down. Not what
+        is still being added. A note or an experiment counts again when its text is another; a paper
+        does not, because a new version of it says the same."""
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 WITH added AS (
-                    SELECT n.id, CASE n.kind WHEN 'paper' THEN n.created_at ELSE max(n.created_at,
-                        coalesce((SELECT max(r.created_at) FROM source_revisions AS r
-                                  WHERE r.source_id = n.id), '')) END AS at
-                    FROM nodes AS n
-                    WHERE n.kind IN ('paper', 'note', 'experiment') AND (
-                        coalesce(json_extract(n.metadata, '$.current_revision_id'), '') = ''
-                        OR EXISTS (SELECT 1 FROM source_revisions AS r WHERE r.revision_id =
-                                   json_extract(n.metadata, '$.current_revision_id')))
+                    SELECT n.id, coalesce(
+                        (SELECT min(r.created_at) FROM source_revisions AS r
+                         WHERE r.source_id = n.id AND (
+                            n.kind = 'paper' OR r.content_sha256 = now.content_sha256)),
+                        n.created_at) AS at
+                    FROM nodes AS n LEFT JOIN source_revisions AS now
+                        ON now.revision_id = json_extract(n.metadata, '$.current_revision_id')
+                    WHERE n.kind IN ('paper', 'note', 'experiment') AND (now.revision_id IS NOT NULL
+                        OR coalesce(json_extract(n.metadata, '$.current_revision_id'), '') = '')
                 )
                 SELECT e.id, e.title, a.id AS source_id, a.at FROM entries AS e
                 JOIN added AS a ON a.at > e.created_at
@@ -565,6 +578,7 @@ class NotebookStore:
                 ORDER BY e.created_at DESC, e.id
                 """
             ).fetchall()
+        rows = [row for row in rows if row["id"] not in skipped]
         first = [row for row in rows if row["id"] == rows[0]["id"]]
         if not first:
             return None

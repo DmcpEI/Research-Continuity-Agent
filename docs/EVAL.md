@@ -2961,4 +2961,6 @@ A new source is offered for an open question when the reranker puts one of its p
 | **0** | 56 of 59 / 7% | 33 of 33 / 0.5% | 32 of 33 / 0.9% | 32 of 33 / 0.3% |
 | 2 | not run | 31 of 33 / 0.0% | 31 of 33 / 0.3% | 31 of 33 / 0.1% |
 
+The table is of one search for each question. RCA searches the others again when some are found, so that one paper cannot hide another; with that, at limit 0, it is 32 of 33 / 1.8% among 10 and 32 of 33 / 0.9% among 61, and takes 0.9 s and 0.6 s for a question (median).
+
 These questions are written with one paper in mind. A vague one ("What limits the planner of the robot?") is offered more papers that only touch on it.

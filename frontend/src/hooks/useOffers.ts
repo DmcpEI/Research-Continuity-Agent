@@ -11,7 +11,7 @@ export function useOffers() {
     enabled: dataUpdatedAt > 0,
     gcTime: 10_000,
     placeholderData: keepPreviousData,
-    refetchInterval: ({ state }) => (state.data?.is_looking ? 2000 : false),
+    refetchInterval: ({ state }) => (state.data?.is_looking ? 2000 : state.data?.is_waiting ? 30_000 : false),
   });
   return data?.offers ?? [];
 }
