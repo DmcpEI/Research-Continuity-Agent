@@ -240,7 +240,7 @@ function Notes({ sourceId }: { sourceId: string }) {
         value={notes.text}
       />
       <div className="paper-notes-foot" id="paper-notes-help">
-        <span>Kept in your library. Answers do not use them.</span>
+        <span>Kept in your library. Answers can use them, marked as yours.</span>
         <NotesState {...notes} />
       </div>
     </section>

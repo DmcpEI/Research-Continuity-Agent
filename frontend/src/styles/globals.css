@@ -858,6 +858,7 @@ button.note-number {
 .scope-choice {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   gap: var(--s-1);
   margin-left: calc(-1 * var(--s-2)); /* its first word starts where the question starts */
 }

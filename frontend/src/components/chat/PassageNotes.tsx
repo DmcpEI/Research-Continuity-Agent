@@ -33,28 +33,28 @@ const opening = (text: string) => `…${asLine(text)}`;
 
 const cut = (text: string) => (text.length > SHORT ? `${text.slice(0, text.lastIndexOf(' ', SHORT))} …` : text);
 
-/** A passage split at the sentence closest to a statement; that is empty when none is close. */
-function splitAtClosest(stored: string, claim: string): [string, string, string] {
+const isHighlight = (id: string) => id.includes('#highlight-');
+
+/** A passage split at the sentence closest to a statement; that is empty when none is close, and for
+ * a highlight, whose words are all meant. */
+function splitAtClosest({ node_id, text: stored }: ApiCitedPassage, claim: string): [string, string, string] {
   const text = joinLines(stored);
-  const [start, end] = closestPart(claim, text) ?? [text.length, text.length];
+  const [start, end] = (isHighlight(node_id) ? null : closestPart(claim, text)) ?? [text.length, text.length];
   return [text.slice(0, start), text.slice(start, end), text.slice(end)];
 }
 
 /** What to open of the passage behind a marker: its text, the words to mark, and its page. */
 export const toOpenPassage = (passage: ApiCitedPassage | null, claim: string): OpenPassage | undefined =>
-  // Notes on a paper are not in the paper; of a highlight all its words are meant.
+  // Notes on a paper are not in the paper.
   passage && !passage.node_id.includes('#notes-')
-    ? {
-        text: passage.text,
-        quote: passage.node_id.includes('#') ? '' : splitAtClosest(passage.text, claim)[1],
-        page: passage.page_start ?? null,
-      }
+    ? { text: passage.text, quote: splitAtClosest(passage, claim)[1], page: passage.page_start ?? null }
     : undefined;
 
 type QuoteProps = { passage: ApiCitedPassage; claim: string; whole: boolean };
 
-function Quote({ passage: { node_id, text: stored }, claim, whole }: QuoteProps) {
-  const [before, closest, after] = useMemo(() => splitAtClosest(stored, claim), [claim, stored]);
+function Quote({ passage, claim, whole }: QuoteProps) {
+  const { node_id } = passage;
+  const [before, closest, after] = useMemo(() => splitAtClosest(passage, claim), [claim, passage]);
   // The first passage of a source, or one that is the source itself, starts where the source does.
   const start = /^src:|:0+$/.test(node_id) ? asLine : opening;
   const mark = closest ? (

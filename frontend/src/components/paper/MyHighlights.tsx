@@ -60,7 +60,7 @@ export function MyHighlights({ sourceId, title, onOpen }: MyHighlightsProps) {
               {`Show all ${highlights.length}`}
             </button>
           ) : null}
-          <div className="paper-notes-foot">Kept in your library. Answers do not use them.</div>
+          <div className="paper-notes-foot">Kept in your library. Answers can use them, marked as yours.</div>
         </>
       ) : null}
     </section>

@@ -129,7 +129,7 @@ export function SourceChoice({ id, sources, choice, onChange, onClose }: SourceC
               event.preventDefault(); // it would send the question
             }
           }}
-          placeholder="Or choose sources: find one"
+          placeholder="Or pick sources by name"
           ref={search}
           type="search"
           value={filter}

@@ -123,7 +123,7 @@ function loadState(): State {
           .map((message) => ({
             ...message,
             sourceIds: toChoice(message.sourceIds),
-            scope: toScope(message.scope),
+            scope: toChoice(message.sourceIds) ? undefined : toScope(message.scope), // never both: the server refuses that
             about: toAbout(message.about),
             timestamp: new Date(message.timestamp),
           })),
@@ -137,7 +137,7 @@ function loadState(): State {
         pickedModel: typeof item.pickedModel === 'string' ? item.pickedModel : undefined,
         answerLength: ANSWER_LENGTHS.find((length) => length === item.answerLength),
         sourceIds: toChoice(item.sourceIds),
-        scope: toScope(item.scope),
+        scope: toChoice(item.sourceIds) ? undefined : toScope(item.scope), // never both: the server refuses that
         about: toAbout(item.about),
       }));
     const kept = dropLegacySeeds(listed, messagesByConversation);

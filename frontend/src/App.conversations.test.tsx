@@ -302,4 +302,17 @@ describe('Conversations in the sidebar (step 58)', () => {
     expect(await screen.findByRole('textbox', { name: 'Ask a question' })).toBeEnabled();
     expect(saved().conversations).toHaveLength(1);
   });
+
+  it('keeps the chosen papers when an older version also left a scope: the server refuses both together', () => {
+    save({ a: undefined });
+    const state = saved();
+    const both = { sourceIds: ['src:pdf/a'], scope: 'papers' };
+    Object.assign(state.conversations[0], both);
+    Object.assign(state.messagesByConversation.a[0], both);
+    window.localStorage.setItem('rca-conversations', JSON.stringify(state));
+    const { result } = renderHook(() => useConversations());
+    for (const kept of [result.current.active, result.current.messagesByConversation.a[0]]) {
+      expect(kept).toMatchObject({ sourceIds: ['src:pdf/a'], scope: undefined });
+    }
+  });
 });
