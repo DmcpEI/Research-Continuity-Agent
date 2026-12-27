@@ -107,7 +107,7 @@ describe('A passage in its source (step 60)', () => {
     const { container } = open('src:note/m');
     expect(await screen.findByRole('heading', { name: 'Meeting' })).toBeInTheDocument();
     expect(container.querySelector('li mark')).toHaveTextContent(/^Foam seals them\.$/);
-    expect(scrolled[0]).toHaveTextContent(/^Foam seals them\.$/);
+    await waitFor(() => expect(scrolled[0]).toHaveTextContent(/^Foam seals them\.$/));
   });
 
   it('shows a note as typed, and marked, when it is too long or too deep to format', async () => {
