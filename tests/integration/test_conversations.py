@@ -43,6 +43,11 @@ def listed(library: Library) -> dict[str, list[str]]:  # noqa: F811
     return {item["id"]: [message["id"] for message in item["messages"]] for item in found}
 
 
+def about_of(library: Library) -> dict:  # noqa: F811
+    [found] = library.client.get("/conversations").json()["conversations"]
+    return found["about"]
+
+
 def test_a_conversation_comes_back_as_it_was(library, put) -> None:  # noqa: F811
     assert listed(library) == {}
     assert put("c1", **WHOLE).status_code == 200
@@ -198,11 +203,36 @@ def test_after_a_restart_the_list_is_read_again(library, put) -> None:  # noqa: 
         {"messages": "all"},
         {"about": {"title": "no time"}},
         {"about": ABOUT | {"title": None}},
+        {"about": ABOUT | {"name": 5}},
+        {"about": ABOUT | {"name": "x" * 201}},
     ],
 )
 def test_what_is_no_conversation_is_refused(library, put, change) -> None:  # noqa: F811
     assert put("c1", **WHOLE | change).status_code == 422
     assert listed(library) == {}
+
+
+def test_a_name_stays_until_it_is_changed(library, put) -> None:  # noqa: F811
+    put("c1", **WHOLE)
+    put("c1", about=ABOUT | {"name": "Chapter 3"})
+    assert about_of(library)["name"] == "Chapter 3"
+    # A window that has not read it asks on, or a copy is sent whole.
+    put("c1", about=ABOUT | {"scope": "papers"}, messages=[question(2)])
+    put("c1", **WHOLE)
+    assert about_of(library) == ABOUT | {"name": "Chapter 3"}
+    library.client.request("DELETE", "/conversations/c1", json={"seen": ["q1", "a1"], "key": "k"})
+    about = about_of(library)
+    assert (about["title"], about["name"]) == ("Question 2", "Chapter 3")
+    put("c1", about=ABOUT | {"name": ""})
+    put("c1", about=ABOUT)
+    assert not about_of(library).get("name")
+
+
+def test_a_deleted_one_brought_back_has_no_old_name(library, put) -> None:  # noqa: F811
+    put("c1", **WHOLE | {"about": ABOUT | {"name": "Chapter 3"}})
+    library.client.delete("/conversations/c1")
+    put("c1", **WHOLE)
+    assert "name" not in about_of(library)
 
 
 def test_a_whole_one_needs_its_title(library, put) -> None:  # noqa: F811

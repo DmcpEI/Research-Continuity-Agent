@@ -277,6 +277,114 @@ describe('Conversations in the sidebar (step 58)', () => {
     expect(button).toBeEnabled();
   });
 
+  const names = () => within(recent()).getAllByRole('button', { name: /^Delete/ }).map((button) => button.getAttribute('aria-label')!.slice(8, -1));
+  const find = () => within(recent()).getByRole('searchbox', { name: 'Find in your questions and answers' });
+
+  it('finds a conversation by what was said in it, and opens it at that question (step 72a-2)', async () => {
+    const said = [
+      ...turn('one'),
+      { id: 'q-2', role: 'user', content: 'And in the kitchen?', timestamp: stamp },
+      { id: 'a-2', role: 'assistant', content: 'It uses a **soft** gripper for Zürich.', outcome: 'answered', timestamp: stamp },
+      { id: 'q-3', role: 'user', content: 'Why?', timestamp: stamp },
+      { id: 'a-3', role: 'assistant', content: 'It is cheap.', outcome: 'answered', timestamp: stamp },
+    ];
+    save({ A: undefined, B: undefined });
+    const stored = saved();
+    window.localStorage.setItem('rca-conversations', JSON.stringify({ ...stored, messagesByConversation: { ...stored.messagesByConversation, B: said } }));
+    openApp('/library');
+    const user = userEvent.setup();
+    await user.type(find(), 'zurich SOFT grip');
+    expect(names()).toEqual(['Question B']);
+    expect(within(recent()).getByText('1 found')).toBeInTheDocument();
+    const result = within(recent()).getByTitle(/^Question B/);
+    expect(result).toHaveTextContent(/^Question B ?It uses a soft gripper for Zürich\.$/);
+    expect([...result.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['soft', 'grip', 'Zürich']);
+
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.id);
+    };
+    await user.click(result);
+    expect(shown[shown.length - 1]).toBe('turn-q-2');
+    expect(screen.getByRole('textbox', { name: 'Ask a question' })).toBeVisible();
+
+    await user.type(find(), ' nowhere');
+    expect(within(recent()).getByText(/^Nothing found/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(find()).toHaveValue('');
+    expect(names()).toHaveLength(2);
+  });
+
+  it('draws 50 of many found, and more when asked', async () => {
+    save(Object.fromEntries(Array.from({ length: 60 }, (_, at) => [`n${at}`, undefined])));
+    openApp();
+    const user = userEvent.setup();
+    expect(names()).toHaveLength(60);
+    await user.type(find(), 'answer');
+    expect(names()).toHaveLength(50);
+    expect(within(recent()).getByText('60 found')).toBeInTheDocument();
+    await user.click(within(recent()).getByRole('button', { name: 'Show more' }));
+    expect(names()).toHaveLength(60);
+    expect(document.activeElement).toHaveAccessibleName(/^Question n50/);
+  });
+
+  it('renames a conversation, and gives its question back for an empty name', async () => {
+    save({ A: undefined, B: undefined });
+    openApp();
+    const user = userEvent.setup();
+    const rename = async (from: string, keys: string) => {
+      await user.click(within(recent()).getByRole('button', { name: `Rename “${from}”` }));
+      expect(within(recent()).getByRole('textbox')).toHaveFocus();
+      await user.keyboard(keys); // over what is there, which is selected
+    };
+    await rename('Question B', 'Grippers  for chapter 3 {Enter}');
+    expect(names()).toEqual(['Question A', 'Grippers for chapter 3']);
+    expect(document.activeElement).toHaveAccessibleName('Grippers for chapter 3');
+    expect(saved().conversations.find((item: { id: string }) => item.id === 'B')).toMatchObject({ title: 'Question B', name: 'Grippers for chapter 3' });
+
+    await rename('Grippers for chapter 3', 'Not this{Escape}');
+    expect(names()).toEqual(['Question A', 'Grippers for chapter 3']);
+
+    await rename('Question A', 'Left with a click');
+    await user.click(document.body);
+    expect(names()).toEqual(['Left with a click', 'Grippers for chapter 3']);
+    expect(document.body).toHaveFocus();
+
+    await rename('Grippers for chapter 3', '{Backspace}{Enter}');
+    expect(names()).toEqual(['Left with a click', 'Question B']);
+  });
+
+  it('keeps the focus near when the new name is not among those found', async () => {
+    save({ A: undefined, B: undefined });
+    openApp();
+    const user = userEvent.setup();
+    await user.type(find(), 'question b');
+    expect(names()).toEqual(['Question B']);
+    await user.click(within(recent()).getByRole('button', { name: 'Rename “Question B”' }));
+    await user.keyboard('Other{Enter}');
+    // Its question still says it, so it stays found, with that shown.
+    expect(document.activeElement).toHaveAccessibleName('Other Question B');
+    await user.clear(find());
+    await user.type(find(), 'other');
+    await user.click(within(recent()).getByRole('button', { name: 'Rename “Other”' }));
+    await user.keyboard('Something{Enter}');
+    expect(find()).toHaveFocus();
+  });
+
+  it('keeps the name when a failed first question is asked again', async () => {
+    save({ A: undefined });
+    const stored = saved();
+    const failed = [turn('A')[0], { id: 'msg-error-1', role: 'assistant', content: 'No reply.', outcome: 'error', timestamp: stamp }];
+    window.localStorage.setItem(
+      'rca-conversations',
+      JSON.stringify({ ...stored, conversations: [{ ...stored.conversations[0], name: 'Mine' }], messagesByConversation: { A: failed } }),
+    );
+    const app = openApp();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry' }));
+    await app.answer();
+    expect(names()).toEqual(['Mine']);
+  });
+
   it('reuses an empty conversation for a new question', async () => {
     save({ a: undefined });
     const user = userEvent.setup();

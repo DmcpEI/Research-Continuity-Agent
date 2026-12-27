@@ -75,7 +75,7 @@ export class FakeLibrary {
       );
       const left = before.filter((item) => !change.removed?.includes(item.id) && (change.is_old || !has(moved, item)));
       this.rows.set(id, {
-        about: known && (change.is_old || !change.about) ? known.about : change.about!,
+        about: known && (change.is_old || !change.about) ? known.about : { ...(known?.about.name ? { name: known.about.name } : {}), ...change.about! },
         messages: [...left, ...added.filter((item) => !has(left, item))],
         isDeleted: false,
         deletion: row?.deletion,

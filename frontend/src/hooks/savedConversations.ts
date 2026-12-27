@@ -77,6 +77,7 @@ export function toConversation(id: string, about: Record<string, unknown>): Conv
     ...about,
     id,
     title: typeof about.title === 'string' ? about.title : NEW_TITLE,
+    name: typeof about.name === 'string' && about.name.trim() ? about.name : undefined,
     timestamp: typeof about.timestamp === 'string' ? about.timestamp : new Date(0).toISOString(),
     messageCount: 0, // counted when shown
     pickedModel: typeof about.pickedModel === 'string' ? about.pickedModel : undefined,
@@ -147,7 +148,10 @@ export function changeOf(state: State, conversation: Conversation, confirmed: Co
       .flatMap((message) => [message.role === 'assistant' ? questionOf(messages, message) : undefined, message]),
   );
   return {
-    ...(before.conversation === conversation ? {} : { about }),
+    // The name only when it was changed here: another window may have given one since.
+    ...(before.conversation === conversation
+      ? {}
+      : { about: { ...about, name: before.conversation.name === about.name ? undefined : about.name ?? '' } }),
     messages: messages.filter((message) => sent.has(message)),
     removed: [...known].filter((messageId) => !now.has(messageId)),
   };
@@ -224,7 +228,8 @@ export function merge(
     );
     // Of a copy this browser kept from before, the title and choices count when it was asked later.
     const isMine = was ? was.conversation !== conversation : conversation.timestamp > there.conversation.timestamp;
-    conversations.push(isMine ? conversation : there.conversation);
+    const { name } = was && was.conversation.name !== conversation.name ? conversation : there.conversation;
+    conversations.push(!isMine ? there.conversation : conversation.name === name ? conversation : { ...conversation, name });
     messagesByConversation[id] =
       kept.length === there.messages.length && added.length === 0
         ? there.messages

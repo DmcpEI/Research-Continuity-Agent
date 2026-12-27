@@ -142,6 +142,9 @@ One sidebar with words, 224 px, on every page: the pages (Ask, Library, Notebook
 recent questions, and at the bottom the model in use with one line on whether RCA can answer now.
 The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
 while another one is open. Deleting a question is one click, with Undo in the same place.
+Rename and Delete lie over the end of the row the pointer is on, so names have the full width.
+"Find" above the questions is a row with a lens, not a boxed field: it is used less than the list.
+What it finds shows the words around the first match under the name, and opens at that question.
 
 ### A paper
 

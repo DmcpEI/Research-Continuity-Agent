@@ -545,6 +545,45 @@ describe('Conversations kept in the library', () => {
     expect(result.current.active.id).toBe(id);
   });
 
+  it('keeps a name another window gave, also when this one asks before it has read it', async () => {
+    await seed();
+    const here = await openWindow();
+    const there = await openWindow();
+    act(() => there.result.current.rename('conv-100', 'Chapter 3'));
+    await waitFor(() => expect(library.rows.get('conv-100')?.about.name).toBe('Chapter 3'));
+    act(() => here.result.current.select('conv-100'));
+    act(() => here.result.current.pickAnswerLength('detailed'));
+    await waitFor(() => expect(library.rows.get('conv-100')?.about.answerLength).toBe('detailed'));
+    const nameHere = () => here.result.current.conversations.find(({ id }) => id === 'conv-100')?.name;
+    expect(library.rows.get('conv-100')?.about.name).toBe('Chapter 3');
+    await lookAgain();
+    await waitFor(() => expect(nameHere()).toBe('Chapter 3'));
+
+    // Taken away again; what this window has to send meanwhile does not bring it back.
+    act(() => there.result.current.rename('conv-100', ''));
+    await waitFor(() => expect(library.rows.get('conv-100')?.about.name).toBeFalsy());
+    act(() => here.result.current.pickAnswerLength('concise'));
+    await lookAgain();
+    await waitFor(() => expect(library.rows.get('conv-100')?.about.answerLength).toBe('concise'));
+    await waitFor(() => expect(nameHere()).toBeUndefined());
+  });
+
+  it('puts together a name given there and a choice made here that was not sent', async () => {
+    await seed();
+    const { result } = await openWindow();
+    library.fails = 'conv-100';
+    act(() => result.current.select('conv-100'));
+    act(() => result.current.pickAnswerLength('detailed'));
+    const row = library.rows.get('conv-100')!;
+    library.rows.set('conv-100', { ...row, about: { ...row.about, name: 'Chapter 3' } });
+    await library.fetch('/api/conversations/conv-300', { method: 'DELETE' });
+    await lookAgain();
+    await waitFor(() => expect(result.current.active).toMatchObject({ name: 'Chapter 3', answerLength: 'detailed' }));
+    act(() => result.current.rename('conv-100', 'Mine')); // the one given last counts
+    await lookAgain();
+    expect(result.current.active.name).toBe('Mine');
+  });
+
   it('asks no more once it is gone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     library.isStopped = true;

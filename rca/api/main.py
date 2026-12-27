@@ -174,8 +174,10 @@ class KeptAbout(BaseModel):
 
     title: str
     timestamp: str
+    # The user's own name for it. Not sent: not changed (see ConversationStore.keep); empty: none.
+    name: str = Field(default="", max_length=200)
 
-    _whole = field_validator("title", mode="before")(_whole_characters)
+    _whole = field_validator("title", "name", mode="before")(_whole_characters)
 
 
 class ConversationChange(BaseModel):
@@ -1249,7 +1251,7 @@ def create_app(
             return changed(
                 conversations.keep(
                     conversation_id,
-                    about=about.model_dump(mode="json") if about else None,
+                    about=about.model_dump(mode="json", exclude_unset=True) if about else None,
                     messages=[message.model_dump(mode="json") for message in change.messages],
                     removed=change.removed,
                     is_whole=change.is_whole,

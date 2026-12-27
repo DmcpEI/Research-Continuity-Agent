@@ -3,7 +3,26 @@ const CUT = /(?<=[\p{L}\p{N}_])[-\u00ad\u2010]\s+(?=[\p{L}\p{N}_])/gu;
 
 type Folded = { folded: string; starts: number[]; ends: number[] };
 
-/** A text without accents and capitals, as the server searches it, and where each letter of it
+/** A text without accents and capitals, as the server searches it. */
+const simple = (text: string): string =>
+  text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f\u00ad]/g, '')
+    .replace(/\u2010/g, '-')
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/ς/g, 'σ');
+
+/** What to look for the words of a search in: the text, and again with the words whole that are
+ * cut at the end of a line. */
+export const toSearched = (text: string): string => {
+  const joined = text.replace(CUT, '');
+  return simple(joined === text ? text : `${text}\n${joined}`);
+};
+
+export const toWords = (search: string): string[] => simple(search).split(/\s+/).filter(Boolean);
+
+/** The same, and where each letter of it
  * was. `isJoined`: with the words whole that are cut at the end of a line. */
 function fold(text: string, isJoined = false): Folded {
   const cuts = new Map(isJoined ? [...text.matchAll(CUT)].map((cut) => [cut.index, cut[0].length]) : []);
@@ -13,13 +32,7 @@ function fold(text: string, isJoined = false): Folded {
     const char = String.fromCodePoint(text.codePointAt(at) as number);
     const cut = cuts.get(at);
     if (cut === undefined) {
-      const plain = char
-        .normalize('NFKD')
-        .replace(/[\u0300-\u036f\u00ad]/g, '')
-        .replace(/\u2010/g, '-')
-        .toLowerCase()
-        .replace(/ß/g, 'ss')
-        .replace(/ς/g, 'σ');
+      const plain = simple(char);
       for (let unit = 0; unit < plain.length; unit += 1) {
         starts.push(at);
         ends.push(at + char.length);
@@ -34,14 +47,20 @@ function fold(text: string, isJoined = false): Folded {
   return { folded, starts, ends };
 }
 
+/** An answer or notes without their Markdown marks. */
+export const withoutMarks = (text: string): string =>
+  text
+    .replace(/^---\n[\s\S]*?\n---\n/, '') // what other programs keep about a note
+    .replace(/\*\*|__|`|^\s*(?:#+|>|[-*])\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export type Part = { text: string; isMatch: boolean };
 
-const BEFORE = 80; // letters kept before the first word found
-
-/** What to show of a text: at most `length` letters around the first word searched for, with every
- * such word apart. */
-export function excerpt(text: string, words: string, length: number): Part[] {
-  const wanted = fold(words).folded.split(/\s+/).filter(Boolean);
+/** What to show of a text: at most `length` letters around the first word searched for, `before` of
+ * them in front of it, with every such word apart. */
+export function excerpt(text: string, words: string, length: number, before = 80): Part[] {
+  const wanted = toWords(words);
   const spans: [number, number][] = [];
   for (const { folded, starts, ends } of [fold(text), fold(text, true)]) {
     for (const word of wanted) {
@@ -54,7 +73,7 @@ export function excerpt(text: string, words: string, length: number): Part[] {
 
   // Cut between words, and only when that leaves something out.
   const first = spans[0]?.[0] ?? 0;
-  let start = text.length > length && first > BEFORE ? first - BEFORE : 0;
+  let start = text.length > length && first > before ? first - before : 0;
   if (start > 0) {
     start = Math.min(first, start + Math.max(0, text.slice(start, first).search(/\s/) + 1));
   }

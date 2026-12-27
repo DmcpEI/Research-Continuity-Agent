@@ -9,7 +9,10 @@ import { useLibrary } from './useLibrary';
 
 export type Conversation = {
   id: string;
+  // Made from its first question.
   title: string;
+  // What the user calls it instead.
+  name?: string;
   timestamp: string;
   messageCount: number;
   // Picked for this conversation and sent with its questions; what Settings says without them.
@@ -47,6 +50,8 @@ function titleFromQuestion(question: string): string {
   }
   return trimmed.length > 56 ? `${trimmed.slice(0, 56)}...` : trimmed;
 }
+
+export const nameOf = ({ name, title }: Conversation): string => name ?? title;
 
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
@@ -241,6 +246,15 @@ export function useConversations() {
     /** What the next question is about; nothing: the words are taken out again. */
     pickWords: (about: AboutWords | undefined) => updateConversation(activeConversationId, { about }),
     noteQuestion,
+    /** Under a name of the user's own from now on; an empty one gives its first question back. */
+    rename: (id: string, to: string) => {
+      const conversation = conversations.find((item) => item.id === id);
+      const typed = to.replace(/\s+/g, ' ').trim();
+      const name = !typed || typed === conversation?.title ? undefined : typed;
+      if (name !== conversation?.name) {
+        updateConversation(id, { name });
+      }
+    },
   };
 }
 

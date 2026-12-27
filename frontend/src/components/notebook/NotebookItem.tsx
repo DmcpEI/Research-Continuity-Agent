@@ -11,7 +11,7 @@ import { toDay } from '../paper/paperWork';
 import { KINDS } from '../viewer/highlights';
 import type { OpenSource } from '../viewer/openPassage';
 import { isDay, toSaved } from './markdown';
-import { excerpt } from './matches';
+import { excerpt, withoutMarks } from './matches';
 
 type NotebookItemProps = {
   item: ApiNotebookItem;
@@ -60,7 +60,7 @@ export function NotebookItem({ item, words, knownTags, onOpen, onOpenSource, onT
         ) : null}
         {isAnswer && isWhole ? null : (
           <span className={kind === 'highlight' ? 'notebook-words is-quote' : 'notebook-words'}>
-            <Marked length={kind === 'highlight' ? 600 : 300} text={plain(text, kind)} words={words} />
+            <Marked length={kind === 'highlight' ? 600 : 300} text={kind === 'highlight' ? text : withoutMarks(text)} words={words} />
           </span>
         )}
         {note?.trim() ? (
@@ -78,18 +78,13 @@ export function NotebookItem({ item, words, knownTags, onOpen, onOpenSource, onT
   );
 }
 
-/** An answer or notes in a few lines, without their Markdown marks. */
-const plain = (text: string, kind: ApiNotebookItem['kind']) =>
-  kind === 'highlight'
-    ? text
-    : text
-        .replace(/^---\n[\s\S]*?\n---\n/, '') // what other programs keep about a note
-        .replace(/\*\*|__|`|^\s*(?:#+|>|[-*])\s+/gm, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+type MarkedProps = { text: string; words: string; length: number; before?: number };
 
-function Marked({ text, words, length }: { text: string; words: string; length: number }) {
-  return excerpt(text, words, length).map(({ text: part, isMatch }, index) => (isMatch ? <mark key={index}>{part}</mark> : part));
+/** The start of a text, or the part of it around the words searched for, with those marked. */
+export function Marked({ text, words, length, before }: MarkedProps) {
+  return excerpt(text, words, length, before).map(({ text: part, isMatch }, index) =>
+    isMatch ? <mark key={index}>{part}</mark> : part,
+  );
 }
 
 const NO_CITATIONS: never[] = [];

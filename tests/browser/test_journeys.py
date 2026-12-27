@@ -399,6 +399,52 @@ def test_two_windows_keep_what_both_ask(
         assert other.errors == []
 
 
+def test_an_old_question_is_found_and_renamed(page: Page, chrome: Chrome, app: App) -> None:
+    def said(number: int, question: str, answer: str) -> list[dict]:
+        at = f"2026-12-0{number}T10:00:00Z"
+        asked = {"id": f"q{number}", "role": "user", "content": question, "timestamp": at}
+        reply = {"id": f"a{number}", "role": "assistant", "content": answer, "timestamp": at}
+        return [asked, reply | {"outcome": "answered"}]
+
+    long = "It depends on the belt.\n\n" * 40
+    talks = {
+        "old": said(1, "Why?", long)
+        + said(2, "And wet?", "**Zürich** keeps it dry.")
+        + said(3, "So?", long),
+        "new": said(4, "Is it fast?", long),
+    }
+    for name, messages in talks.items():
+        about = {
+            "title": messages[0]["content"].rstrip("?"),
+            "timestamp": messages[-1]["timestamp"],
+        }
+        change = {"about": about, "messages": messages, "is_whole": True}
+        app.ask("PUT", f"/conversations/{name}", change)
+    page.open(f"{app.url}/library")
+    page.sees("Is it fast")
+    page.write(".recent-find input", "zurich dry")
+    page.sees("1 found")
+    page.click(".recent-open", "Zürich keeps it dry")
+    page.sees("Zürich keeps it dry.")
+    top = "document.getElementById('turn-q2').getBoundingClientRect().top"
+    page.until(f"Math.abs({top}) < 200", "the question at the top")
+
+    with chrome.second_window() as other:
+        other.open(app.url)
+        other.sees("Is it fast")
+        page.call("Page.bringToFront")
+        page.click("button[aria-label='Rename “Why”']")
+        page.write(".recent-name input", "Chapter 3")
+        page.press("Enter")
+        wait_until(
+            lambda: "Chapter 3" in json.dumps(app.ask("GET", "/conversations")),
+            "the name in the library",
+        )
+        other.call("Page.bringToFront")
+        other.sees("Chapter 3")
+        assert other.errors == []
+
+
 def test_a_window_closed_after_a_deletion_does_not_delete_what_is_asked_later(
     page: Page, chrome: Chrome, app: App, tmp_path: Path
 ) -> None:

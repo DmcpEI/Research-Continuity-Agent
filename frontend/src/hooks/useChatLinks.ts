@@ -3,6 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import type { AboutWords } from '../api/client';
 import { useSharedConversations } from './useConversations';
 
+/** Brings a question of the open conversation to the top. */
+export const showQuestion = (messageId: string) =>
+  document.getElementById(`turn-${messageId}`)?.scrollIntoView({ block: 'start' });
+
 /** The ways from another page to Ask. */
 export function useChatLinks() {
   const chats = useSharedConversations();
@@ -22,7 +26,7 @@ export function useChatLinks() {
         chats.select(conversationId);
         navigate('/');
       });
-      document.getElementById(`turn-${messageId}`)?.scrollIntoView({ block: 'start' });
+      showQuestion(messageId);
       document.getElementById('main')?.focus({ preventScroll: true });
     },
   };

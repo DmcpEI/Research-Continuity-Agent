@@ -76,7 +76,8 @@ class ConversationStore:
         An answer brings its question along, and both go to the end, so it stands under it whatever
         another window added meanwhile; any other message sent again keeps its place. `is_whole`: with all its messages, so
         it can be a new one, or one brought back. `is_old`: a copy a browser kept, which adds what
-        is missing and changes nothing else."""
+        is missing and changes nothing else. A name the user gave it stays when `about` has none:
+        a window that has not read it yet would put the old one back with its next question."""
         turns = [message for message in messages if message["role"] != "system"]
         moved = {
             message["id"]
@@ -88,7 +89,9 @@ class ConversationStore:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")  # the second of two windows waits for the first
             row = connection.execute(
-                "SELECT is_deleted FROM conversations WHERE id = ?", (conversation_id,)
+                "SELECT is_deleted, json_extract(about, '$.name') AS name "
+                "FROM conversations WHERE id = ?",
+                (conversation_id,),
             ).fetchone()
             if row and row["is_deleted"] and is_old:
                 raise DeletedConversationError(conversation_id)
@@ -96,6 +99,8 @@ class ConversationStore:
             if not is_known and (not is_whole or told is None):
                 raise UnknownConversationError(conversation_id)
             before = self._state(connection)
+            if is_known and row["name"] and about is not None and "name" not in about:
+                told = _as_text({**about, "name": row["name"]})
             if told is not None and not (is_old and is_known):
                 connection.execute(
                     "INSERT INTO conversations (id, about, version) VALUES (?, ?, 0) "

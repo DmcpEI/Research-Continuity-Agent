@@ -12,6 +12,8 @@ Click a number to read the passage it stands for, on its page, with the words ma
 
 A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result or limitation, with a note on them; the list on the paper's page opens the paper at each one.
 
+Earlier questions are in the sidebar: "Find" looks through what you asked and what was answered, and each can have a name of your own.
+
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
 <sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) (CC BY 4.0), one of the demo papers.</sub>
