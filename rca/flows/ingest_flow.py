@@ -23,7 +23,7 @@ from rca.contracts.revisions import IngestStatus, SourceRevision
 from rca.extractors.experiment_extractor import ExperimentExtractor
 from rca.extractors.git_extractor import GitExtractor
 from rca.extractors.note_extractor import NoteExtractor
-from rca.extractors.note_sections import heading_path, note_sections, period_starts
+from rca.extractors.note_sections import heading_paths, note_sections, period_starts
 from rca.extractors.pdf_extractor import PDFExtractor
 from rca.extractors.sections import chunk_section, section_spans
 from rca.store.graph_store import GraphStore
@@ -257,13 +257,14 @@ class IngestFlow:
             whole = payload["content"].strip()
             headings = note_sections(whole) if source_kind is NodeKind.note else []
             borders = period_starts(whole, headings)
-            for index, (chunk_text, start, end) in enumerate(
-                self._chunk_content(payload["content"], borders)
+            chunks = self._chunk_content(payload["content"], borders)
+            paths = heading_paths(whole, headings, [start for _, start, _ in chunks])
+            for index, ((chunk_text, start, end), path) in enumerate(
+                zip(chunks, paths, strict=True)
             ):
                 chunk_id = make_chunk_id(source_id, index)
                 pages = self._pages_of(page_starts, start, end) if page_starts else {}
                 section = chunk_section(spans, chunk_text, start, end)
-                path = heading_path(whole, headings, start)
                 # Its title is said already.
                 under = " › ".join(path[path[:1] == [source_node.title] :])
                 chunk_ids.append(chunk_id)
