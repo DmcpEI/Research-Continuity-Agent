@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ApiLinked, changeEntry, changeLinks, type EntryStatus, errorText, removeEntry } from '../../api/client';
+import { type ApiLinked, type ApiOffer, changeEntry, changeLinks, type EntryStatus, errorText, removeEntry, turnDownOffer } from '../../api/client';
 import { refreshNotebook } from '../../hooks/useSavedAnswers';
+import { useChatLinks } from '../../hooks/useChatLinks';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
 import { Icon } from '../Icon';
@@ -17,10 +18,12 @@ type EntryItemProps = {
   onToggle: () => void;
   onEdit: () => void;
   onOpenLinked: (linked: ApiLinked) => void;
+  /** Something new that may answer it. */
+  offer?: ApiOffer;
 };
 
 /** A question, an idea or a decision; opened, with what it rests on. */
-export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onOpenLinked }: EntryItemProps) {
+export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onOpenLinked, offer }: EntryItemProps) {
   const { kind, status, title, text, titles, at } = entry;
   const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
   return (
@@ -43,8 +46,52 @@ export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onOpenLinke
           </span>
         ) : null}
       </button>
+      {offer ? <Offered offer={offer} onOpenLinked={onOpenLinked} /> : null}
       {isWhole ? <Opened entry={entry} onEdit={onEdit} onOpenLinked={onOpenLinked} /> : null}
     </>
+  );
+}
+
+const NAMED = 3;
+
+function Offered({ offer: { id, question, sources }, onOpenLinked }: { offer: ApiOffer } & Pick<EntryItemProps, 'onOpenLinked'>) {
+  const queryClient = useQueryClient();
+  const { askAgain } = useChatLinks();
+  const turnDown = useMutation({
+    mutationFn: () => turnDownOffer(id, sources.map((source) => source.id)),
+    onSettled: () => refreshNotebook(queryClient),
+  });
+  const more = sources.length - NAMED;
+  return (
+    <div className="entry-offer">
+      <p>Added since, and may answer this:</p>
+      <ul>
+        {sources.slice(0, NAMED).map((source) => (
+          <li key={source.id}>
+            <button
+              className="text-button"
+              onClick={() => {
+                const kind = source.id.startsWith('src:pdf/') ? 'paper' : 'experiment'; // the others open beside the list
+                onOpenLinked({ id: `source:${source.id}`, kind, text: '', sources: [source.id], titles: [source.title] });
+              }}
+              type="button"
+            >
+              {displayTitle(source.title)}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? <p>{`and ${more} more`}</p> : null}
+      <div className="entry-add">
+        <button className="chip-button" onClick={() => askAgain(question)} type="button">
+          Ask again
+        </button>
+        <button className="chip-button" disabled={turnDown.isPending} onClick={() => turnDown.mutate()} type="button">
+          Not now
+        </button>
+        <span role="alert">{turnDown.isError ? `Not changed: ${errorText(turnDown.error)}` : ''}</span>
+      </div>
+    </div>
   );
 }
 

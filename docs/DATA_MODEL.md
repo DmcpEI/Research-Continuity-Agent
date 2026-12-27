@@ -188,6 +188,14 @@ CREATE TABLE entries (                       -- what is kept and is not about on
     updated_at      TEXT                     -- when title or text was last changed; a save says which it read
 );
 
+CREATE TABLE looks (                         -- what was added after an open question, and searched for an answer to it (step 72b)
+    entry           TEXT NOT NULL,           -- entries.id
+    source_id       TEXT NOT NULL,           -- nodes.id
+    at              TEXT NOT NULL,           -- when that was added; a note or an experiment: its last version
+    score           REAL,                    -- how well it may answer; empty: it does not, or "Not now"
+    PRIMARY KEY (entry, source_id)
+);
+
 CREATE TABLE links (                         -- what a question, idea or decision rests on (step 72b)
     entry           TEXT NOT NULL,           -- entries.id
     item            TEXT NOT NULL,           -- as in tags, or "source:" and the id of a paper or an experiment

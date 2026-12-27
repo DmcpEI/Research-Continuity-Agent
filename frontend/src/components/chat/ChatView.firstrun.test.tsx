@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { type ApiSourceSummary, getSources, sendChat } from '../../api/client';
 import { AskPage } from '../../test/AskPage';
 
-vi.mock('../../api/client', () => ({ getSavedAnswers: async () => [], sendChat: vi.fn(), getSources: vi.fn() }));
+vi.mock('../../api/client', () => ({ getSavedAnswers: async () => ({ answers: [], questions: [] }), sendChat: vi.fn(), getSources: vi.fn() }));
 
 const SEED_TITLES = [
   'Bin packing retrieval quality checks',

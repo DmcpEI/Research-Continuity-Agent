@@ -7,6 +7,7 @@ anything (the `page` fixture).
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 import zipfile
 from pathlib import Path
@@ -589,6 +590,41 @@ def test_a_decision_leads_to_what_it_rests_on_and_back(
     page.run("location.reload()")
     page.sees("no longer there")
     page.sees(FACT)
+
+
+def test_a_question_without_an_answer_is_kept_and_comes_back(
+    page: Page, app: App, tmp_path: Path
+) -> None:
+    add(page, tmp_path, "log.md", "The belt is fast.")
+    page.sees("Added 1 of 1 file.")
+    ask(page, "What salary does the operator get?")
+    page.click("button", "Keep as open question")
+    page.sees("Kept as an open question.")
+    page.run("location.reload()")
+    page.sees("Kept as an open question.")
+    page.click(".keep-question button", "Open")
+    page.sees("What salary does the operator get")
+    page.sees("Open")
+
+    # What the search would find: this server has no reranker, so it looks for nothing by itself.
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    (entry,) = app.ask("GET", "/notebook?kind=question")["items"]
+    paper = next(one["id"] for one in app.ask("GET", "/sources") if one["kind"] == "paper")
+    with sqlite3.connect(app.root / ".rca" / "graph.sqlite3") as library:
+        look = (entry["id"].removeprefix("entry:"), paper, "2026-12-27", 3.0)
+        library.execute("INSERT INTO looks VALUES (?, ?, ?, ?)", look)
+    library.close()
+    page.run("location.reload()")
+    page.until("document.querySelector('.nav-count')?.textContent === '1'")
+    page.click("nav a", "Notebook")
+    page.click(".notebook-offers button", "Show it")
+    page.sees("Added since, and may answer this:")
+    page.click(".entry-offer button", "Ask again")
+    page.until(f"document.querySelector(\"{QUESTION}\").value.includes('salary')")
+    page.click("nav a", "Notebook")
+    page.click(".entry-offer button", "Not now")
+    page.until("document.querySelector('.nav-count') === null")
 
 
 def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:

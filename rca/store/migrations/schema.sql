@@ -106,6 +106,16 @@ CREATE TABLE IF NOT EXISTS links (
     PRIMARY KEY (entry, item)
 );
 
+-- What was added after an open question was asked, and searched for an answer to it. `at`: when
+-- that was added. `score`: how well it may answer; empty when it does not, or was turned down.
+CREATE TABLE IF NOT EXISTS looks (
+    entry TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    score REAL,
+    PRIMARY KEY (entry, source_id)
+);
+
 -- `item`: "highlight:", "note:" (on a paper), "file:" (a note added as a file), "answer:" or
 -- "entry:" (a question, idea or decision), and its ID. `key`: the tag without capitals and accents.
 CREATE TABLE IF NOT EXISTS tags (
@@ -133,6 +143,9 @@ END;
 CREATE TRIGGER IF NOT EXISTS entries_links AFTER DELETE ON entries BEGIN
     DELETE FROM tags WHERE item = 'entry:' || old.id;
     DELETE FROM links WHERE entry = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS entries_looks AFTER DELETE ON entries BEGIN
+    DELETE FROM looks WHERE entry = old.id;
 END;
 CREATE TRIGGER IF NOT EXISTS notes_tags AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
     DELETE FROM tags WHERE item = 'file:' || old.id;

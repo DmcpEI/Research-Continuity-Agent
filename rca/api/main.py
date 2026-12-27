@@ -29,9 +29,10 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rca.agent.loop import AgentLoop
+from rca.api.open_questions import OpenQuestions
 from rca.api.scheduler import IngestQueueFull, Scheduler
 from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
@@ -70,6 +71,7 @@ from rca.store.notebook import (
     Kind,
     NotebookStore,
     Status,
+    StatusFilter,
     UnknownItemError,
 )
 from rca.store.vector_store import VectorStore, backend_status
@@ -217,6 +219,14 @@ EntryTitle = Annotated[str, Field(min_length=1, max_length=500)]
 EntryText = Annotated[str, Field(max_length=20_000)]
 
 
+class AskedIn(BaseModel):
+    """The message that did not answer a question, and when that was asked."""
+
+    conversation_id: ItemId
+    message_id: ItemId
+    asked_at: AwareDatetime | None = None
+
+
 class NewEntry(BaseModel):
     """A question, an idea or a decision, and what it rests on (step 72b)."""
 
@@ -225,6 +235,7 @@ class NewEntry(BaseModel):
     text: EntryText = ""
     status: Status = "open"
     links: list[ItemId] = Field(default_factory=list, max_length=200)
+    asked_in: AskedIn | None = None
 
     _whole = field_validator("title", "text", mode="before")(_whole_characters)
 
@@ -239,6 +250,11 @@ class EntryChange(BaseModel):
     seen: str | None = None
 
     _whole = field_validator("title", "text", mode="before")(_whole_characters)
+
+
+class TurnedDown(BaseModel):
+    entry: ItemId
+    sources: list[ItemId] = Field(max_length=1000)
 
 
 class LinksChange(BaseModel):
@@ -1317,6 +1333,7 @@ def create_app(
         return changed(conversations.delete(conversation_id, *what))
 
     notebook = NotebookStore(store.connect)
+    open_questions = OpenQuestions(notebook, retrieve, scheduler)
 
     @router.get("/notebook")
     def get_notebook(
@@ -1324,7 +1341,7 @@ def create_app(
         kind: Kind | None = None,
         source_id: str | None = None,
         tag: str | None = None,
-        status: Status | None = None,
+        status: StatusFilter | None = None,
         item: str | None = None,
         start: int = Query(default=0, ge=0),
         limit: int = Query(default=50, ge=1, le=100_000),
@@ -1358,7 +1375,18 @@ def create_app(
     @router.post("/notebook/entries")
     def add_entry(new: NewEntry) -> dict[str, str]:
         with entry_errors():
-            return {"id": notebook.add_entry(new.kind, new.title, new.text, new.status, new.links)}
+            asked = new.asked_in
+            return {
+                "id": notebook.add_entry(
+                    new.kind,
+                    new.title,
+                    new.text,
+                    new.status,
+                    new.links,
+                    origin=(asked.conversation_id, asked.message_id) if asked else None,
+                    asked_at=asked.asked_at if asked else None,
+                )
+            }
 
     @router.patch("/notebook/entries/{item_id}")
     def change_entry(item_id: str, change: EntryChange) -> dict[str, str]:
@@ -1373,6 +1401,18 @@ def create_app(
         notebook.remove_entry(item_id)
         return {"id": item_id}
 
+    @router.get("/notebook/offers")
+    def get_offers() -> dict[str, Any]:
+        """Open questions that something added since may answer, and whether RCA is still looking.
+        Asking for them is what starts it, so also what `rca-ingest` added is found."""
+        is_looking = open_questions.look()  # first: what it finds meanwhile is asked for again
+        return {"offers": notebook.offers(), "is_looking": is_looking}
+
+    @router.patch("/notebook/offers")
+    def turn_down_offers(offer: TurnedDown) -> dict[str, str]:
+        notebook.turn_down(offer.entry, offer.sources)
+        return {"id": offer.entry}
+
     @router.patch("/notebook/links")
     def change_links(change: LinksChange) -> dict[str, str]:
         with entry_errors():
@@ -1381,7 +1421,8 @@ def create_app(
 
     @router.get("/notebook/answers")
     def get_saved_answers() -> dict[str, Any]:
-        return {"answers": notebook.saved_answers()}
+        """Which answers are kept, and which questions that were not answered."""
+        return {"answers": notebook.saved_answers(), "questions": notebook.kept_questions()}
 
     @router.post("/notebook/answers")
     def save_answer(new: SavedAnswer) -> dict[str, str]:

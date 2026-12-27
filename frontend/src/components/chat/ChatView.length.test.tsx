@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { type ApiChatResponse, sendChat } from '../../api/client';
 import { AskPage } from '../../test/AskPage';
 
-vi.mock('../../api/client', () => ({ getSavedAnswers: async () => [], sendChat: vi.fn(), getSources: vi.fn().mockResolvedValue([]) }));
+vi.mock('../../api/client', () => ({ getSavedAnswers: async () => ({ answers: [], questions: [] }), sendChat: vi.fn(), getSources: vi.fn().mockResolvedValue([]) }));
 
 const answer: ApiChatResponse = { answer: 'Done.', citations: [], outcome: 'answered', grounded: true, trace: null };
 

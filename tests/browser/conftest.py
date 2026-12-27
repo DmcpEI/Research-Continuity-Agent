@@ -114,6 +114,8 @@ def app(server: App) -> App:
         server.ask("DELETE", f"/conversations/{conversation['id']}")
     for answer in server.ask("GET", "/notebook/answers")["answers"]:
         server.ask("DELETE", f"/notebook/answers/{answer['id']}")
+    for entry in server.ask("GET", "/notebook?kind=entry&limit=1000")["items"]:
+        server.ask("DELETE", f"/notebook/entries/{entry['id']}")
     server.ask("PATCH", "/settings", {"answer_length": "balanced"})
     server.model.asked.clear()
     return server

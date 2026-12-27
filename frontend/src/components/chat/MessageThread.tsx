@@ -43,6 +43,12 @@ type MessageThreadProps = {
   savedIds?: ReadonlySet<string>;
   onToggleSaved?: (answerId: string) => Promise<void>;
   onKeepAnswer?: (answerId: string) => Promise<string>;
+  /** The questions that were not answered and are kept, by the message that says so. */
+  openQuestions?: ReadonlyMap<string, string>;
+  onKeepQuestion?: (answerId: string) => Promise<void>;
+  /** Goes into the question box, under what is typed there already. */
+  toType?: string;
+  onTyped?: () => void;
   // A problem the reader should know about, shown above the question box.
   notice?: string | null;
   // While a question runs: the server's current step, when it was sent, and how to stop it.
@@ -137,6 +143,10 @@ export function MessageThread({
   savedIds,
   onToggleSaved,
   onKeepAnswer,
+  openQuestions,
+  onKeepQuestion,
+  toType,
+  onTyped,
   notice = null,
   stage = null,
   startedAt = null,
@@ -152,6 +162,16 @@ export function MessageThread({
     setTyped((previous) => ({ ...previous, [conversationId]: text }));
     onType?.();
   };
+  useEffect(() => {
+    if (toType) {
+      setTyped((previous) => {
+        const now = previous[conversationId] ?? '';
+        const text = now.endsWith(toType) ? now : [now, toType].filter((part) => part.trim()).join('\n');
+        return { ...previous, [conversationId]: text };
+      });
+      onTyped?.();
+    }
+  }, [conversationId, toType]);
   const lastTurnRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [isChoosing, setIsChoosing] = useState(false);
@@ -298,6 +318,8 @@ export function MessageThread({
                   onShowPassages={onShowPassages}
                   isSaved={savedIds?.has(message.id)}
                   onKeep={onKeepAnswer}
+                  onKeepQuestion={onKeepQuestion}
+                  openQuestion={openQuestions?.get(message.id)}
                   onToggleSaved={onToggleSaved}
                   onRetry={message.id === retryId ? () => onRetry?.(message.id) : undefined}
                   trace={message.trace ?? null}

@@ -2950,3 +2950,15 @@ The last run was made after the independent review, whose fixes changed which qu
 weeks are read; it changed no result above.
 
 Written and judged by one person, on one set of notes: it shows that it works there, not a rate for others.
+
+## Open questions offered again (step 72b)
+
+A new source is offered for an open question when the reranker puts one of its passages above a limit. The limit 0 was chosen on the dev split (59 questions with a known paper), and then tried on `eval/robotics_questions.json`, which was not used for it: 33 questions with a known paper and 4 without, in a library of 225 papers. "Among 10" is the right paper added together with 9 others, "among 61" with 60.
+
+| Limit | Dev: right paper / another one | Robotics, alone | Among 10 | Among 61 |
+|---|---|---|---|---|
+| -3.47 (refusals) | 59 of 59 / 18% | 33 of 33 / 10.8% | 33 of 33 / 3.0% | 33 of 33 / 1.5% |
+| **0** | 56 of 59 / 7% | 33 of 33 / 0.5% | 32 of 33 / 0.9% | 32 of 33 / 0.3% |
+| 2 | not run | 31 of 33 / 0.0% | 31 of 33 / 0.3% | 31 of 33 / 0.1% |
+
+These questions are written with one paper in mind. A vague one ("What limits the planner of the robot?") is offered more papers that only touch on it.

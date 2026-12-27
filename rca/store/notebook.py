@@ -18,6 +18,8 @@ from rca.retrieval.own_notes import source_of
 
 EntryKind = Literal["question", "idea", "decision"]
 Status = Literal["open", "done", "dropped"]
+# Also the open questions that something added since may answer.
+StatusFilter = Literal["open", "done", "dropped", "offered"]
 # "highlight" is all four kinds of it, "entry" all three.
 Kind = Literal[
     "highlight", "important", "method", "result", "limitation", "note", "answer",
@@ -289,13 +291,14 @@ class NotebookStore:
         kind: Kind | None = None,
         source_id: str | None = None,
         tag: str | None = None,
-        status: Status | None = None,
+        status: StatusFilter | None = None,
         item_id: str | None = None,
         start: int = 0,
         limit: int = 50,
     ) -> dict[str, Any]:
         """The entries that hold every word, and what there is to choose from."""
         wanted = folded(words).split()
+        offered = {offer["id"] for offer in self.offers()} if status == "offered" else set()
         with self._connect() as connection:
             connection.execute("BEGIN")  # one look at all the tables
             items = self._all(connection)
@@ -311,7 +314,7 @@ class NotebookStore:
                 for item in items
                 if (item_id is None or item["id"] == item_id)
                 and (kind is None or kind in self._kinds(item))
-                and (status is None or item.get("status") == status)
+                and (status in (None, item.get("status")) or item["id"] in offered)
                 and (source_id is None or source_id in item["sources"])
                 and (tag is None or tag in item["tags"])
                 and self._holds(item, wanted)
@@ -426,16 +429,34 @@ class NotebookStore:
         text: str = "",
         status: Status = "open",
         links: Sequence[str] = (),
+        origin: tuple[str, str] | None = None,
+        asked_at: datetime | None = None,
     ) -> str:
-        """Keep a question, an idea or a decision, and give its id."""
+        """Keep a question, an idea or a decision, and give its id. `origin`: the conversation and
+        the message that did not answer it; kept again from there, it is the one there is.
+        `asked_at`: what was added after it may answer it."""
         own = uuid4().hex
-        now = datetime.now(UTC).isoformat()
+        now = datetime.now(UTC)
+        at = min(asked_at.astimezone(UTC), now) if asked_at else now
+        where = json.dumps(["question", *origin]) if origin else None
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT id FROM entries WHERE origin = ?", (where,)).fetchone()
+            if row:
+                return f"entry:{row['id']}"
             connection.execute(
-                "INSERT INTO entries (id, kind, title, text, body, created_at, status, updated_at) "
-                "VALUES (?, ?, ?, ?, '{}', ?, ?, ?)",
-                (own, kind, _one_line(title), _whole(text), now, status, now),
+                "INSERT INTO entries (id, kind, title, text, body, created_at, status, updated_at, "
+                "origin) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?)",
+                (
+                    own,
+                    kind,
+                    _one_line(title),
+                    _whole(text),
+                    at.isoformat(),
+                    status,
+                    now.isoformat(),
+                    where,
+                ),
             )
             self._link(connection, f"entry:{own}", links)
         return f"entry:{own}"
@@ -460,6 +481,8 @@ class NotebookStore:
                 raise EntryChangedError(item_id)
             if writes:
                 values["updated_at"] = datetime.now(UTC).isoformat()
+            if values.get("title", row["title"]) != row["title"]:  # another question
+                connection.execute("DELETE FROM looks WHERE entry = ?", (own,))
             connection.execute(
                 f"UPDATE entries SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
                 (*values.values(), own),
@@ -499,6 +522,80 @@ class NotebookStore:
             connection.execute(
                 "INSERT OR IGNORE INTO links (entry, item, seen, created_at) VALUES (?, ?, ?, ?)",
                 (item_id.removeprefix("entry:"), other, _as_json(seen), now),
+            )
+
+    def kept_questions(self) -> list[dict[str, str]]:
+        """Which messages of which conversations left a question that was kept."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id, origin FROM entries WHERE kind <> 'answer' AND origin IS NOT NULL"
+            ).fetchall()
+        origins = [(row["id"], *json.loads(row["origin"])[1:]) for row in rows]
+        return [
+            {"id": f"entry:{own}", "conversation_id": conversation, "message_id": message}
+            for own, conversation, message in origins
+        ]
+
+    def next_to_look_at(self) -> tuple[str, str, dict[str, str]] | None:
+        """An open question, and what was added since it was asked and not searched for it yet, with
+        when. Not what is still being added: its passages may not be there yet. A note or an
+        experiment counts again when it changes, a paper once: a new version says the same."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                WITH added AS (
+                    SELECT n.id, CASE n.kind WHEN 'paper' THEN n.created_at ELSE max(n.created_at,
+                        coalesce((SELECT max(r.created_at) FROM source_revisions AS r
+                                  WHERE r.source_id = n.id), '')) END AS at
+                    FROM nodes AS n
+                    WHERE n.kind IN ('paper', 'note', 'experiment') AND (
+                        coalesce(json_extract(n.metadata, '$.current_revision_id'), '') = ''
+                        OR EXISTS (SELECT 1 FROM source_revisions AS r WHERE r.revision_id =
+                                   json_extract(n.metadata, '$.current_revision_id')))
+                )
+                SELECT e.id, e.title, a.id AS source_id, a.at FROM entries AS e
+                JOIN added AS a ON a.at > e.created_at
+                LEFT JOIN looks AS l ON l.entry = e.id AND l.source_id = a.id AND l.at = a.at
+                WHERE e.kind = 'question' AND e.status = 'open' AND l.entry IS NULL
+                ORDER BY e.created_at DESC, e.id
+                """
+            ).fetchall()
+        first = [row for row in rows if row["id"] == rows[0]["id"]]
+        if not first:
+            return None
+        return first[0]["id"], first[0]["title"], {row["source_id"]: row["at"] for row in first}
+
+    def keep_looks(self, own: str, title: str, found: dict[str, tuple[str, float | None]]) -> None:
+        """What came of a search, unless the question was changed or removed meanwhile."""
+        with self._connect() as connection:
+            connection.executemany(
+                "INSERT OR REPLACE INTO looks (entry, source_id, at, score) SELECT ?1, ?2, ?3, ?4 "
+                "WHERE EXISTS (SELECT 1 FROM entries WHERE id = ?1 AND title = ?5)",
+                [(own, source, at, score, title) for source, (at, score) in found.items()],
+            )
+
+    def offers(self) -> list[dict[str, Any]]:
+        """The open questions that something new may answer, and what, the best first."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT e.id, e.title AS question, n.id AS source_id, n.title FROM looks AS l "
+                "JOIN entries AS e ON e.id = l.entry JOIN nodes AS n ON n.id = l.source_id "
+                "WHERE l.score IS NOT NULL AND e.kind = 'question' AND e.status = 'open' "
+                "ORDER BY e.created_at DESC, e.id, l.score DESC"
+            ).fetchall()
+        found: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            one = {"id": f"entry:{row['id']}", "question": row["question"], "sources": []}
+            offer = found.setdefault(row["id"], one)
+            offer["sources"].append({"id": row["source_id"], "title": row["title"]})
+        return list(found.values())
+
+    def turn_down(self, item_id: str, sources: Sequence[str]) -> None:
+        """Offers these no more for this question, until they change."""
+        with self._connect() as connection:
+            connection.executemany(
+                "UPDATE looks SET score = NULL WHERE 'entry:' || entry = ? AND source_id = ?",
+                [(item_id, source) for source in sources],
             )
 
     def change_tags(

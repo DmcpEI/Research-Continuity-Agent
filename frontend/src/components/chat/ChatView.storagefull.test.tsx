@@ -5,7 +5,7 @@ import { getConversations, getSources, keepConversation, sendChat } from '../../
 import { AskPage } from '../../test/AskPage';
 
 vi.mock('../../api/client', () => ({
-  getSavedAnswers: async () => [],
+  getSavedAnswers: async () => ({ answers: [], questions: [] }),
   ApiError: class extends Error {},
   sendChat: vi.fn(),
   getSources: vi.fn(),

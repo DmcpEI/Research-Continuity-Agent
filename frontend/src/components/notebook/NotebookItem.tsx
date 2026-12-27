@@ -1,7 +1,7 @@
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ApiLinked, type ApiNotebookItem, changeTags, errorText, removeSavedAnswer } from '../../api/client';
+import { type ApiLinked, type ApiNotebookItem, type ApiOffer, changeTags, errorText, removeSavedAnswer } from '../../api/client';
 import { refreshNotebook } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { AnswerBubble } from '../chat/AnswerBubble';
@@ -29,13 +29,14 @@ type NotebookItemProps = {
   onOpen: () => void;
   onOpenLinked: (linked: ApiLinked) => void;
   onEdit: () => void;
+  offer?: ApiOffer;
   onOpenSource: OpenSource;
   onTag: (tag: string) => void;
   /** Why it did not open. */
   problem: string;
 };
 
-export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLinked, onEdit, onOpenSource, onTag, problem }: NotebookItemProps) {
+export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLinked, onEdit, offer, onOpenSource, onTag, problem }: NotebookItemProps) {
   const [isWhole, setWhole] = useState(isAlone);
   const { kind, highlight_kind, titles, page, at, question, about, note, text } = item;
   const isAnswer = kind === 'answer';
@@ -60,7 +61,7 @@ export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLi
   if (isEntry(item)) {
     return (
       <li className="notebook-item">
-        <EntryItem entry={item} isWhole={isWhole} onEdit={onEdit} onOpenLinked={onOpenLinked} onToggle={() => setWhole(!isWhole)} words={words} />
+        <EntryItem entry={item} isWhole={isWhole} offer={offer} onEdit={onEdit} onOpenLinked={onOpenLinked} onToggle={() => setWhole(!isWhole)} words={words} />
         {foot}
       </li>
     );

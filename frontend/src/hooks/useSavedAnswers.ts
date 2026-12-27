@@ -1,20 +1,52 @@
 import { useCallback, useMemo } from 'react';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getSavedAnswers, removeSavedAnswer, saveAnswer } from '../api/client';
+import { addEntry, getSavedAnswers, removeSavedAnswer, saveAnswer } from '../api/client';
 import type { Message } from './useChat';
 
 const KEY = ['saved-answers'];
+const LONGEST = 500; // the most the server takes in one line
 
 /** Reads again what is in the notebook, on its page and under the answers in Ask. */
 export const refreshNotebook = (queryClient: QueryClient) =>
-  Promise.all([KEY, ['notebook']].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  Promise.all([KEY, ['notebook'], ['offers']].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 
 /** Which answers of a conversation are in the notebook, and how to put one in or take it out. */
 export function useSavedAnswers(conversationId: string, messages: readonly Message[] | undefined) {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: KEY, queryFn: getSavedAnswers });
-  const own = useMemo(() => data?.filter((answer) => answer.conversation_id === conversationId) ?? [], [conversationId, data]);
+  const own = useMemo(() => data?.answers.filter((answer) => answer.conversation_id === conversationId) ?? [], [conversationId, data]);
   const savedIds = useMemo(() => new Set(own.map(({ message_id }) => message_id)), [own]);
+
+  const openQuestions = useMemo(
+    () => new Map(data?.questions.filter((one) => one.conversation_id === conversationId).map(({ message_id, id }) => [message_id, id])),
+    [conversationId, data],
+  );
+
+  /** Keeps the question that this message did not answer, as RCA read it. */
+  const keepQuestion = useCallback(
+    async (answerId: string) => {
+      const at = messages?.findIndex(({ id }) => id === answerId) ?? -1;
+      const question = messages?.slice(0, Math.max(at, 0)).reverse().find(({ role }) => role !== 'system');
+      if (!messages || question?.role !== 'user') {
+        throw new Error('This question is no longer here.');
+      }
+      const readAs = messages[at].trace?.read_as;
+      const words = (typeof readAs === 'string' && readAs.trim()) || question.content.trim();
+      const askedAt = new Date(question.timestamp);
+      await addEntry({
+        kind: 'question',
+        title: words.slice(0, LONGEST),
+        text: [words.length > LONGEST ? words : '', question.about ? `About these words: “${question.about.text}”` : ''].filter(Boolean).join('\n\n'),
+        asked_in: {
+          conversation_id: conversationId,
+          message_id: answerId,
+          asked_at: Number.isNaN(askedAt.getTime()) ? undefined : askedAt.toISOString(),
+        },
+      });
+      await refreshNotebook(queryClient);
+    },
+    [conversationId, messages, queryClient],
+  );
 
   /** Its ID in the notebook; saved before or not. */
   const keep = useCallback(
@@ -39,7 +71,7 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
       const isShownSaved = own.some(({ message_id }) => message_id === answerId);
       // As it is now: another window may have given it tags, or taken it out.
       const saved = isShownSaved
-        ? (await queryClient.fetchQuery({ queryKey: KEY, queryFn: getSavedAnswers })).find(
+        ? (await queryClient.fetchQuery({ queryKey: KEY, queryFn: getSavedAnswers })).answers.find(
             (one) => one.conversation_id === conversationId && one.message_id === answerId,
           )
         : undefined;
@@ -57,5 +89,5 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
     },
     [conversationId, keep, own, queryClient],
   );
-  return { savedIds, toggleSaved, keep };
+  return { savedIds, toggleSaved, keep, openQuestions, keepQuestion };
 }

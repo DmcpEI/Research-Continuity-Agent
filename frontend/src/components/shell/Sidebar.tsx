@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import type { Conversations } from '../../hooks/useConversations';
+import { useOffers } from '../../hooks/useOffers';
 import { useStatus } from '../../hooks/useStatus';
 import { ModelPicker } from './ModelPicker';
 import { RecentQuestions } from './RecentQuestions';
@@ -28,6 +29,7 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt }: Si
   const { data: status, isError } = useStatus();
   const warning = statusWarning(status);
   const { ok, text } = health(status, isError);
+  const offers = useOffers();
   const goToAsk = () => navigate('/');
 
   return (
@@ -37,6 +39,11 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt }: Si
         {PAGES.map(({ to, name }) => (
           <NavLink end key={to} to={(to === '/library' && libraryAt) || to}>
             {name}
+            {to === '/notebook' && offers.length > 0 ? (
+              <span aria-label={`${offers.length} open ${offers.length === 1 ? 'question' : 'questions'} may be answered now`} className="nav-count" role="img">
+                {offers.length}
+              </span>
+            ) : null}
           </NavLink>
         ))}
       </nav>

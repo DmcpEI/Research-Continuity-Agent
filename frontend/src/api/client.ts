@@ -608,7 +608,7 @@ export type ApiNotebookItem = {
   used_in?: ApiLinked[];
 };
 
-export type NotebookFilters = { q: string; kind: NotebookKind | ''; status: EntryStatus | ''; source_id: string; tag: string };
+export type NotebookFilters = { q: string; kind: NotebookKind | ''; status: EntryStatus | 'offered' | ''; source_id: string; tag: string };
 
 export type ApiNotebook = {
   items: ApiNotebookItem[];
@@ -626,8 +626,23 @@ export async function getNotebook(filters: Partial<NotebookFilters> & { item?: s
 
 export type ApiSavedAnswer = { id: string; conversation_id: string; message_id: string; has_tags: boolean; is_used?: boolean };
 
-export async function getSavedAnswers(): Promise<ApiSavedAnswer[]> {
-  return (await parseJson<{ answers: ApiSavedAnswer[] }>(await fetch('/api/notebook/answers'))).answers;
+/** `questions`: the messages that did not answer one that was then kept, and its ID in the notebook. */
+export type ApiKept = { answers: ApiSavedAnswer[]; questions: { id: string; conversation_id: string; message_id: string }[] };
+
+export async function getSavedAnswers(): Promise<ApiKept> {
+  const { answers, questions } = await parseJson<Partial<ApiKept>>(await fetch('/api/notebook/answers'));
+  return { answers: answers ?? [], questions: questions ?? [] };
+}
+
+/** An open question, and what was added since that may answer it, the best first. */
+export type ApiOffer = { id: string; question: string; sources: { id: string; title: string }[] };
+
+export async function getOffers(): Promise<{ offers: ApiOffer[]; is_looking: boolean }> {
+  return parseJson(await fetch('/api/notebook/offers'));
+}
+
+export async function turnDownOffer(entry: string, sources: string[]): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson('/api/notebook/offers', 'PATCH', { entry, sources }));
 }
 
 const sendJson = (url: string, method: string, body: unknown) =>
@@ -641,7 +656,16 @@ export async function removeSavedAnswer(id: string): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await fetch(`/api/notebook/answers/${id}`, { method: 'DELETE' }));
 }
 
-export async function addEntry(entry: { kind: EntryKind; title: string; text?: string; links?: string[] }): Promise<{ id: string }> {
+type NewEntry = {
+  kind: EntryKind;
+  title: string;
+  text?: string;
+  links?: string[];
+  /** The message that did not answer it. */
+  asked_in?: { conversation_id: string; message_id: string; asked_at?: string };
+};
+
+export async function addEntry(entry: NewEntry): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await sendJson('/api/notebook/entries', 'POST', entry));
 }
 

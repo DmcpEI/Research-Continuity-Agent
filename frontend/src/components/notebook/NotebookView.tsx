@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { type ApiHighlight, type ApiLinked, type ApiNotebookItem, type EntryStatus, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
 import { download } from '../../download';
 import { useChatLinks } from '../../hooks/useChatLinks';
+import { useOffers } from '../../hooks/useOffers';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
 import { type Entry, isEntry, useShowInNotebook } from '../entries/entries';
@@ -30,10 +31,11 @@ const KIND_OPTIONS: Record<NotebookKind, string> = {
 };
 
 const ENTRY_OPTIONS = ['entry', 'question', 'idea', 'decision'];
-const STATUS_OPTIONS: [EntryStatus, string][] = [
+const STATUS_OPTIONS: [EntryStatus | 'offered', string][] = [
   ['open', 'Open'],
   ['done', 'Done'],
   ['dropped', 'Dropped'],
+  ['offered', 'May be answered now'],
 ];
 
 const NO_FILTERS: NotebookFilters = { q: '', kind: '', status: '', source_id: '', tag: '' };
@@ -55,8 +57,9 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
   const [filters, setFilters] = useState(NO_FILTERS);
   const [shown, setShown] = useState(PAGE);
   const show = useShowInNotebook();
+  const offers = useOffers();
   const { data, isError, error, refetch, isPlaceholderData } = useQuery({
-    queryKey: ['notebook', itemId ?? filters, shown],
+    queryKey: ['notebook', itemId ?? filters, shown, filters.status === 'offered' ? offers.map(({ id }) => id) : null],
     queryFn: () => getNotebook(itemId ? { item: itemId } : filters, shown),
     enabled: isOpen,
     gcTime: 10_000, // each letter typed is another list
@@ -239,7 +242,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
             {ENTRY_OPTIONS.includes(filters.kind) ? (
               <Choice
                 label="Status"
-                onChange={(status) => change({ status: status as EntryStatus | '' })}
+                onChange={(status) => change({ status: status as NotebookFilters['status'] })}
                 options={STATUS_OPTIONS}
                 value={filters.status}
               />
@@ -262,6 +265,14 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
         ) : null}
 
         <div className="library-list">
+          {offers.length > 0 && itemId === null && filters.status !== 'offered' ? (
+            <p className="notebook-offers" role="status">
+              {`Something you added may answer ${offers.length === 1 ? 'an open question' : `${offers.length} open questions`} of yours.`}
+              <button className="chip-button" onClick={() => change({ ...NO_FILTERS, kind: 'question', status: 'offered' })} type="button">
+                {offers.length === 1 ? 'Show it' : 'Show them'}
+              </button>
+            </p>
+          ) : null}
           {isError ? (
             <p className="library-empty" role="alert">
               {`Your notebook could not be loaded: ${errorText(error)}`}{' '}
@@ -295,6 +306,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
                   item={item}
                   key={isAlone ? `only ${item.id}` : item.id}
                   knownTags={tags.map(({ name }) => name)}
+                  offer={offers.find(({ id }) => id === item.id)}
                   onEdit={() => isEntry(item) && setWritten({ entry: item })}
                   onOpen={() => open(item)}
                   onOpenLinked={(linked) => openLinked(item.id, linked)}

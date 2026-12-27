@@ -44,6 +44,12 @@ class Scheduler:
                     self._gave_up_waiting = False
                 self._changed.notify_all()
 
+    def wait_for_answers(self) -> None:
+        """For small work in the background that can wait: until no answer is being written, or
+        for max_wait_s."""
+        with self._changed:
+            self._changed.wait_for(lambda: self._answers == 0, timeout=self.max_wait_s)
+
     @contextmanager
     def between_ingests(self) -> Iterator[None]:
         """For a short change to the library that must not fall in the middle of an ingest. It

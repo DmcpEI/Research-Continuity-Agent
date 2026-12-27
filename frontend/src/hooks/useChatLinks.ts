@@ -21,6 +21,14 @@ export function useChatLinks() {
       });
       document.getElementById('question')?.focus();
     },
+    /** A question to ask of the whole library now, in the box; it is sent from there. */
+    askAgain: (question: string) => {
+      flushSync(() => {
+        chats.startNew(undefined, undefined, question);
+        navigate('/');
+      });
+      document.getElementById('question')?.focus();
+    },
     openQuestion: (conversationId: string, messageId: string) => {
       flushSync(() => {
         chats.select(conversationId);

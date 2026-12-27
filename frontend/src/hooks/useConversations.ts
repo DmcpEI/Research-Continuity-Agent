@@ -25,6 +25,8 @@ export type Conversation = {
   scope?: Scope;
   // Words selected in a paper that its next question is about.
   about?: AboutWords;
+  // Put in the question box when it is opened, to be sent from there.
+  toType?: string;
 };
 
 export type State = {
@@ -124,9 +126,9 @@ export function useConversations() {
   };
 
   /** Opens an empty conversation, reusing one that has no messages yet; asked only of `sourceIds`,
-   * the first question about the words `about`. */
-  const startNew = (sourceIds?: string[], about?: AboutWords) => {
-    const fresh = { ...makeConversation(), sourceIds, about };
+   * the first question about the words `about`; `toType` stands in the question box. */
+  const startNew = (sourceIds?: string[], about?: AboutWords, toType?: string) => {
+    const fresh = { ...makeConversation(), sourceIds, about, toType };
     const empty = conversations.find(({ messageCount }) => messageCount === 0);
     setState(withHiddenDeleted);
     setState((previous) => ({
@@ -245,6 +247,7 @@ export function useConversations() {
     pickChoice: ({ sourceIds, scope }: Choice) => updateConversation(activeConversationId, { sourceIds, scope }),
     /** What the next question is about; nothing: the words are taken out again. */
     pickWords: (about: AboutWords | undefined) => updateConversation(activeConversationId, { about }),
+    noteTyped: () => updateConversation(activeConversationId, { toType: undefined }),
     noteQuestion,
     /** Under a name of the user's own from now on; an empty one gives its first question back. */
     rename: (id: string, to: string) => {

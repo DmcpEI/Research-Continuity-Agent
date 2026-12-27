@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper } from '../../api/client';
+import { useShowInNotebook } from '../entries/entries';
 import { UseIn } from '../entries/UseIn';
 import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
@@ -37,6 +38,9 @@ type AnswerBubbleProps = {
   onToggleSaved?: (answerId: string) => Promise<void>;
   /** Saves the answer when it is not yet, and gives its ID in the notebook. */
   onKeep?: (answerId: string) => Promise<string>;
+  /** The question it did not answer, when that is kept in the notebook. */
+  openQuestion?: string;
+  onKeepQuestion?: (answerId: string) => Promise<void>;
 };
 
 const OUTCOMES: readonly BubbleOutcome[] = [
@@ -161,6 +165,41 @@ function SaveButton({ isSaved, onToggle }: { isSaved: boolean; onToggle: () => P
   );
 }
 
+/** For a question that nothing here answers yet: it comes back when a new source may. */
+function KeepQuestion({ entry, onKeep }: { entry?: string; onKeep: () => Promise<void> }) {
+  const show = useShowInNotebook();
+  const [isSending, setIsSending] = useState(false);
+  const [problem, setProblem] = useState('');
+  const keep = async () => {
+    setIsSending(true);
+    try {
+      await onKeep();
+      setProblem('');
+    } catch (error) {
+      setProblem(`Not kept: ${errorText(error)}`);
+    } finally {
+      setIsSending(false);
+    }
+  };
+  return (
+    <div className="keep-question">
+      {entry ? null : (
+        <button className="answer-retry" onClick={() => (isSending ? undefined : void keep())} type="button">
+          Keep as open question
+        </button>
+      )}
+      <span className={problem ? 'is-problem' : undefined} role="status">
+        {problem || (entry ? 'Kept as an open question. Your notebook tells you when something you add may answer it. ' : '')}
+        {entry && !problem ? (
+          <button className="chip-button" onClick={() => show(entry)} type="button">
+            Open
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 export const AnswerBubble = memo(function AnswerBubble({
   id = '',
   content,
@@ -180,6 +219,8 @@ export const AnswerBubble = memo(function AnswerBubble({
   isSaved = false,
   onToggleSaved,
   onKeep,
+  openQuestion,
+  onKeepQuestion,
 }: AnswerBubbleProps) {
   const cited = useMemo(() => citeText(content, citations), [citations, content]);
   // An outcome this build does not know (newer server) falls back to the grounded flag too.
@@ -210,6 +251,7 @@ export const AnswerBubble = memo(function AnswerBubble({
                 Search everything
               </button>
             ) : null}
+            {shown === 'not_found' && onKeepQuestion ? <KeepQuestion entry={openQuestion} onKeep={() => onKeepQuestion(id)} /> : null}
             {onRetry ? (
               <button className="answer-retry" onClick={onRetry} type="button">
                 Retry

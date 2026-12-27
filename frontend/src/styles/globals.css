@@ -159,6 +159,16 @@ input {
   color: var(--btn-text);
 }
 
+.sidebar nav .nav-count {
+  float: right;
+  min-width: 20px;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
 .sidebar .sidebar-new {
   padding: var(--s-2);
   border: 1px solid var(--border-strong);
@@ -2610,6 +2620,63 @@ button.note-number {
 
 .entry-link-text {
   display: block;
+}
+
+.entry-offer {
+  margin: var(--s-1) var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+
+.entry-offer p,
+.entry-offer ul {
+  margin: 0;
+  padding: 0;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.entry-offer li .text-button {
+  justify-content: flex-start;
+  margin-left: calc(-1 * var(--s-2));
+  color: var(--text);
+  text-align: left;
+}
+
+.entry-offer .entry-add {
+  margin-top: var(--s-1);
+}
+
+.notebook-offers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  max-width: 760px;
+  margin: 0 0 var(--s-2);
+}
+
+.keep-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.keep-question span {
+  margin-top: var(--s-3);
+}
+
+.keep-question span:empty {
+  display: none;
+}
+
+.keep-question .is-problem {
+  color: var(--danger);
 }
 
 .entry-add,
