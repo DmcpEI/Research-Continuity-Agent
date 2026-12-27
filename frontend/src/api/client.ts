@@ -576,6 +576,8 @@ export type ApiNotebookItem = {
   note?: string;
   page?: number;
   question?: string;
+  /** The words of a paper that were selected for the question. */
+  about?: string;
   conversation_id?: string;
   /** The messages as they were saved, by this version of the app or another. */
   saved?: { question: unknown; answer: unknown };

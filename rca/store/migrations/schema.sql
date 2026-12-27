@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS entries (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     title TEXT NOT NULL,
+    about TEXT NOT NULL DEFAULT '', -- the words of a paper that a question was about
     text TEXT NOT NULL,
     sources TEXT NOT NULL DEFAULT '[]',
     body TEXT NOT NULL,
@@ -107,6 +108,11 @@ CREATE TRIGGER IF NOT EXISTS highlights_tags AFTER DELETE ON highlights BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS paper_work_tags AFTER DELETE ON paper_work BEGIN
     DELETE FROM tags WHERE item = 'note:' || old.source_id;
+END;
+-- Notes that are emptied are gone; what is written there later is something else.
+CREATE TRIGGER IF NOT EXISTS paper_work_emptied AFTER UPDATE OF notes ON paper_work
+WHEN trim(new.notes, char(9, 10, 11, 12, 13, 32)) = '' BEGIN
+    DELETE FROM tags WHERE item = 'note:' || new.source_id;
 END;
 CREATE TRIGGER IF NOT EXISTS entries_tags AFTER DELETE ON entries BEGIN
     DELETE FROM tags WHERE item = 'answer:' || old.id;

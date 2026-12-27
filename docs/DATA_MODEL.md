@@ -178,6 +178,7 @@ CREATE TABLE entries (                       -- what is kept and is not about on
     id              TEXT PRIMARY KEY,
     kind            TEXT NOT NULL,           -- answer
     title           TEXT NOT NULL,           -- the question
+    about           TEXT NOT NULL DEFAULT '', -- the words of a paper that were selected for the question
     text            TEXT NOT NULL,           -- the answer without its citation markers, to be searched
     sources         TEXT NOT NULL,           -- JSON: [{id, title}] of what it cites, as they were
     body            TEXT NOT NULL,           -- JSON: {question, answer}, the messages as the app had them
@@ -190,7 +191,7 @@ CREATE TABLE tags (                          -- in the notebook (step 72a)
     key             TEXT NOT NULL,           -- the tag without capitals and accents
     tag             TEXT NOT NULL,
     PRIMARY KEY (item, key)
-);                                           -- triggers on the four tables delete the tags of what is deleted
+);                                           -- triggers on the four tables delete the tags of what is deleted, and of notes that are emptied
 
 CREATE INDEX idx_nodes_kind    ON nodes(kind);
 CREATE INDEX idx_edges_source  ON edges(source);

@@ -25,14 +25,39 @@ const asWords = (text: string) =>
     // A web address is not read for escapes: between < and > it is taken as it is.
     .map((part, index) => (index % 2 === 1 ? `<${part}>` : escaped(part)))
     .join('')
+    .replace(/#+$/, (end) => '\\#'.repeat(end.length)) // it would close a heading
     .replace(/^(?:[-+#>=|]|\d+(?=[.)]))/, (start) => (/^\d/.test(start) ? `${start}\\` : `\\${start}`));
 
 const escaped = (text: string) =>
-  text.replace(
-    // Inside a word, as in "a_b", "_" means nothing, and an e-mail address would keep the "\".
-    /[\\`*$~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[a-z/!?])|&(?=#?\w+;)|\](?=[(:[])/giu,
-    '\\$&',
-  );
+  text
+    .replace(
+      // Inside a word, as in "a_b", "_" means nothing, and an e-mail address would keep the "\".
+      /[\\`*$~[]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[a-z/!?])|&(?=#?\w+;)|\](?=[(:[])/giu,
+      '\\$&',
+    )
+    .replace(/\bwww(?=\.)/gi, '$&\\'); // else it is an address too, and keeps every "\"
+
+/** Markdown of the user or of the model, with nothing left open that would take in what follows. */
+export function closed(markdown: string): string {
+  let fence: RegExpExecArray | null = null;
+  const lines = markdown
+    .trim()
+    .split(/\r\n|\r|\n/)
+    .map((line) => {
+      const mark = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line);
+      if (fence) {
+        if (mark && mark[2].startsWith(fence[2]) && !mark[3].trim()) {
+          fence = null;
+        }
+        return line;
+      }
+      fence = mark;
+      // These go on to their own end, over empty lines too.
+      return line.replace(/^( {0,3})<(?=[!?]|(?:script|pre|style|textarea)\b)/i, '$1\\<');
+    });
+  const open = fence as RegExpExecArray | null;
+  return [...lines, ...(open ? [open[1] + open[2]] : [])].join('\n');
+}
 
 const asQuote = (text: string) => `> ${asWords(text)}`;
 
@@ -41,11 +66,11 @@ const tagsOf = ({ tags }: ApiNotebookItem) => (tags.length > 0 ? `Tags: ${tags.m
 
 function highlightText(item: ApiNotebookItem): string[] {
   const facts = factsOf([item.highlight_kind && KINDS[item.highlight_kind], item.page ? `p. ${item.page}` : '', isDay(item.at) && toDay(item.at)]);
-  return [asQuote(item.text), `${facts}. ${tagsOf(item)}`.trim(), item.note?.trim() ? `My note: ${item.note.trim()}` : ''];
+  return [asQuote(item.text), `${facts}. ${tagsOf(item)}`.trim(), item.note?.trim() ? `My note:\n\n${closed(item.note)}` : ''];
 }
 
 function answerText(item: ApiNotebookItem): string[] {
-  const { question, answer } = toSaved(item);
+  const { answer } = toSaved(item);
   const cited = citeText(answer?.content ?? item.text, answer?.citations ?? []);
   const facts = factsOf([
     typeof answer?.model === 'string' && `Answered by ${answer.model}`,
@@ -53,15 +78,15 @@ function answerText(item: ApiNotebookItem): string[] {
   ]);
   return [
     `### ${asWords(item.question || 'Answer without its question')}`,
-    question?.about ? `About these words:\n\n${asQuote(question.about.text)}` : '',
-    cited.text.replace(MARKER_TOKEN, (_, index: string) => `\\[${cited.markers[Number(index)].note.number}\\]`),
+    item.about ? `About these words:\n\n${asQuote(item.about)}` : '',
+    closed(cited.text.replace(MARKER_TOKEN, (_, index: string) => `\\[${cited.markers[Number(index)].note.number}\\]`)),
     `${facts ? `${facts.replace(', on ', ' on ')}. ` : ''}${tagsOf(item)}`.trim(),
     ...cited.notes.flatMap(({ number, title, passage }) => {
       const own = passage ? ownLabel(passage) : ''; // not to be read as the paper's words
       return [
         `\\[${number}\\] ${factsOf([`${own ? `${own}: ` : ''}${asWords(title)}`, pagesLabel(passage)])}`,
         passage ? asQuote(passage.text) : '',
-        passage?.note ? `My note: ${passage.note.trim()}` : '',
+        passage?.note?.trim() ? `My note:\n\n${closed(passage.note)}` : '',
       ];
     }),
   ];
@@ -79,7 +104,7 @@ export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, strin
     parts.push(`## ${asWords(displayTitle(ofPaper[0].titles[0]))}`);
     for (const item of ofPaper.filter(({ kind }) => kind === 'note')) {
       const isFile = item.id.startsWith('file:');
-      parts.push(isFile ? (texts[item.sources[0]] ?? item.text) : `My notes on this paper:\n\n${item.text.trim()}`, tagsOf(item));
+      parts.push(isFile ? closed(texts[item.sources[0]] ?? item.text) : `My notes on this paper:\n\n${closed(item.text)}`, tagsOf(item));
     }
     const highlights = ofPaper.filter(({ kind }) => kind === 'highlight');
     highlights.sort((a, b) => (a.page ?? 0) - (b.page ?? 0));

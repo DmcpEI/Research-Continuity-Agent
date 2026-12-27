@@ -111,6 +111,37 @@ def test_words_find_a_saved_answer(library, book, words) -> None:  # noqa: F811
     assert ids(book(q=words)) == [answer]
 
 
+@pytest.mark.parametrize(
+    "written",
+    ["manipu- lation", "manipu-\nlation", "manipu-\r\nlation", "manipu-\n  lation"]
+    + ["manipu\u00ad\nlation", "mani\u00adpulation", "manipu\u2010 lation"],
+)
+def test_words_cut_at_the_end_of_a_line_are_found(library, book, written) -> None:  # noqa: F811
+    paper = library.add("boxbot.pdf", LONGER)
+    write(library, paper, f"On {written} of bags.")
+    for words in ("manipulation", "MANIPULATION bags", "manipu"):
+        assert book(q=words)["total"] == 1, words
+
+
+def test_a_hyphen_is_found_however_it_is_printed(library, book) -> None:  # noqa: F811
+    paper = library.add("boxbot.pdf", LONGER)
+    write(library, paper, "They co\u2011operate.")
+    assert book(q="co-operate")["total"] == 1
+
+
+def test_a_question_about_selected_words_keeps_them(library, book) -> None:  # noqa: F811
+    about = {"sourceId": "src:pdf/a", "text": "fails on wet boxes \ud83d", "page": 2, "around": ""}
+    whole = SAVED | {"question": QUESTION | {"content": "Why?", "about": about}}
+    headers = {"Content-Type": "application/json"}
+    sent = library.client.post("/notebook/answers", content=json.dumps(whole), headers=headers)
+    assert sent.status_code == 200, sent.text
+    [item] = book(q="wet boxes")["items"]
+    assert (item["question"], item["about"]) == ("Why?", "fails on wet boxes \ufffd")
+    for n, odd in enumerate(("words", 3, {"text": 4}, {})):
+        save(library, conversation_id=f"odd{n}", question=QUESTION | {"about": odd})
+    assert book()["total"] == 5
+
+
 @pytest.mark.parametrize("words", ["twice", "slip never", "hidden", "chk", "qwen"])
 def test_words_that_are_not_in_it_find_nothing(library, book, words) -> None:  # noqa: F811
     text = "It slips once in ten [[chk:pdf/hidden:0001]]."
@@ -200,6 +231,17 @@ def test_tags(library, book) -> None:  # noqa: F811
         assert tag(library, gone, "late").status_code == 404
 
 
+def test_notes_that_were_emptied_take_their_tags_with_them(library, book) -> None:  # noqa: F811
+    paper = library.add("boxbot.pdf", LONGER)
+    write(library, paper, "About a colleague.")
+    tag(library, f"note:{paper}", "Private")
+    write(library, paper, "About a colleague and me.")
+    assert book()["items"][0]["tags"] == ["Private"]
+    write(library, paper, " \n")
+    write(library, paper, "Quite another note.")
+    assert (book()["items"][0]["tags"], tagged(library)) == ([], [])
+
+
 def test_what_the_app_sent_is_checked(library, book) -> None:  # noqa: F811
     strange = [None, 3, {"source_id": 4}, {"source_id": "http://x"}, {"source_id": "src:pdf/b"}]
     answer = save(library, question=None, answer=ANSWER | {"citations": strange})
@@ -226,6 +268,7 @@ def test_a_library_from_before_keeps_its_notes(library, book) -> None:  # noqa: 
     with sqlite3.connect(path) as old:
         old.executescript(
             "DROP TRIGGER highlights_tags; DROP TRIGGER paper_work_tags; DROP TRIGGER notes_tags;"
+            "DROP TRIGGER paper_work_emptied;"
             "DROP TABLE entries; DROP TABLE tags; ALTER TABLE paper_work DROP COLUMN notes_at;"
         )
     library.open()

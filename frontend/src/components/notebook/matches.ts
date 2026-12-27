@@ -1,18 +1,37 @@
-/** A text without accents and capitals, as the server searches it, and where each letter was. */
-function fold(text: string): { folded: string; places: number[] } {
+// A word that is cut at the end of a line, as a PDF prints it: "manipu- lation".
+const CUT = /(?<=[\p{L}\p{N}_])[-\u00ad\u2010]\s+(?=[\p{L}\p{N}_])/gu;
+
+type Folded = { folded: string; starts: number[]; ends: number[] };
+
+/** A text without accents and capitals, as the server searches it, and where each letter of it
+ * was. `isJoined`: with the words whole that are cut at the end of a line. */
+function fold(text: string, isJoined = false): Folded {
+  const cuts = new Map(isJoined ? [...text.matchAll(CUT)].map((cut) => [cut.index, cut[0].length]) : []);
+  const [starts, ends]: number[][] = [[], []];
   let folded = '';
-  const places: number[] = [];
-  let at = 0;
-  for (const char of text) {
-    const plain = char.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    for (let unit = 0; unit < plain.length; unit += 1) {
-      places.push(at);
+  for (let at = 0; at < text.length; ) {
+    const char = String.fromCodePoint(text.codePointAt(at) as number);
+    const cut = cuts.get(at);
+    if (cut === undefined) {
+      const plain = char
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f\u00ad]/g, '')
+        .replace(/\u2010/g, '-')
+        .toLowerCase()
+        .replace(/ß/g, 'ss')
+        .replace(/ς/g, 'σ');
+      for (let unit = 0; unit < plain.length; unit += 1) {
+        starts.push(at);
+        ends.push(at + char.length);
+      }
+      if (!plain && ends.length > 0) {
+        ends[ends.length - 1] = at + char.length; // an accent of its own goes with its letter
+      }
+      folded += plain;
     }
-    folded += plain;
-    at += char.length;
+    at += cut ?? char.length;
   }
-  places.push(at);
-  return { folded, places };
+  return { folded, starts, ends };
 }
 
 export type Part = { text: string; isMatch: boolean };
@@ -23,11 +42,12 @@ const BEFORE = 80; // letters kept before the first word found
  * such word apart. */
 export function excerpt(text: string, words: string, length: number): Part[] {
   const wanted = fold(words).folded.split(/\s+/).filter(Boolean);
-  const { folded, places } = fold(text);
   const spans: [number, number][] = [];
-  for (const word of wanted) {
-    for (let from = folded.indexOf(word); from >= 0; from = folded.indexOf(word, from + word.length)) {
-      spans.push([places[from], places[from + word.length]]);
+  for (const { folded, starts, ends } of [fold(text), fold(text, true)]) {
+    for (const word of wanted) {
+      for (let from = folded.indexOf(word); from >= 0; from = folded.indexOf(word, from + word.length)) {
+        spans.push([starts[from], ends[from + word.length - 1]]);
+      }
     }
   }
   spans.sort((a, b) => a[0] - b[0]);

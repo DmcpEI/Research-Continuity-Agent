@@ -2307,6 +2307,10 @@ button.note-number {
   cursor: pointer;
 }
 
+.notebook-open:focus-visible {
+  outline-offset: -2px; /* the list cuts off what stands out of it */
+}
+
 .notebook-open:hover {
   background: var(--raised);
 }
@@ -2338,6 +2342,13 @@ button.note-number {
 .notebook-words.is-quote {
   font-family: var(--font-quote);
   font-size: var(--fs-read);
+}
+
+.notebook-about {
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--accent);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 
 .notebook-open mark {

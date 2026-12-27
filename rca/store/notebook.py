@@ -20,9 +20,10 @@ Kind = Literal["highlight", "important", "method", "result", "limitation", "note
 
 # "[[1]]", "[[chk:pdf/a:0001]]" and "[src:pdf/a]" in an answer point at passages; nobody reads them.
 _MARKER = re.compile(r"\s*(?:\[\[[^\[\]]*\]\]|\[(?:src|chk):[^\[\]\s]+\])")
-_CUTS = ("- ", "\u00ad ", "\u2010 ")
-_CUT_WORD = re.compile(r"(?<=\w)[-\u00ad\u2010] (?=\w)")
-_ACCENT = re.compile("[\u0300-\u036f]")
+_CUTS = ("- ", "-\n", "-\r", "\u00ad", "\u2010")
+_CUT_WORD = re.compile(r"(?<=\w)[-\u00ad\u2010]\s+(?=\w)")
+# Accents, and the hyphen that is only seen where a line ends.
+_UNSEEN = re.compile("[\u0300-\u036f\u00ad]")
 _TAG_LENGTH = 60
 
 
@@ -33,13 +34,13 @@ class UnknownItemError(LookupError):
 def folded(text: str) -> str:
     """Without accents and capitals: "Decisão" is found by "decisao"."""
     if not text.isascii():
-        text = _ACCENT.sub("", unicodedata.normalize("NFKD", text))
+        text = _UNSEEN.sub("", unicodedata.normalize("NFKD", text)).replace("\u2010", "-")
     return text.casefold()
 
 
-# Most of a search is this, and the texts are the same from one letter typed to the next. An entry
-# has up to four texts of its own; one more than the cache holds, and each search starts over.
-@lru_cache(maxsize=50_000)
+# Most of a search is this, and the texts are the same from one letter typed to the next. A
+# note file has one for each of its passages; with more than fit, each search starts over.
+@lru_cache(maxsize=200_000)
 def _searched(text: str) -> str:
     """A text as it is searched, also with the words whole that a PDF cuts at the end of a line."""
     if any(cut in text for cut in _CUTS):
@@ -47,10 +48,20 @@ def _searched(text: str) -> str:
     return folded(text)
 
 
-def _as_text(value: object) -> str:
-    """As JSON; half an emoji, where a passage was cut, could be kept but the list not be sent."""
-    text = json.dumps(value, allow_nan=False, ensure_ascii=False)
+def _whole(text: str) -> str:
+    """Half an emoji, where a passage was cut, could be kept but the list not be sent."""
     return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def _as_json(value: object) -> str:
+    return _whole(json.dumps(value, allow_nan=False, ensure_ascii=False))
+
+
+def _words_asked_about(question: dict[str, Any] | None) -> str:
+    """The words of a paper that were selected for a question such as "Why?"."""
+    about = (question or {}).get("about")
+    text = about.get("text") if isinstance(about, dict) else None
+    return _whole(text) if isinstance(text, str) else ""
 
 
 def _sources_of(citations: object) -> list[dict[str, str]]:
@@ -128,7 +139,7 @@ class NotebookStore:
                 passages=passages.get(row["id"]) or [""],
             )
         for row in connection.execute(
-            "SELECT id, title, text, sources, created_at FROM entries WHERE kind = 'answer'"
+            "SELECT id, title, about, text, sources, created_at FROM entries WHERE kind = 'answer'"
         ):
             sources = json.loads(row["sources"])
             for source in sources:
@@ -139,6 +150,7 @@ class NotebookStore:
                 row["created_at"],
                 [source["id"] for source in sources],
                 question=row["title"],
+                about=row["about"],
                 text=row["text"],
             )
         # The title a source has now, also for what was saved when it had another.
@@ -221,7 +233,7 @@ class NotebookStore:
             _searched(part)
             for part in (
                 *item.get("passages", ()),
-                *(item.get(name) or "" for name in ("question", "text", "note")),
+                *(item.get(name) or "" for name in ("question", "about", "text", "note")),
                 *item["titles"],
                 *item["tags"],
             )
@@ -239,16 +251,17 @@ class NotebookStore:
         """Keep an answer with its question, and give its id; that of the one kept when it is
         saved again."""
         origin = json.dumps([conversation_id, answer["id"]])
-        body = _as_text({"question": question, "answer": answer})
+        body = _as_json({"question": question, "answer": answer})
         with self._connect() as connection:
             connection.execute(
-                "INSERT OR IGNORE INTO entries (id, kind, title, text, sources, body, origin, "
-                "created_at) VALUES (?, 'answer', ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO entries (id, kind, title, about, text, sources, body, "
+                "origin, created_at) VALUES (?, 'answer', ?, ?, ?, ?, ?, ?, ?)",
                 (
                     uuid4().hex,
                     question["content"] if question else "",
+                    _words_asked_about(question),
                     _MARKER.sub("", answer["content"]),
-                    _as_text(_sources_of(answer.get("citations"))),
+                    _as_json(_sources_of(answer.get("citations"))),
                     body,
                     origin,
                     datetime.now(UTC).isoformat(),

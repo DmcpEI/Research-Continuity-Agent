@@ -2,6 +2,7 @@ import { type FormEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiNotebookItem, changeTags, errorText, removeSavedAnswer } from '../../api/client';
+import { refreshNotebook } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { AnswerBubble } from '../chat/AnswerBubble';
 import { displayTitle } from '../chat/suggestions';
@@ -27,7 +28,7 @@ type NotebookItemProps = {
 
 export function NotebookItem({ item, words, knownTags, onOpen, onOpenSource, onTag, problem }: NotebookItemProps) {
   const [isWhole, setWhole] = useState(false);
-  const { kind, highlight_kind, titles, page, at, question, note, text } = item;
+  const { kind, highlight_kind, titles, page, at, question, about, note, text } = item;
   const isAnswer = kind === 'answer';
   const from = isAnswer
     ? titles.length > 1
@@ -50,6 +51,11 @@ export function NotebookItem({ item, words, knownTags, onOpen, onOpenSource, onT
         {isAnswer ? (
           <span className="notebook-question">
             <Marked length={400} text={question || 'Answer without its question'} words={words} />
+          </span>
+        ) : null}
+        {about ? (
+          <span className="notebook-about">
+            <Marked length={300} text={about} words={words} />
           </span>
         ) : null}
         {isAnswer && isWhole ? null : (
@@ -99,8 +105,7 @@ function SavedAnswer({ item, onOpenSource }: { item: ApiNotebookItem; onOpenSour
     chats.messagesByConversation[conversationId]?.some(({ id }) => id === question?.id);
   const remove = useMutation({
     mutationFn: () => removeSavedAnswer(item.id),
-    onSuccess: () =>
-      Promise.all([['notebook'], ['saved-answers']].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
+    onSuccess: () => refreshNotebook(queryClient),
   });
   if (!answer) {
     return <p className="library-empty">This answer cannot be shown.</p>;
@@ -155,7 +160,8 @@ function Tags({ item: { id, tags }, knownTags, onTag }: { item: ApiNotebookItem;
   const adder = useRef<HTMLButtonElement>(null);
   const change = useMutation({
     mutationFn: (tag: { add?: string[]; remove?: string[] }) => changeTags(id, tag),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['notebook'] }),
+    // Taking a saved answer out in Ask first asks about its tags.
+    onSettled: () => refreshNotebook(queryClient),
   });
   const close = () => {
     flushSync(() => setTyped(null));

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type FocusEvent, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ApiHighlight, type ApiNotebookItem, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
 import { download } from '../../download';
@@ -48,6 +48,27 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
   // What became of the entry pressed last, when there was nothing to open.
   const [problem, setProblem] = useState<{ itemId: string; text: string } | null>(null);
   const press = useRef(0);
+  const { papers = [], tags = [] } = data ?? {};
+
+  // A button can go with what it did, or with its entry, and the focus with it. It then goes to the
+  // entry that stands there now, else to the search field.
+  const find = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const last = useRef<{ element: Element; entry: number } | null>(null);
+  const entries = () => [...(list.current?.querySelectorAll<HTMLElement>('.notebook-open') ?? [])];
+  const noteFocus = ({ target }: FocusEvent) => {
+    const entry = target.closest('li')?.querySelector<HTMLElement>('.notebook-open');
+    // A field that goes was left by the reader, who is somewhere else by then.
+    last.current = target instanceof HTMLButtonElement ? { element: target, entry: entry ? entries().indexOf(entry) : -1 } : null;
+  };
+  useEffect(() => {
+    if (last.current && !last.current.element.isConnected && document.activeElement === document.body) {
+      const { entry } = last.current;
+      last.current = null;
+      const all = entries();
+      (all[Math.min(entry, all.length - 1)] ?? find.current ?? document.getElementById('main'))?.focus();
+    }
+  });
 
   const change = (next: Partial<NotebookFilters>) => {
     setFilters((now) => ({ ...now, ...next }));
@@ -125,7 +146,7 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
       const chosen = [
         filters.q.trim() && `with “${filters.q.trim()}”`,
         filters.kind && KIND_OPTIONS[filters.kind].toLowerCase(),
-        filters.source_id && `from “${displayTitle(data?.papers.find(({ id }) => id === filters.source_id)?.title ?? '')}”`,
+        filters.source_id && `from “${displayTitle(papers.find(({ id }) => id === filters.source_id)?.title ?? '')}”`,
         filters.tag && `tagged “${filters.tag}”`,
       ].filter(Boolean);
       const about = `Exported from RCA on ${toDay(new Date())}: ${count(items.length)}${chosen.length > 0 ? `, only ${chosen.join(', ')}` : ''}.`;
@@ -137,7 +158,7 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
 
   return (
     <div className="library-layout">
-      <section aria-label="Notebook" className="library">
+      <section aria-label="Notebook" className="library" onFocus={noteFocus}>
         <header className="library-header">
           <h1>Notebook</h1>
           <div className="library-add">
@@ -156,11 +177,17 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
           <p className="library-problem" role="alert">{`Not exported: ${errorText(exportAll.error)}`}</p>
         ) : null}
 
-        {data && data.kept > 0 ? (
+        {isFiltered || (data && data.kept > 0) ? (
           <div className="library-bar notebook-bar">
             <label className="library-find">
               Find
-              <input onChange={(event) => change({ q: event.target.value })} type="search" value={filters.q} />
+              <input
+                maxLength={1000} // the most the server takes
+                onChange={(event) => change({ q: event.target.value })}
+                ref={find}
+                type="search"
+                value={filters.q}
+              />
             </label>
             <Choice
               label="Kind"
@@ -171,14 +198,14 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
             <Choice
               label="Source"
               onChange={(source_id) => change({ source_id })}
-              options={data.papers.map(({ id, title, count: of }) => [id, `${displayTitle(title)} (${of})`])}
+              options={papers.map(({ id, title, count: of }) => [id, `${displayTitle(title)} (${of})`])}
               value={filters.source_id}
             />
-            {data.tags.length > 0 || filters.tag ? (
+            {tags.length > 0 || filters.tag ? (
               <Choice
                 label="Tag"
                 onChange={(tag) => change({ tag })}
-                options={data.tags.map(({ name, count: of }) => [name, `${name} (${of})`])}
+                options={tags.map(({ name, count: of }) => [name, `${name} (${of})`])}
                 value={filters.tag}
               />
             ) : null}
@@ -212,12 +239,12 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
             </p>
           ) : null}
           {data && data.items.length > 0 ? (
-            <ul className="notebook-items">
+            <ul className="notebook-items" ref={list}>
               {data.items.map((item) => (
                 <NotebookItem
                   item={item}
                   key={item.id}
-                  knownTags={data.tags.map(({ name }) => name)}
+                  knownTags={tags.map(({ name }) => name)}
                   onOpen={() => open(item)}
                   onOpenSource={(sourceId, passage) => openSource(item.id, sourceId, passage)}
                   onTag={(tag) => change({ tag })}
@@ -228,7 +255,14 @@ export function NotebookView({ isOpen, onOpenPaper }: NotebookViewProps) {
             </ul>
           ) : null}
           {data && data.items.length < data.total ? (
-            <button className="plain-button notebook-more" onClick={() => setShown(shown + PAGE)} type="button">
+            <button
+              className="plain-button notebook-more"
+              onClick={({ currentTarget }) => {
+                last.current = { element: currentTarget, entry: data.items.length }; // the first new one
+                setShown(shown + PAGE);
+              }}
+              type="button"
+            >
               {`Show ${Math.min(PAGE, data.total - data.items.length)} more`}
             </button>
           ) : null}

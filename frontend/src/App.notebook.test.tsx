@@ -55,7 +55,7 @@ const ANSWER = entry('answer:a1', {
   },
 });
 
-type Server = { items: ApiNotebookItem[]; kept?: number; highlights?: object; hasPaper?: boolean; on?: Record<string, () => Response | Promise<Response>> };
+type Server = { items: ApiNotebookItem[]; kept?: number; total?: number; highlights?: object; hasPaper?: boolean; on?: Record<string, () => Response | Promise<Response>> };
 
 /** The Notebook page over a server that lists `items`, whatever is asked. */
 function openNotebook(server: Server) {
@@ -71,8 +71,8 @@ function openNotebook(server: Server) {
       }
       if (url.startsWith('/api/notebook?')) {
         const tags = [...new Set(server.items.flatMap((item) => item.tags))].map((name) => ({ name, count: 1 }));
-        const { items, kept = items.length } = server;
-        return json({ items, total: items.length, kept, papers: [{ id: PAPER, title: 'Bags', count: items.length }], tags });
+        const { items, kept = items.length, total = items.length } = server;
+        return json({ items, total: Math.max(total, items.length), kept, papers: [{ id: PAPER, title: 'Bags', count: items.length }], tags });
       }
       if (url === '/api/notebook/tags') {
         return json({ tags: [] });
@@ -204,6 +204,90 @@ describe('The Notebook page (step 72a)', () => {
     expect(removed()).toEqual(['/api/notebook/answers/answer:a1']);
     expect(await book().findByText(/Nothing here yet/)).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays usable when a search fails, and does not ask for more words than the server takes', async () => {
+    const { server, user } = openNotebook({ items: [entry('highlight:h1')] });
+    const field = await book().findByRole('searchbox', { name: 'Find' });
+    expect(field).toHaveAttribute('maxlength', '1000');
+    server.on = { 'GET /api/notebook?q=x&limit=50': () => json({ detail: 'The library is busy.' }, 503) };
+    await user.type(field, 'x');
+    expect(await book().findByRole('alert')).toHaveTextContent('The library is busy.');
+    expect(field).toHaveFocus();
+    await user.clear(field);
+    expect(await press(/It opened/)).toBeInTheDocument();
+  });
+
+  it('shows the next fifty, and goes to the first of them', async () => {
+    const all = Array.from({ length: 70 }, (_, n) => entry(`highlight:h${n}`, { text: `Words ${n}.` }));
+    const { asked, server, user } = openNotebook({ items: all.slice(0, 50), total: 70, kept: 70 });
+    const more = await press(/^Show 20 more$/);
+    server.items = all;
+    await user.click(more);
+    await waitFor(() => expect(book().getByRole('button', { name: /Words 50\./ })).toHaveFocus());
+    expect(asked().slice(-1)[0]).toEqual({ limit: '100' });
+    expect(book().queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the focus near when a button goes with what it did', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { server, user } = openNotebook({ items: [ANSWER, entry('highlight:h1')], kept: 5 });
+    await user.selectOptions(await book().findByRole('combobox', { name: 'Kind' }), 'Notes');
+    await user.click(book().getByRole('button', { name: 'Show all' }));
+    expect(book().getByRole('searchbox', { name: 'Find' })).toHaveFocus();
+    await user.click(await press(/How often does it open/));
+    server.items = [entry('highlight:h1')];
+    await user.click(book().getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(book().getByRole('button', { name: /It opened/ })).toHaveFocus());
+  });
+
+  it('does not take the focus when an empty tag field is left', async () => {
+    const { server, user } = openNotebook({ items: [entry('highlight:h1')] });
+    await user.click(await press(/^Add tag$/));
+    await user.click(document.body);
+    server.items = [entry('highlight:h2', { text: 'Made in another window.' }), entry('highlight:h1')];
+    act(() => void window.dispatchEvent(new Event('visibilitychange'))); // the list is read again
+    expect(await press(/Made in another window/)).toBeInTheDocument();
+    expect(book().queryByRole('combobox', { name: 'New tag' })).not.toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('marks the part of a note that was found, and nothing when nothing was looked for', async () => {
+    const note = entry('file:src:note/week', { kind: 'note', sources: ['src:note/week'], titles: ['Week'], text: 'The belt is fast.', highlight_kind: undefined });
+    const on = {
+      'GET /api/sources': () => json([{ id: 'src:note/week', title: 'Week', kind: 'note', chunk_count: 1 }]),
+      'GET /api/source-text/src:note/week': () => json({ text: 'Monday.\n\nThe belt is fast.', is_markdown: false }),
+    };
+    const { user } = openNotebook({ items: [note], on });
+    await user.click(await press(/The belt/));
+    const panel = () => document.querySelector('.source-panel');
+    await waitFor(() => expect(panel()).toHaveTextContent('Monday.'));
+    expect(panel()?.querySelectorAll('mark')).toHaveLength(0);
+    await user.type(book().getByRole('searchbox', { name: 'Find' }), 'belt');
+    await user.click(await press(/belt/));
+    await waitFor(() => expect(panel()?.querySelector('mark')).toHaveTextContent('The belt is fast.'));
+  });
+
+  it('shows the words a question was about, and goes to its conversation while that is there', async () => {
+    const saved = ANSWER.saved!;
+    const messages = [saved.question, saved.answer];
+    const conversations = [{ id: 'c1', about: { title: 'Kept', timestamp: '2026-12-20T10:00:00Z' }, messages }];
+    const { user } = openNotebook({ items: [{ ...ANSWER, about: 'fails on wet boxes' }], on: { 'GET /api/conversations': () => json({ conversations }) } });
+    const opener = await press(/How often does it open/);
+    expect(opener).toHaveTextContent('fails on wet boxes');
+    await user.click(opener);
+    await user.click(await press(/^Show in its conversation$/));
+    expect(screen.getByRole('link', { name: 'Ask' })).toHaveAttribute('aria-current', 'page');
+    expect(document.getElementById('turn-q1')).toHaveTextContent('How often does it open a bag?');
+  });
+
+  it('tells the answers in Ask when tags change: taking one out there asks about them', async () => {
+    const { calls, user } = openNotebook({ items: [ANSWER] });
+    const lists = () => calls.filter(({ url }) => url === '/api/notebook/answers').length;
+    await user.click(await press(/^Add tag$/));
+    const before = lists();
+    await user.keyboard('Chapter 3{Enter}');
+    await waitFor(() => expect(lists()).toBe(before + 1));
   });
 
   it('adds tags with the keyboard and takes them off', async () => {

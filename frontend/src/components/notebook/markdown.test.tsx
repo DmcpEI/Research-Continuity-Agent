@@ -3,7 +3,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiNotebookItem } from '../../api/client';
 import { toDay } from '../paper/paperWork';
-import { toMarkdown } from './markdown';
+import { closed, toMarkdown } from './markdown';
 
 const highlight = (text: string, extra: Partial<ApiNotebookItem> = {}): ApiNotebookItem => ({
   id: `highlight:${text}`,
@@ -64,6 +64,8 @@ describe('The notebook as a Markdown file', () => {
       '| a | b |',
       'x^2 != 3 ! [a] [b][c]',
       'https://x.example/~a_b_c/* (see http://y.example/_d_.), a_b@x.example, www.x.example/a_b',
+      'www.x.example/~name/_a_/a*b\\\\&copy; WWW.X.example/_b_ and as [12] says [a-b]',
+      'What is new in C ##',
       '_a_b_ __init__ x_ _y é_ü',
     ];
     const page = read(toMarkdown(texts.map((text) => highlight(text)), {}, 'About.'));
@@ -101,6 +103,22 @@ describe('The notebook as a Markdown file', () => {
       expect(page.textContent).toMatch(saved?.answer ? /Kept\./ : /It won often\./);
       expect(page.textContent).not.toMatch(/Invalid|undefined|NaN/);
     }
+  });
+
+  it('keeps what follows a piece of Markdown that was left open', () => {
+    const open = ['```python\nfor x in y:', '~~~~\n```\n~~~', '<!-- todo', '<pre>\n\nx', '1. a\n\n   ```\n   b', '[12]: https://x.example', '```\nwhole\n```'];
+    for (const left of open) {
+      const answer = { ...ANSWER, saved: { ...ANSWER.saved!, answer: { ...(ANSWER.saved!.answer as object), content: `Run [[chk:pdf/a:0001]]:\n\n${left}` } } };
+      const note = { ...highlight(left), id: 'note:src:pdf/a', kind: 'note' as const };
+      const page = read(toMarkdown([note, highlight('one [12]', { page: 1, note: left }), highlight('two_ [12] 9 * 3', { page: 2 }), answer, { ...ANSWER, id: 'answer:2' }], {}, 'About.'));
+      expect(quotes(page), left).toEqual(['one [12]', 'two_ [12] 9 * 3', PASSAGE.text, PASSAGE.text]);
+      expect(page.querySelectorAll('h3'), left).toHaveLength(2);
+    }
+    expect(closed('```\na\n```')).toBe('```\na\n```');
+  });
+
+  it('gives the words a question was about', () => {
+    expect(quotes(read(toMarkdown([{ ...ANSWER, about: 'fails on _wet_ boxes' }], {}, 'About.')))[0]).toBe('fails on _wet_ boxes');
   });
 
   it('has a note file whole, not only the part in the list', () => {

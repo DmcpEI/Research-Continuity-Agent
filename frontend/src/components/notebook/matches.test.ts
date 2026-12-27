@@ -14,6 +14,12 @@ describe('What is shown of an entry', () => {
     ['The \ufb01nal 😀 grip', 'final grip', 'The [\ufb01nal] 😀 [grip]'], // one sign for "fi"
     ['gripper', 'grip ripper', '[grip][per]'], // two words that overlap
     ['', 'x', ''],
+    ['On manipu- lation of', 'manipulation', 'On [manipu- lation] of'],
+    ['On manipu- lation of', 'manipu', 'On [manipu]- lation of'],
+    ['mani\u00adpulation', 'manipulation', '[mani\u00adpulation]'],
+    ['co\u2011operate - no', 'co-operate', '[co\u2011operate] - no'],
+    ['Straße', 'STRASSE', '[Straße]'],
+    ['ΛΟΓΟΣ λόγος', 'λόγος', '[ΛΟΓΟΣ] [λόγος]'],
     ['a (b) .*', '.* (', 'a [(]b) [.*]'],
   ])('%j with %j', (text, words, expected) => {
     expect(shown(text, words)).toBe(expected);

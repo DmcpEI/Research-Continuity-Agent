@@ -1,9 +1,13 @@
 import { useCallback, useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSavedAnswers, removeSavedAnswer, saveAnswer } from '../api/client';
 import type { Message } from './useChat';
 
 const KEY = ['saved-answers'];
+
+/** Reads again what is in the notebook, on its page and under the answers in Ask. */
+export const refreshNotebook = (queryClient: QueryClient) =>
+  Promise.all([KEY, ['notebook']].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 
 /** Which answers of a conversation are in the notebook, and how to put one in or take it out. */
 export function useSavedAnswers(conversationId: string, messages: readonly Message[] | undefined) {
@@ -14,14 +18,20 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
 
   const toggleSaved = useCallback(
     async (answerId: string) => {
-      const saved = own.find(({ message_id }) => message_id === answerId);
+      const isShownSaved = own.some(({ message_id }) => message_id === answerId);
+      // As it is now: another window may have given it tags, or taken it out.
+      const saved = isShownSaved
+        ? (await queryClient.fetchQuery({ queryKey: KEY, queryFn: getSavedAnswers })).find(
+            (one) => one.conversation_id === conversationId && one.message_id === answerId,
+          )
+        : undefined;
       const at = messages?.findIndex(({ id }) => id === answerId) ?? -1;
       if (saved) {
         if (saved.has_tags && !window.confirm('Take this answer and its tags out of your notebook?')) {
           return;
         }
         await removeSavedAnswer(saved.id);
-      } else if (messages && at >= 0) {
+      } else if (!isShownSaved && messages && at >= 0) {
         const question = messages.slice(0, at).reverse().find(({ role }) => role !== 'system');
         await saveAnswer({
           conversation_id: conversationId,
@@ -29,7 +39,7 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
           answer: messages[at],
         });
       }
-      await Promise.all([KEY, ['notebook']].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      await refreshNotebook(queryClient);
     },
     [conversationId, messages, own, queryClient],
   );
