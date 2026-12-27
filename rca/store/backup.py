@@ -11,8 +11,8 @@ from typing import IO
 
 from rca.config.settings import Settings
 
-HOW_TO_RESTORE = """This is a copy of an RCA library: papers, notes, experiments, the search index
-and the settings changed in the app.
+HOW_TO_RESTORE = """This is a copy of an RCA library: papers, notes, experiments, questions and
+answers, the search index and the settings changed in the app.
 
 To put it back:
 1. Stop RCA.
@@ -24,8 +24,8 @@ To put it back:
 These were the places when the backup was made. If RCA now runs with other folders, put the parts
 there: it finds the uploaded files again when it starts.
 
-Not in here: the questions and answers, which the browser keeps, and papers added from the command
-line, which RCA reads where they are.
+Not in here: papers added from the command line, which RCA reads where they are, and what was asked
+in Tasks, which is not kept.
 """
 
 

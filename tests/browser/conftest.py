@@ -110,6 +110,8 @@ def app(server: App) -> App:
     """The server on an empty library with the settings it starts with."""
     for source in server.ask("GET", "/sources"):
         server.ask("DELETE", f"/sources/{source['id']}")
+    for conversation in server.ask("GET", "/conversations")["conversations"]:
+        server.ask("DELETE", f"/conversations/{conversation['id']}")
     server.ask("PATCH", "/settings", {"answer_length": "balanced"})
     server.model.asked.clear()
     return server

@@ -6,6 +6,7 @@ anything (the `page` fixture).
 
 from __future__ import annotations
 
+import json
 import time
 import zipfile
 from pathlib import Path
@@ -306,6 +307,53 @@ def test_a_setting_acts_at_once_and_after_a_restart(page: Page, app: App, tmp_pa
     assert "Keep the answer short" in last_prompt()
     # The page asked while the server was away.
     page.errors = [error for error in page.errors if "ERR_CONNECTION_REFUSED" not in error]
+
+
+def test_questions_are_there_in_another_browser_and_after_a_restart(
+    page: Page, app: App, tmp_path: Path
+) -> None:
+    add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
+    page.sees("Added 1 of 1 file.")
+    ask(page, "How often does the bagger seal porous boxes?")
+    page.sees("Cites 1 passage from 1 paper.")
+    kept = "JSON.parse(localStorage.getItem('rca-conversations')).messagesByConversation"
+    page.until(f"Object.keys({kept}).length === 0")  # the library has it, so the browser lets go
+
+    page.call("Storage.clearDataForOrigin", origin=app.url, storageTypes="local_storage")
+    app.stop()
+    app.start()
+    page.open(app.url)
+    page.click(".recent-open", "How often does the bagger seal porous boxes")
+    page.sees("Cites 1 passage from 1 paper.")
+
+    page.click("button[aria-label^='Delete “How often']")
+    page.sees("Deleted “How often")
+    page.open(app.url)
+    page.sees("Questions you ask appear here.")
+    assert app.ask("GET", "/conversations") == {"conversations": []}
+    page.errors = [error for error in page.errors if "ERR_CONNECTION_REFUSED" not in error]
+
+
+def test_what_an_earlier_version_kept_in_the_browser_is_taken_over(page: Page, app: App) -> None:
+    said = [
+        {"id": "u1", "role": "user", "content": "Is it dry?", "timestamp": "2026-12-01T10:00:00Z"},
+        {"id": "a1", "role": "assistant", "content": "No.", "timestamp": "2026-12-01T10:00:09Z"},
+    ]
+    about = {"id": "conv-5", "title": "Is it dry", "timestamp": "2026-12-01T10:00:00Z"}
+    old = {
+        "conversations": [about | {"messageCount": 2}],
+        "messagesByConversation": {"conv-5": said},
+        "selectedSourceByConversation": {},
+        "activeConversationId": "conv-5",
+    }
+    page.until("!document.body.innerText.includes('cannot be read')")
+    page.run(f"localStorage.setItem('rca-conversations', {json.dumps(json.dumps(old))})")
+    page.open(app.url)
+    page.sees("Is it dry?")
+    page.until("!localStorage.getItem('rca-conversations').includes('Is it dry?')")
+    [found] = app.ask("GET", "/conversations")["conversations"]
+    assert found["about"] == {key: about[key] for key in ("title", "timestamp")}
+    assert [message["content"] for message in found["messages"]] == ["Is it dry?", "No."]
 
 
 def test_a_backup_can_be_downloaded(page: Page, tmp_path: Path) -> None:

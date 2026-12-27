@@ -185,9 +185,11 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
         }}
         libraryEmpty={sourcesLoaded && (sources ?? []).length === 0}
         notice={
-          chats.storageFull
-            ? 'Chat history is full, so new messages will be lost when the page reloads. Delete old conversations to make room.'
-            : null
+          chats.notSaved === 'nowhere'
+            ? 'Not saved: your library cannot be reached, and this browser has no room left. New messages will be lost when the page reloads.'
+            : chats.notSaved === 'browser'
+              ? 'Not saved in your library yet. It is kept in this browser, and RCA tries again.'
+              : null
         }
       />
       {hasPanel ? (

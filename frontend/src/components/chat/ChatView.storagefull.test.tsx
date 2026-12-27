@@ -1,10 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getSources } from '../../api/client';
+import { getConversations, getSources, keepConversation, sendChat } from '../../api/client';
 import { AskPage } from '../../test/AskPage';
 
-vi.mock('../../api/client', () => ({ sendChat: vi.fn(), getSources: vi.fn() }));
+vi.mock('../../api/client', () => ({
+  ApiError: class extends Error {},
+  sendChat: vi.fn(),
+  getSources: vi.fn(),
+  getConversations: vi.fn(),
+  keepConversation: vi.fn(),
+}));
 
 function renderChat() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -28,9 +34,20 @@ describe('Chat history when browser storage is full', () => {
     window.localStorage.clear();
   });
 
-  it('keeps the chat on screen and says new messages will not be kept', async () => {
+  it.each([
+    ['says new messages will not be kept while the library cannot be reached', false],
+    ['says nothing while the library keeps them', true],
+  ])('keeps the chat on screen and %s', async (_, isReachable) => {
     // Saving threw inside a React effect, which unmounted the whole app: a blank page.
     vi.mocked(getSources).mockResolvedValue([]);
+    vi.mocked(sendChat).mockRejectedValue(new Error('no answer'));
+    vi.mocked(getConversations).mockResolvedValue({ etag: '"0"', conversations: [] });
+    const keep = vi.mocked(keepConversation).mockReset();
+    if (isReachable) {
+      keep.mockResolvedValue({ before: '"0"', after: '"1"' });
+    } else {
+      keep.mockRejectedValue(new TypeError('Failed to fetch'));
+    }
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const realSetItem = window.localStorage.setItem;
@@ -43,10 +60,17 @@ describe('Chat history when browser storage is full', () => {
     try {
       renderChat();
 
-      expect(await screen.findByText(/Chat history is full/)).toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.type(await screen.findByRole('textbox', { name: 'Ask a question' }), 'Which gripper?{Enter}');
+      await screen.findByText(/I could not complete the request/);
+      if (isReachable) {
+        await waitFor(() => expect(keep).toHaveBeenCalled());
+        await waitFor(() => expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument());
+      } else {
+        expect(await screen.findByText(/this browser has no room left/)).toBeInTheDocument();
+      }
       expect(screen.getByRole('textbox', { name: 'Ask a question' })).toBeInTheDocument();
 
-      const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'New question' }));
       expect(screen.getByRole('textbox', { name: 'Ask a question' })).toBeInTheDocument();
     } finally {
@@ -59,6 +83,6 @@ describe('Chat history when browser storage is full', () => {
     renderChat();
 
     expect(await screen.findByRole('textbox', { name: 'Ask a question' })).toBeInTheDocument();
-    expect(screen.queryByText(/Chat history is full/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
   });
 });

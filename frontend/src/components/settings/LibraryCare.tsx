@@ -128,9 +128,8 @@ export function Backup({ folder }: { folder: string }) {
       <div>
         <h3>Backup</h3>
         <p>
-          One zip file with your library, the files added here and these settings, and how to put them back. Papers added
-          from the command line come with their text, without the PDF. Your questions and answers are kept in this browser
-          and are not in it.
+          One zip file with your library, your questions and their answers, the files added here and these settings, and
+          how to put them back. Papers added from the command line come with their text, without the PDF.
         </p>
         <p>
           The library is in <span className="setting-path">{folder}</span>.

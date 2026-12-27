@@ -172,3 +172,37 @@ describe('useChat after a failed request', () => {
     expect(result.current.messages).toHaveLength(2);
   });
 });
+
+describe('useChat beside another window', () => {
+  it.each(['answers', 'fails'])('puts an answer under its question when it %s after another one was asked', async (how) => {
+    let settle = () => {};
+    vi.mocked(sendChat).mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        const answer = { answer: 'Mine.', citations: [], outcome: 'answered', grounded: true, trace: null };
+        settle = () => (how === 'answers' ? resolve(answer as never) : reject(new Error('gone')));
+      }),
+    );
+    const client = new QueryClient();
+    const { result } = renderHook(
+      () => {
+        const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
+        const chat = useChat({ conversationId: 'c', messagesByConversation, setMessagesByConversation });
+        return { ...chat, setMessagesByConversation };
+      },
+      { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> },
+    );
+    let sending: Promise<unknown> = Promise.resolve();
+    act(() => void (sending = result.current.send('My question?').catch(() => undefined)));
+    act(() =>
+      result.current.setMessagesByConversation((previous) => ({
+        c: [...previous.c, user('u9', 'Theirs?'), reply('a9', 'Theirs.', 'answered')],
+      })),
+    );
+    await act(async () => {
+      settle();
+      await sending;
+    });
+    const mine = how === 'answers' ? 'Mine.' : 'I could not complete the request. Error: gone';
+    expect(result.current.messages.map(({ content }) => content)).toEqual(['My question?', mine, 'Theirs?', 'Theirs.']);
+  });
+});

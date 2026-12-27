@@ -455,6 +455,54 @@ export async function changePaperWork(
   return parseJson<ApiPaperWork>(response);
 }
 
+/** A conversation of the library, as it was sent there: outside data, to be checked before use. */
+export type KeptConversation = { id: string; about: Record<string, unknown>; messages: unknown[] };
+
+export type ConversationChange = {
+  about?: Record<string, unknown>;
+  messages?: unknown[];
+  removed?: string[];
+  /** All its messages: it can be new, or come back after it was deleted. */
+  is_whole?: boolean;
+  /** A copy this browser kept: it adds what is missing and changes nothing else. */
+  is_old?: boolean;
+};
+
+/** Every conversation of the library, or null when none changed since `etag`. */
+export async function getConversations(
+  etag: string | null,
+): Promise<{ etag: string | null; conversations: KeptConversation[] } | null> {
+  const response = await fetch('/api/conversations', { headers: etag ? { 'If-None-Match': etag } : {} });
+  if (response.status === 304) {
+    return null;
+  }
+  const { conversations } = await parseJson<{ conversations?: KeptConversation[] }>(response);
+  if (!Array.isArray(conversations)) {
+    throw new Error('The library sent no conversations');
+  }
+  return { etag: response.headers.get('etag'), conversations };
+}
+
+/** The ETag before and after: when `before` is the one last seen, this window saw all but its own. */
+export type ConversationStates = { before: string; after: string };
+
+export async function keepConversation(id: string, change: ConversationChange): Promise<ConversationStates> {
+  const body = JSON.stringify(change);
+  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: body.length < 20_000, // as in changePaperWork
+  });
+  return parseJson<ConversationStates>(response);
+}
+
+export async function deleteConversation(id: string): Promise<ConversationStates> {
+  return parseJson<ConversationStates>(
+    await fetch(`/api/conversations/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true }),
+  );
+}
+
 export async function getHighlights(sourceId: string): Promise<ApiHighlights> {
   return parseJson<ApiHighlights>(await fetch(`/api/highlights/${sourceId}`));
 }

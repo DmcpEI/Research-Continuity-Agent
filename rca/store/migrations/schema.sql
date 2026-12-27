@@ -61,6 +61,22 @@ CREATE TABLE IF NOT EXISTS highlights (
     updated_at TEXT NOT NULL
 );
 
+-- What was asked and answered. Of a deleted conversation only the row stays, without its words.
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    about TEXT NOT NULL,
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    place INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    UNIQUE (conversation_id, id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_highlights_source_id ON highlights(source_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);
 CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source);

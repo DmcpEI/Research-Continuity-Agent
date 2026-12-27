@@ -27,8 +27,9 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rca.agent.loop import AgentLoop
 from rca.api.scheduler import IngestQueueFull, Scheduler
@@ -57,6 +58,11 @@ from rca.llm.models import (
 )
 from rca.retrieval.own_notes import Scope, kept_passages, paper_of
 from rca.store.backup import write_backup
+from rca.store.conversations import (
+    ConversationStore,
+    DeletedConversationError,
+    UnknownConversationError,
+)
 from rca.store.graph_store import GraphStore, NotesChangedError
 from rca.store.vector_store import VectorStore, backend_status
 
@@ -143,6 +149,42 @@ class SummaryRequest(BaseModel):
 
 class RereadRequest(BaseModel):
     source_id: str = Field(max_length=300)
+
+
+ConversationId = Annotated[str, PathParam(max_length=200)]
+
+
+class KeptMessage(BaseModel):
+    """A message as the app shows it; the app reads the rest of it again itself."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(min_length=1, max_length=200)
+    role: Literal["user", "assistant", "system"]
+    content: str
+
+    _whole = field_validator("content", mode="before")(_whole_characters)
+
+
+class KeptAbout(BaseModel):
+    """What the app knows of a conversation: its title, when it was last asked, its choices."""
+
+    model_config = ConfigDict(extra="allow")
+
+    title: str
+    timestamp: str
+
+    _whole = field_validator("title", mode="before")(_whole_characters)
+
+
+class ConversationChange(BaseModel):
+    """What changed in a conversation (step 67a); see ConversationStore.keep."""
+
+    about: KeptAbout | None = None
+    messages: list[KeptMessage] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    is_whole: bool = False
+    is_old: bool = False
 
 
 class ChatRequest(BaseModel):
@@ -1154,6 +1196,52 @@ def create_app(
             with summaries_lock:
                 summaries_under_way.discard(source_id)
         return summary.model_dump(mode="json")
+
+    conversations = ConversationStore(store.connect)
+
+    @router.get("/conversations")
+    def get_conversations(request: Request) -> Response:
+        """All of them with their messages; nothing (304) when none changed since `ETag`."""
+        headers = {"Cache-Control": "no-store"}  # no second copy of them in the browser's cache
+        if request.headers.get("if-none-match") == f'"{conversations.state()}"':
+            return Response(status_code=304, headers=headers)
+        state, found = conversations.read_all()
+        headers["ETag"] = f'"{state}"'
+        return Response(found, media_type="application/json", headers=headers)
+
+    def changed(states: tuple[str, str]) -> dict[str, str]:
+        """The ETag before and after, so a window knows whether it has seen all but its own."""
+        before, after = states
+        return {"before": f'"{before}"', "after": f'"{after}"'}
+
+    @router.put("/conversations/{conversation_id}")
+    def keep_conversation(
+        conversation_id: ConversationId, change: ConversationChange
+    ) -> dict[str, str]:
+        about = change.about
+        try:
+            return changed(
+                conversations.keep(
+                    conversation_id,
+                    about=about.model_dump(mode="json") if about else None,
+                    messages=[message.model_dump(mode="json") for message in change.messages],
+                    removed=change.removed,
+                    is_whole=change.is_whole,
+                    is_old=change.is_old,
+                )
+            )
+        except DeletedConversationError as exc:
+            detail = "This conversation was deleted."
+            raise HTTPException(status_code=410, detail=detail) from exc
+        except UnknownConversationError as exc:
+            detail = "This conversation is not in the library: send it with all its messages."
+            raise HTTPException(status_code=404, detail=detail) from exc
+        except ValueError as exc:  # NaN
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.delete("/conversations/{conversation_id}")
+    def delete_conversation(conversation_id: ConversationId) -> dict[str, str]:
+        return changed(conversations.delete(conversation_id))
 
     @router.get("/library/backup")
     def back_up_library() -> StreamingResponse:

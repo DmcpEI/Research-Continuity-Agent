@@ -14,6 +14,7 @@ import {
 import { withWords } from '../components/chat/aboutWords';
 import type { Choice } from '../components/chat/SourceChoice';
 import { stripCitationMarkers } from '../components/chat/citations';
+import { withAnswer } from './savedConversations';
 
 export type Message = {
   id: string;
@@ -206,7 +207,7 @@ export function useChat({
 
       setMessagesByConversation((previous) => ({
         ...previous,
-        [key]: [...(previous[key] ?? []), assistantMessage],
+        [key]: withAnswer(previous[key] ?? [], assistantMessage, userMessage.id),
       }));
 
       return response;
@@ -226,7 +227,7 @@ export function useChat({
 
       setMessagesByConversation((previous) => ({
         ...previous,
-        [key]: [...(previous[key] ?? []), errorMessage],
+        [key]: withAnswer(previous[key] ?? [], errorMessage, userMessage.id),
       }));
       throw error;
     } finally {

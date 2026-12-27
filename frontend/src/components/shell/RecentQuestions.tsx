@@ -27,7 +27,13 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
   return (
     <section aria-labelledby="recent-questions" className="recent">
       <h2 id="recent-questions">Recent questions</h2>
-      {asked.length === 0 ? <p className="recent-empty">Questions you ask appear here.</p> : null}
+      {chats.reading === 'failed' ? (
+        <p className="recent-empty" role="status">
+          Your earlier questions cannot be read. Trying again…
+        </p>
+      ) : asked.length === 0 && chats.reading === 'done' ? (
+        <p className="recent-empty">Questions you ask appear here.</p>
+      ) : null}
       <ul>
         {asked.map((conversation) => (
           <li key={conversation.id}>
