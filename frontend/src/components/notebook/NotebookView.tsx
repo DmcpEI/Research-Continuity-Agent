@@ -73,8 +73,6 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
   const { papers = [], tags = [] } = data ?? {};
   const isAlone = itemId !== null && !isPlaceholderData;
   const [written, setWritten] = useState<{ entry?: Entry } | null>(null);
-  // As the list has it now: another window may have changed it since.
-  const writtenNow = data?.items.filter(isEntry).find(({ id }) => id === written?.entry?.id) ?? written?.entry;
 
   // A button can go with what it did, or with its entry, and the focus with it. It then goes to the
   // entry that stands there now, else to the search field.
@@ -339,7 +337,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
       </section>
       {written ? (
         <EntryDialog
-          entry={writtenNow}
+          entry={written.entry}
           onClose={() => setWritten(null)}
           onSaved={(id) => {
             setWritten(null);

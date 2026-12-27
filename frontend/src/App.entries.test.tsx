@@ -38,6 +38,10 @@ const HIGHLIGHT: ApiNotebookItem = {
 };
 const linked = (extra: Partial<ApiLinked>): ApiLinked => ({ id: `source:${PAPER}`, kind: 'paper', text: '', sources: [PAPER], titles: ['Bags'], ...extra });
 
+let made = 0;
+/** The one it was given, else another each time, as the server does. */
+const idOf = ({ id }: Record<string, unknown>) => `entry:${id ?? `own${(made += 1)}`}`;
+
 type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
 
 /** The app over a server that keeps `items`; `on` replaces an answer. */
@@ -66,8 +70,8 @@ function openApp(items: ApiNotebookItem[], path = '/notebook') {
         return json({ items: found, total: found.length, kept: server.items.length, papers: [], tags: [] });
       }
       if (method === 'POST' && url === '/api/notebook/entries') {
-        const made = entry(`new${server.items.length}`, { ...body, rests_on: [] });
-        server.items = [made, ...server.items];
+        const made = entry('', { ...body, id: idOf(body), rests_on: [] });
+        server.items = [made, ...server.items.filter(({ id }) => id !== made.id)];
         return json({ id: made.id });
       }
       if (url.startsWith('/api/notebook/entries/')) {
@@ -99,15 +103,16 @@ function openApp(items: ApiNotebookItem[], path = '/notebook') {
       return json({});
     }),
   );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
   const sent = () => calls.filter(({ method }) => method !== 'GET').map(({ method, url, body }) => [`${method} ${url}`, body]);
-  return { calls, sent, server, user: userEvent.setup() };
+  return { calls, client, sent, server, user: userEvent.setup() };
 }
 const book = () => within(screen.getByRole('region', { name: 'Notebook' }));
 const dialog = () => within(screen.getByRole('dialog'));
@@ -128,11 +133,11 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     await user.type(dialog().getByRole('textbox', { name: 'In one line' }), 'Use rubber{Enter}');
     expect(await book().findByRole('button', { name: /Decision To decide.*Use rubber/, expanded: true })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(sent()).toEqual([['POST /api/notebook/entries', { kind: 'decision', title: 'Use rubber', text: '' }]]);
+    expect(sent()).toEqual([['POST /api/notebook/entries', { id: expect.any(String), kind: 'decision', title: 'Use rubber', text: '' }]]);
 
     await user.selectOptions(book().getByRole('combobox', { name: 'Source to add' }), 'Run 1');
     await user.click(book().getByRole('button', { name: 'Add' }));
-    expect(sent().pop()).toEqual(['PATCH /api/notebook/links', { entry: 'entry:new0', add: [`source:${RUN}`] }]);
+    expect(sent().pop()).toEqual(['PATCH /api/notebook/links', { entry: expect.stringMatching(/^entry:entry-/), add: [`source:${RUN}`] }]);
     await user.click(book().getByRole('button', { name: 'Show all' }));
     expect(await book().findByRole('button', { name: /Use rubber/, expanded: false })).toBeInTheDocument();
   });
@@ -176,6 +181,75 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     ]);
   });
 
+  it('shows what another window saved, also when it is no longer among those listed', async () => {
+    const { sent, server, user } = openApp([entry('d1')]);
+    await user.type(await book().findByRole('searchbox', { name: 'Find' }), '512');
+    await user.click(await book().findByRole('button', { name: /Use 512 px/ }));
+    await user.click(book().getByRole('button', { name: 'Edit' }));
+    await user.type(dialog().getByRole('textbox', { name: 'In one line' }), ' at least');
+    server.items = [entry('d1', { title: 'Use 256 px', updated_at: 'v2' })];
+    server.on['PATCH /api/notebook/entries/entry:d1'] = ({ seen }) =>
+      seen === 'v2' ? json({ id: 'entry:d1' }) : json({ detail: 'This was changed in another window.' }, 409);
+    await user.click(dialog().getByRole('button', { name: 'Save' }));
+    expect(await dialog().findByText('Use 256 px')).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'Save mine instead' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent().map(([, body]) => (body as { seen: string }).seen)).toEqual(['v1', 'v2']);
+  });
+
+  it('makes one entry when the reply to the first try was lost', async () => {
+    const { server, user } = openApp([]);
+    await user.click(await book().findByRole('button', { name: 'New entry' }));
+    await user.type(dialog().getByRole('textbox', { name: 'In one line' }), 'Why rubber?');
+    server.on['POST /api/notebook/entries'] = (body) => {
+      server.items = [entry('', { ...body, id: idOf(body) })];
+      throw new TypeError('Failed to fetch');
+    };
+    await user.click(dialog().getByRole('button', { name: 'Save' }));
+    expect(await dialog().findByText(/Not saved/)).toBeInTheDocument();
+    delete server.on['POST /api/notebook/entries'];
+    await user.click(dialog().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(server.items).toHaveLength(1);
+  });
+
+  it('stands over the page, not in it: the browser’s Back hides the page', async () => {
+    const { user } = openApp([]);
+    await user.click(await book().findByRole('button', { name: 'New entry' }));
+    expect(screen.getByRole('dialog').closest('.page')).toBeNull();
+  });
+
+  it('gives the focus back after a change, and says at once that one failed', async () => {
+    const { client, server, user } = openApp([entry('d1')]);
+    await user.click(await book().findByRole('button', { name: /Use 512 px/ }));
+    await user.click(book().getByRole('button', { name: 'Edit' }));
+    await user.type(dialog().getByRole('textbox', { name: 'In one line' }), '!');
+    // RCA has stopped: the list is tried again and again meanwhile.
+    server.on['PATCH /api/notebook/entries/entry:d1'] = () => json({ detail: 'Stopped.' }, 500);
+    const reading = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise(() => undefined));
+    await user.click(dialog().getByRole('button', { name: 'Save' }));
+    expect(await dialog().findByText('Not saved: Stopped.')).toBeInTheDocument();
+    reading.mockRestore();
+    delete server.on['PATCH /api/notebook/entries/entry:d1'];
+    await user.click(dialog().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(book().getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
+
+  it('does not take the focus from what is typed elsewhere when a link is made', async () => {
+    let answer = (_: Response) => {};
+    const { server, user } = openApp([HIGHLIGHT, entry('d1')]);
+    server.on['PATCH /api/notebook/links'] = () => new Promise<Response>((resolve) => (answer = resolve));
+    const item = within((await book().findByText(HIGHLIGHT.text)).closest('li') as HTMLElement);
+    await user.click(item.getByRole('button', { name: 'Use in…' }));
+    await user.click(await item.findByRole('button', { name: /Use 512 px/ }));
+    const find = book().getByRole('searchbox', { name: 'Find' });
+    await user.click(find);
+    answer(json({}));
+    expect(await item.findByText(/Used in “Use 512 px”/)).toBeInTheDocument();
+    expect(find).toHaveFocus();
+  });
+
   it('shows what it rests on, opens each, and says what is gone', async () => {
     const items = [
       entry('d1', {
@@ -190,10 +264,14 @@ describe('Questions, ideas and decisions (step 72b)', () => {
       }),
       entry('q1', { kind: 'question', title: 'Which size?', used_in: [linked({ id: 'entry:d1', kind: 'decision', text: 'Use 512 px' })] }),
     ];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { sent, user } = openApp(items);
     await user.click(await book().findByRole('button', { name: /Use 512 px.*Smaller/ }));
     expect(book().getByText('no longer there').closest('li')).toHaveTextContent('Method · Bags, p. 3We cut them out.');
     expect(book().queryByRole('button', { name: /^Method/ })).not.toBeInTheDocument();
+    await user.click(book().getByRole('button', { name: 'Take off method We cut them out.' }));
+    expect(sent()).toEqual([]); // nothing else has these words any more
+    confirm.mockReturnValue(true);
     await user.click(book().getByRole('button', { name: 'Take off method We cut them out.' }));
     expect(sent().pop()).toEqual(['PATCH /api/notebook/links', { entry: 'entry:d1', remove: ['highlight:h9'] }]);
 
@@ -241,11 +319,13 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     await user.click(item.getByRole('button', { name: 'New question' }));
     await user.click(await item.findByRole('button', { name: 'Open' }));
     expect(await book().findByRole('button', { name: /Why rubber/, expanded: true })).toBeInTheDocument();
+    const { id } = sent()[1][1] as { id: string }; // the same both times: the first may have been kept
     expect(sent()).toEqual([
       ['PATCH /api/notebook/links', { entry: 'entry:i1', add: ['highlight:h1'] }],
-      ['POST /api/notebook/entries', { kind: 'question', title: 'Why rubber?', links: ['highlight:h1'] }],
-      ['POST /api/notebook/entries', { kind: 'question', title: 'Why rubber?', links: ['highlight:h1'] }],
+      ['POST /api/notebook/entries', { id, kind: 'question', title: 'Why rubber?', links: ['highlight:h1'] }],
+      ['POST /api/notebook/entries', { id, kind: 'question', title: 'Why rubber?', links: ['highlight:h1'] }],
     ]);
+    expect(id).toMatch(/^[A-Za-z0-9-]{8,64}$/);
   });
 
   it('leads from a paper to all that rests on it', async () => {

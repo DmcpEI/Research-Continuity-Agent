@@ -301,8 +301,8 @@ export function useWordSelection({ sourceId, pages, page, view, highlights }: Us
         // The button pressed may be going with it: back to the tag it was opened from, or the pages.
         const tag = view.current?.querySelector<HTMLElement>('.highlight-tag[aria-expanded="true"]');
         (tag ?? view.current)?.focus({ preventScroll: true });
-      } else if (event.target instanceof HTMLTextAreaElement) {
-        return; // the keys are for the note
+      } else if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
+        return; // the keys are for what is typed
       } else if (key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && selection) {
         const text = selectedText(words, selection);
         if (text !== null) {

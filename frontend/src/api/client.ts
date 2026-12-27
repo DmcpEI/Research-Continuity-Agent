@@ -657,6 +657,8 @@ export async function removeSavedAnswer(id: string): Promise<{ id: string }> {
 }
 
 type NewEntry = {
+  /** The same one, however often it is sent. */
+  id?: string;
   kind: EntryKind;
   title: string;
   text?: string;

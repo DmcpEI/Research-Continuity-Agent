@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiLinked, type ApiOffer, changeEntry, changeLinks, type EntryStatus, errorText, removeEntry, turnDownOffer } from '../../api/client';
-import { refreshNotebook } from '../../hooks/useSavedAnswers';
+import { refreshAfter } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
@@ -59,7 +59,7 @@ function Offered({ offer: { id, question, sources }, onOpenLinked }: { offer: Ap
   const { askAgain } = useChatLinks();
   const turnDown = useMutation({
     mutationFn: () => turnDownOffer(id, sources.map((source) => source.id)),
-    onSettled: () => refreshNotebook(queryClient),
+    onSettled: refreshAfter(queryClient),
   });
   const more = sources.length - NAMED;
   return (
@@ -98,7 +98,7 @@ function Offered({ offer: { id, question, sources }, onOpenLinked }: { offer: Ap
 function Opened({ entry, onEdit, onOpenLinked }: Pick<EntryItemProps, 'entry' | 'onEdit' | 'onOpenLinked'>) {
   const { id, kind, status, rests_on: restsOn = [] } = entry;
   const queryClient = useQueryClient();
-  const onSettled = () => refreshNotebook(queryClient);
+  const onSettled = refreshAfter(queryClient);
   const setStatus = useMutation({
     scope: { id: `status-${id}` }, // one after the other: the last choice is the one kept
     mutationFn: (next: EntryStatus) => changeEntry(id, { status: next }),
@@ -128,7 +128,12 @@ function Opened({ entry, onEdit, onOpenLinked }: Pick<EntryItemProps, 'entry' | 
               <button
                 aria-label={`Take off ${linkKind(linked).toLowerCase()} ${linked.text || displayTitle(linked.titles[0] ?? '')}`.slice(0, 120)}
                 className="icon-button"
-                onClick={() => links.mutate({ remove: [linked.id] })}
+                onClick={() => {
+                  // What is gone cannot be linked again: these are the last of its words.
+                  if (!linked.gone || window.confirm('Take this off? It is no longer in your library, so its words go with it.')) {
+                    links.mutate({ remove: [linked.id] });
+                  }
+                }}
                 title="No longer rests on this"
                 type="button"
               >

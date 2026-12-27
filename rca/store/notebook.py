@@ -431,11 +431,13 @@ class NotebookStore:
         links: Sequence[str] = (),
         origin: tuple[str, str] | None = None,
         asked_at: datetime | None = None,
+        own: str | None = None,
     ) -> str:
         """Keep a question, an idea or a decision, and give its id. `origin`: the conversation and
         the message that did not answer it; kept again from there, it is the one there is.
-        `asked_at`: what was added after it may answer it."""
-        own = uuid4().hex
+        `asked_at`: what was added after it may answer it. `own`: an id chosen by who sends it;
+        sent again, it is the same entry, with the words of the last time."""
+        own = own or uuid4().hex
         now = datetime.now(UTC)
         at = min(asked_at.astimezone(UTC), now) if asked_at else now
         where = json.dumps(["question", *origin]) if origin else None
@@ -446,7 +448,9 @@ class NotebookStore:
                 return f"entry:{row['id']}"
             connection.execute(
                 "INSERT INTO entries (id, kind, title, text, body, created_at, status, updated_at, "
-                "origin) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?)",
+                "origin) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+                "kind = excluded.kind, title = excluded.title, text = excluded.text, "
+                "updated_at = excluded.updated_at WHERE kind <> 'answer'",
                 (
                     own,
                     kind,
@@ -458,6 +462,7 @@ class NotebookStore:
                     where,
                 ),
             )
+            connection.execute("DELETE FROM looks WHERE entry = ?", (own,))
             self._link(connection, f"entry:{own}", links)
         return f"entry:{own}"
 
@@ -472,7 +477,7 @@ class NotebookStore:
             values["text"] = _whole(values["text"])
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            if not self._is_kept(connection, item_id):
+            if not item_id.startswith("entry:") or not self._is_kept(connection, item_id):
                 raise UnknownItemError(item_id)
             row = connection.execute("SELECT * FROM entries WHERE id = ?", (own,)).fetchone()
             if all(row[name] == value for name, value in values.items()):

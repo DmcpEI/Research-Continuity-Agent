@@ -62,6 +62,14 @@ describe('Saving answers in the notebook (step 72a)', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
+  it('says what becomes of an entry that rests on it', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { sent, toggle } = await open([saved({ is_used: true })]);
+    await toggle('a2');
+    expect(confirm).toHaveBeenCalledWith('Take this answer out of your notebook? What you use it in keeps only its question.');
+    expect(sent).toEqual([]);
+  });
+
   it('does not save again what another window took out just now', async () => {
     const { ids, server, sent, toggle } = await open([saved()]);
     server.answers = [];

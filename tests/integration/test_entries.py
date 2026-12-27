@@ -237,3 +237,31 @@ def test_it_is_in_the_backup(library, book) -> None:  # noqa: F811
     copy.write_bytes(archive.read(name))
     (item,) = NotebookStore(GraphStore(copy).connect).find()["items"]
     assert (item["id"], [one["id"] for one in item["rests_on"]]) == (entry, [paper])
+
+
+def test_an_entry_sent_twice_is_one(library, book) -> None:  # noqa: F811
+    """The reply to the first was lost, and the words were changed before it was sent again."""
+    first = keep(library, "idea", "Use rubber", id="entry-12345678")
+    paper = library.add("bags.pdf", LONGER)
+    again = keep(
+        library, "decision", "Use soft rubber", id="entry-12345678", links=[f"source:{paper}"]
+    )
+    assert again == first == "entry:entry-12345678"
+    (item,) = book(kind="entry")["items"]
+    assert (item["kind"], item["title"]) == ("decision", "Use soft rubber")
+    assert [linked["id"] for linked in item["rests_on"]] == [f"source:{paper}"]
+    for wrong in ("short", "a/b/c/d/e/f", "é" * 12):
+        body = {"kind": "idea", "title": "x", "id": wrong}
+        assert library.client.post("/notebook/entries", json=body).status_code == 422
+
+
+def test_ids_that_cannot_be_are_refused_and_do_not_fail(library) -> None:  # noqa: F811
+    paper = library.add("bags.pdf", LONGER)
+    highlight = mark(library, paper).json()["id"]
+    for other in (f"highlight:{highlight}", "highlight:nothing", "answer:nothing"):
+        reply = library.client.patch(f"/notebook/entries/{other}", json={"title": "x"})
+        assert reply.status_code == 404, other
+    own = keep(library, "idea", "Use rubber")
+    half = b'{"entry": "%s", "add": ["highlight:\\ud83d"]}' % own.encode()
+    headers = {"Content-Type": "application/json"}
+    assert library.client.patch("/notebook/links", content=half, headers=headers).status_code == 404

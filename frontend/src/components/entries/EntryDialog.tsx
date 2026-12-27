@@ -1,11 +1,13 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { addEntry, ApiError, changeEntry, type EntryKind, errorText } from '../../api/client';
-import { refreshNotebook } from '../../hooks/useSavedAnswers';
-import { ENTRY_KINDS, type Entry } from './entries';
+import { addEntry, ApiError, changeEntry, type EntryKind, errorText, getNotebook } from '../../api/client';
+import { newId } from '../../hooks/savedConversations';
+import { refreshAfter } from '../../hooks/useSavedAnswers';
+import { ENTRY_KINDS, type Entry, isEntry } from './entries';
 
 type EntryDialogProps = {
-  /** The one to change, as the notebook has it now; a new one without. */
+  /** The one to change; a new one without. */
   entry?: Entry;
   onClose: () => void;
   onSaved: (id: string) => void;
@@ -18,8 +20,9 @@ export function EntryDialog({ entry, onClose, onSaved }: EntryDialogProps) {
   const title = useRef<HTMLInputElement>(null);
   const [first] = useState({ kind: entry?.kind ?? 'question', title: entry?.title ?? '', text: entry?.text ?? '' });
   const [form, setForm] = useState(first);
-  // When the words that are being changed were written: the server refuses to replace others.
-  const [seen] = useState(entry?.updated_at);
+  const [id] = useState(() => newId('entry')); // sent again after a reply that was lost, it is the same one
+  // As another window saved it meanwhile; the server refuses to replace words that were not read.
+  const [other, setOther] = useState<Entry>();
   const isChanged = form.kind !== first.kind || form.title !== first.title || form.text !== first.text;
 
   useEffect(() => {
@@ -35,34 +38,45 @@ export function EntryDialog({ entry, onClose, onSaved }: EntryDialogProps) {
   }, [isChanged]);
 
   const save = useMutation({
-    mutationFn: async (over: string | undefined) => {
+    mutationFn: async () => {
       if (!entry) {
-        return (await addEntry(form)).id;
+        return (await addEntry({ ...form, id })).id;
       }
       // Only what was changed here, so that nothing else is set back.
       const change = Object.fromEntries(Object.entries(form).filter(([name, value]) => value !== first[name as keyof typeof first]));
-      await changeEntry(entry.id, { ...change, seen: over });
+      try {
+        await changeEntry(entry.id, { ...change, seen: (other ?? entry).updated_at });
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 409) {
+          setOther((await getNotebook({ item: entry.id }, 1)).items.find(isEntry));
+        }
+        throw reason;
+      }
       return entry.id;
     },
-    onSuccess: onSaved,
-    onSettled: () => refreshNotebook(queryClient),
+    onSuccess: (saved) => {
+      dialog.current?.close(); // gives the focus back
+      onSaved(saved);
+    },
+    onSettled: refreshAfter(queryClient),
   });
-  const isConflict = save.error instanceof ApiError && save.error.status === 409;
+  const isConflict = other !== undefined && save.error instanceof ApiError && save.error.status === 409;
 
   const close = () => {
     if (!save.isPending && (!isChanged || window.confirm('Discard what you wrote?'))) {
-      dialog.current?.close(); // gives the focus back
+      dialog.current?.close();
       onClose();
     }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (form.title.trim() && !save.isPending) {
-      save.mutate(isConflict ? entry?.updated_at : seen);
+      save.mutate();
     }
   };
 
-  return (
+  // Not in the page, which the browser's Back can hide: a form that is hidden and open blocks the app.
+  return createPortal(
     <dialog
       aria-label={entry ? 'Change the entry' : 'New entry'}
       className="entry-dialog"
@@ -106,10 +120,10 @@ export function EntryDialog({ entry, onClose, onSaved }: EntryDialogProps) {
         {save.isError ? (
           <div className="is-problem" role="alert">
             {isConflict ? 'Not saved: this was changed in another window. It now says:' : `Not saved: ${errorText(save.error)}`}
-            {isConflict && entry ? (
+            {isConflict ? (
               <blockquote>
-                <strong>{entry.title}</strong>
-                {entry.text ? `\n${entry.text}` : ''}
+                <strong>{other.title}</strong>
+                {other.text ? `\n${other.text}` : ''}
               </blockquote>
             ) : null}
           </div>
@@ -127,7 +141,8 @@ export function EntryDialog({ entry, onClose, onSaved }: EntryDialogProps) {
           </button>
         </div>
       </form>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 

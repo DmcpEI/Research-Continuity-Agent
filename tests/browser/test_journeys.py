@@ -586,8 +586,23 @@ def test_a_decision_leads_to_what_it_rests_on_and_back(
     page.press("Enter")
     page.until("document.querySelector('dialog') === null")
     page.sees("Seal porous boxes twice, once each side")
+
+    # Back with the form open: the page behind it goes, the form and the app stay usable.
+    page.click("nav a", "Library")
+    page.click("nav a", "Notebook")
+    page.click(".library-add button", "New entry")
+    page.call("Input.insertText", text="Half a thought")
+    page.run("history.back()")
+    page.until("location.pathname === '/library'")
+    page.click(".entry-dialog button", "Cancel")
+    page.until("document.querySelector('dialog') === null")
+    assert "Discard what you wrote?" in page.dialogs
+    page.click("nav a", "Notebook")
+    page.click(".notebook-open", "Seal porous boxes twice, once each side")
+    page.sees("Seal porous boxes twice, once each side")
     app.ask("DELETE", f"/sources/{source['id']}")
     page.run("location.reload()")
+    page.click(".notebook-open", "Seal porous boxes twice, once each side")
     page.sees("no longer there")
     page.sees(FACT)
 

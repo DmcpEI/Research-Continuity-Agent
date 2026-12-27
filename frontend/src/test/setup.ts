@@ -24,11 +24,14 @@ if (typeof window.localStorage?.clear !== 'function') {
 // jsdom has no layout, so it has no scrollIntoView; code that scrolls must not fail tests by it.
 Element.prototype.scrollIntoView ??= () => undefined;
 
-// Nor can it open a dialog over the page.
+// Nor can it open a dialog over the page. A browser gives the focus back when it closes.
+const openers = new WeakMap<HTMLDialogElement, Element | null>();
 HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
   this.open = true;
+  openers.set(this, document.activeElement);
   this.querySelector<HTMLElement>('button, input, textarea')?.focus(); // as a browser does
 };
 HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
   this.open = false;
+  (openers.get(this) as HTMLElement | null)?.focus();
 };

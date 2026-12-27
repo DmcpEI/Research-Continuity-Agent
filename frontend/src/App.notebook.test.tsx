@@ -206,6 +206,15 @@ describe('The Notebook page (step 72a)', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
+  it('says what becomes of an entry that rests on a saved answer', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const used_in = [{ id: 'entry:d1', kind: 'decision' as const, text: 'Use 512 px', sources: [], titles: [] }];
+    const { user } = openNotebook({ items: [{ ...ANSWER, used_in }] });
+    await user.click(await press(/How often does it open/));
+    await user.click(book().getByRole('button', { name: 'Remove' }));
+    expect(confirm).toHaveBeenCalledWith('Take this answer out of your notebook? What you use it in keeps only its question.');
+  });
+
   it('stays usable when a search fails, and does not ask for more words than the server takes', async () => {
     const { server, user } = openNotebook({ items: [entry('highlight:h1')] });
     const field = await book().findByRole('searchbox', { name: 'Find' });

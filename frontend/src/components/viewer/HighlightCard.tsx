@@ -87,7 +87,7 @@ export function HighlightCard({ sourceId, highlight, onKind, onRemove, children 
       <UsedIn entries={usedIn.map(({ id: entry, title }) => ({ id: entry, text: title }))} />
       <div className="highlight-actions">
         {children}
-        <UseIn item={`highlight:${id}`} usedIn={usedIn.map((entry) => entry.id)} />
+        <UseIn item={`highlight:${id}`} />
         <button
           className="text-button"
           disabled={remove.isPending}

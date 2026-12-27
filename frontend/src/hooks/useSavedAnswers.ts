@@ -4,11 +4,20 @@ import { addEntry, getSavedAnswers, removeSavedAnswer, saveAnswer } from '../api
 import type { Message } from './useChat';
 
 const KEY = ['saved-answers'];
+/** Said before a saved answer goes that something rests on. */
+export const USED_ANSWER = ' What you use it in keeps only its question.';
 const LONGEST = 500; // the most the server takes in one line
 
 /** Reads again what is in the notebook, on its page and under the answers in Ask. */
 export const refreshNotebook = (queryClient: QueryClient) =>
   Promise.all([KEY, ['notebook'], ['offers']].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+
+/** The same after a change, as `onSettled`: a change that worked is done when it can be seen, and one that
+ * failed is told at once, not when the list has been tried three times. */
+export const refreshAfter = (queryClient: QueryClient) => (_: unknown, error: unknown) => {
+  const read = refreshNotebook(queryClient);
+  return error ? undefined : read;
+};
 
 /** Which answers of a conversation are in the notebook, and how to put one in or take it out. */
 export function useSavedAnswers(conversationId: string, messages: readonly Message[] | undefined) {
@@ -77,7 +86,7 @@ export function useSavedAnswers(conversationId: string, messages: readonly Messa
         : undefined;
       if (saved) {
         const question = saved.has_tags ? 'Take this answer and its tags out of your notebook?' : 'Take this answer out of your notebook?';
-        const lost = saved.is_used ? ' What you use it in keeps only its question.' : '';
+        const lost = saved.is_used ? USED_ANSWER : '';
         if ((saved.has_tags || lost) && !window.confirm(question + lost)) {
           return;
         }

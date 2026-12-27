@@ -2,7 +2,7 @@ import { type FormEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiLinked, type ApiNotebookItem, type ApiOffer, changeTags, errorText, removeSavedAnswer } from '../../api/client';
-import { refreshNotebook } from '../../hooks/useSavedAnswers';
+import { refreshAfter, refreshNotebook, USED_ANSWER } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { AnswerBubble } from '../chat/AnswerBubble';
 import { displayTitle } from '../chat/suggestions';
@@ -54,7 +54,7 @@ export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLi
       <UsedIn entries={usedIn} />
       <div className="notebook-foot">
         <Tags item={item} knownTags={knownTags} onTag={onTag} />
-        <UseIn item={item.id} usedIn={usedIn.map(({ id }) => id)} />
+        <UseIn item={item.id} />
       </div>
     </>
   );
@@ -152,7 +152,7 @@ function SavedAnswer({ item, onOpenSource }: { item: ApiNotebookItem; onOpenSour
           className="chip-button"
           disabled={remove.isPending}
           onClick={() => {
-            if (window.confirm('Take this answer out of your notebook?')) {
+            if (window.confirm(`Take this answer out of your notebook?${item.used_in?.length ? USED_ANSWER : ''}`)) {
               remove.mutate();
             }
           }}
@@ -175,7 +175,7 @@ function Tags({ item: { id, tags }, knownTags, onTag }: { item: ApiNotebookItem;
   const change = useMutation({
     mutationFn: (tag: { add?: string[]; remove?: string[] }) => changeTags(id, tag),
     // Taking a saved answer out in Ask first asks about its tags.
-    onSettled: () => refreshNotebook(queryClient),
+    onSettled: refreshAfter(queryClient),
   });
   const close = () => {
     flushSync(() => setTyped(null));

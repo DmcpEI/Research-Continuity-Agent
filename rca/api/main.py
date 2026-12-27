@@ -29,7 +29,15 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from rca.agent.loop import AgentLoop
 from rca.api.open_questions import OpenQuestions
@@ -214,7 +222,7 @@ class SavedAnswer(BaseModel):
     answer: KeptMessage
 
 
-ItemId = Annotated[str, Field(min_length=1, max_length=500)]
+ItemId = Annotated[str, BeforeValidator(_whole_characters), Field(min_length=1, max_length=500)]
 EntryTitle = Annotated[str, Field(min_length=1, max_length=500)]
 EntryText = Annotated[str, Field(max_length=20_000)]
 
@@ -230,6 +238,8 @@ class AskedIn(BaseModel):
 class NewEntry(BaseModel):
     """A question, an idea or a decision, and what it rests on (step 72b)."""
 
+    # From the app: an entry sent again after a reply that was lost is not a second one.
+    id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
     kind: EntryKind
     title: EntryTitle
     text: EntryText = ""
@@ -1385,6 +1395,7 @@ def create_app(
                     new.links,
                     origin=(asked.conversation_id, asked.message_id) if asked else None,
                     asked_at=asked.asked_at if asked else None,
+                    own=new.id,
                 )
             }
 

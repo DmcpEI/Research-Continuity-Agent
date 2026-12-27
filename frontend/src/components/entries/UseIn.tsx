@@ -2,34 +2,35 @@ import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addEntry, changeLinks, type EntryKind, errorText, getNotebook } from '../../api/client';
-import { refreshNotebook } from '../../hooks/useSavedAnswers';
+import { newId } from '../../hooks/savedConversations';
+import { refreshAfter } from '../../hooks/useSavedAnswers';
 import { ENTRY_KINDS, type Entry, isEntry, useShowInNotebook } from './entries';
 
 type UseInProps = {
   /** What is linked, or what gives its ID: an answer is saved first. */
   item: string | (() => Promise<string>);
-  /** Where it is used already. */
-  usedIn?: readonly string[];
 };
 
 const SHOWN = 5;
 
 /** Links something to a question, an idea or a decision: one there is, or a new one of what is typed. */
-export function UseIn({ item, usedIn = [] }: UseInProps) {
+export function UseIn({ item }: UseInProps) {
   const queryClient = useQueryClient();
   const show = useShowInNotebook();
   const [typed, setTyped] = useState<string | null>(null); // null: closed
   const opener = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const group = useRef<HTMLDivElement>(null);
+  const own = useRef(''); // the ID of a new one: sent again after a reply that was lost, it is the same one
   const words = typed?.trim() ?? '';
   const { data } = useQuery({
     queryKey: ['notebook', 'to use in', words],
-    queryFn: () => getNotebook({ q: words, kind: 'entry' }, SHOWN + usedIn.length + 1),
+    queryFn: () => getNotebook({ q: words, kind: 'entry' }, SHOWN + 1),
     enabled: typed !== null,
     gcTime: 10_000, // each letter typed is another list
     placeholderData: keepPreviousData,
   });
-  const found = (data?.items.filter(isEntry) ?? []).filter(({ id }) => id !== item && !usedIn.includes(id)).slice(0, SHOWN);
+  const found = (data?.items.filter(isEntry) ?? []).filter(({ id }) => id !== item).slice(0, SHOWN);
 
   const close = () => {
     flushSync(() => setTyped(null));
@@ -39,13 +40,20 @@ export function UseIn({ item, usedIn = [] }: UseInProps) {
     mutationFn: async (into: Entry | EntryKind) => {
       const id = typeof item === 'string' ? item : await item();
       if (typeof into === 'string') {
-        return { title: words, ...(await addEntry({ kind: into, title: words, links: [id] })) };
+        return { title: words, ...(await addEntry({ id: own.current, kind: into, title: words, links: [id] })) };
       }
       await changeLinks(into.id, { add: [id] });
       return into;
     },
-    onSuccess: close,
-    onSettled: () => refreshNotebook(queryClient), // an answer may be saved though the rest failed
+    onSuccess: () => {
+      const { activeElement } = document; // the reader may be typing somewhere else by now
+      if (activeElement === document.body || group.current?.contains(activeElement)) {
+        close();
+      } else {
+        setTyped(null);
+      }
+    },
+    onSettled: refreshAfter(queryClient), // an answer may be saved though the rest failed
   });
   const press = (into: Entry | EntryKind) => (use.isPending ? undefined : use.mutate(into));
 
@@ -56,6 +64,7 @@ export function UseIn({ item, usedIn = [] }: UseInProps) {
           className="text-button"
           onClick={() => {
             use.reset();
+            own.current = newId('entry');
             flushSync(() => setTyped(''));
             field.current?.focus();
           }}
@@ -88,6 +97,7 @@ export function UseIn({ item, usedIn = [] }: UseInProps) {
           close();
         }
       }}
+      ref={group}
       role="group"
     >
       <input

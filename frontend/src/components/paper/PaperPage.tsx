@@ -261,7 +261,7 @@ function Entries({ sourceId }: { sourceId: string }) {
         </ul>
       ) : null}
       <div className="paper-use">
-        <UseIn item={item} usedIn={entries?.filter(({ rests_on: links }) => links?.some(({ id }) => id === item)).map(({ id }) => id)} />
+        <UseIn item={item} />
       </div>
     </section>
   );

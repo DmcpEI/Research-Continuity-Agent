@@ -46,6 +46,9 @@ describe('Highlights on the pages (step 66a-2)', () => {
       if (url.startsWith('/api/source-words')) {
         return json({ words: url.endsWith('page=1') ? WORDS : [], file_version: 'first' });
       }
+      if (url.startsWith('/api/notebook')) {
+        return json({ items: [], total: 0, kept: 0, papers: [], tags: [] });
+      }
       if (!url.startsWith('/api/highlight')) {
         return json({ pages: [{ width: 600, height: 800 }, { width: 600, height: 800 }], found: [] });
       }
@@ -161,6 +164,22 @@ describe('Highlights on the pages (step 66a-2)', () => {
     fireEvent.keyDown(screen.getByRole('region', { name: 'Pages' }), { key: 'ArrowRight', shiftKey: true });
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument()); // it was about other words
     expect(button('Highlight')).toBeEnabled();
+  });
+
+  it('leaves the keys to the field that asks where to use it', async () => {
+    const copied = vi.fn(async () => undefined);
+    const { user } = await open(highlight('one', 0, 1));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copied } });
+    await user.click(button('Method: “a0 b0”'));
+    await user.click(button('Use in…'));
+    const field = screen.getByRole('textbox', { name: 'Question, idea or decision' });
+    await user.type(field, 'Seal twice');
+    fireEvent.keyDown(field, { key: 'c', metaKey: true });
+    fireEvent.keyDown(field, { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyDown(field, { key: 'ArrowLeft', altKey: true });
+    expect(copied).not.toHaveBeenCalled();
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue('Seal twice');
   });
 
   it('opens one from its tag by keyboard, and goes back to the tag', async () => {
