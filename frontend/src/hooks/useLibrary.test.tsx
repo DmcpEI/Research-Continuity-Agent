@@ -584,6 +584,40 @@ describe('Conversations kept in the library', () => {
     expect(result.current.active.name).toBe('Mine');
   });
 
+  it.each([
+    ['given', undefined, 'Mine'],
+    ['taken away', 'Chapter 3', ''],
+  ])('keeps a name %s while the library was stopped, over a reload', async (_, before, after) => {
+    await seed();
+    const row = library.rows.get('conv-100')!;
+    library.rows.set('conv-100', { ...row, about: { ...row.about, name: before } });
+    const first = await openWindow();
+    library.isStopped = true;
+    act(() => first.result.current.rename('conv-100', after));
+    await waitFor(() => expect(first.result.current.notSaved).toBe('browser'));
+    first.unmount();
+    // Reloaded while it is still stopped, and again when it is back; the choices there are newer.
+    renderHook(() => useConversations()).unmount();
+    library.isStopped = false;
+    library.rows.set('conv-100', { ...row, about: { ...row.about, name: before, scope: 'notes', answerLength: undefined } });
+    const { result } = await openWindow();
+    await waitFor(() => expect(library.rows.get('conv-100')?.about.name || '').toBe(after));
+    expect(result.current.conversations.find(({ id }) => id === 'conv-100')?.name ?? '').toBe(after);
+  });
+
+  it('keeps a choice made while the library was stopped, over a reload', async () => {
+    await seed();
+    const first = await openWindow();
+    act(() => first.result.current.select('conv-100'));
+    library.isStopped = true;
+    act(() => first.result.current.pickAnswerLength('detailed'));
+    await waitFor(() => expect(first.result.current.notSaved).toBe('browser'));
+    first.unmount();
+    library.isStopped = false;
+    await openWindow();
+    await waitFor(() => expect(library.rows.get('conv-100')?.about.answerLength).toBe('detailed'));
+  });
+
   it('asks no more once it is gone', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     library.isStopped = true;

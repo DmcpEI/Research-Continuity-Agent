@@ -27,12 +27,6 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
   // Its row gets the focus when it is drawn: what had it is gone.
   const focusId = useRef<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focusId.current) {
-      focusId.current = null; // under its new name it is not among those found
-      field.current?.focus();
-    }
-  });
 
   const isFinding = search.trim() !== '';
   const { conversations, messagesByConversation } = chats;
@@ -49,6 +43,15 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
     [isFinding, search, asked, said],
   );
   const shown = isFinding ? found.slice(0, count) : found;
+  useEffect(() => {
+    if (focusId.current) {
+      focusId.current = null; // under its new name it is not among those found
+      field.current?.focus();
+    }
+    if (renamedId && !shown.some(({ conversation }) => conversation.id === renamedId)) {
+      setRenamedId(null); // deleted in another window: it may come back, its field may not
+    }
+  });
 
   const find = (words: string) => {
     setSearch(words);
@@ -87,6 +90,7 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
             aria-label="Find in your questions and answers"
             maxLength={1000}
             onChange={(event) => find(event.target.value)}
+            onFocus={() => toSaid(messagesByConversation)} // kept there, so the first letter does not wait for it
             onKeyDown={(event) => {
               if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                 find('');
@@ -127,6 +131,8 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
                     setRenamedId(null);
                   }}
                 />
+                {/* Without it the rows below would move away under the click that leaves the field. */}
+                <Excerpt item={item} search={search} />
               </li>
             );
           }
@@ -146,11 +152,7 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
                 type="button"
               >
                 <span>{isFinding ? <Marked length={300} text={name} words={search} /> : name}</span>
-                {item.said && !hasAll(name, search) ? (
-                  <small>
-                    <Marked before={16} length={90} text={item.said.text} words={search} />
-                  </small>
-                ) : null}
+                <Excerpt item={item} search={search} />
               </button>
               <span className="recent-tools">
                 <button aria-label={`Rename “${name}”`} onClick={() => setRenamedId(id)} title="Rename" type="button">
@@ -206,6 +208,15 @@ export function RecentQuestions({ chats, onAskPage, onOpen }: RecentQuestionsPro
   );
 }
 
+/** Where the words were said, when the name does not have them all. */
+function Excerpt({ item: { conversation, said }, search }: { item: Found; search: string }) {
+  return said && !hasAll(nameOf(conversation), search) ? (
+    <small>
+      <Marked before={16} length={90} text={said.text} words={search} />
+    </small>
+  ) : null;
+}
+
 const hasAll = (text: string, search: string): boolean => {
   const searched = toSearched(text);
   return toWords(search).every((word) => searched.includes(word));
@@ -214,12 +225,13 @@ const hasAll = (text: string, search: string): boolean => {
 /** The name of a conversation while it is changed. `onDone` gets nothing when it stays as it was. */
 function NameField({ name, onDone }: { name: string; onDone: (typed: string | null, isKeyed: boolean) => void }) {
   const field = useRef<HTMLInputElement>(null);
+  const opened = useRef(name); // another window may give it a new one meanwhile
   // Taking the field away is leaving it too.
   const isDone = useRef(false);
   const finish = (typed: string | null, isKeyed: boolean) => {
     if (!isDone.current) {
       isDone.current = true;
-      onDone(typed, isKeyed);
+      onDone(typed === opened.current ? null : typed, isKeyed);
     }
   };
   return (

@@ -180,15 +180,28 @@ export const withAdded = (list: Message[], added: Message[], from: Message[]): M
     list,
   );
 
+/** Whether two are called the same and have the same choices; one may come from the browser. */
+const isSame = (one: Conversation, other: Conversation): boolean => {
+  const asKept = (conversation: Conversation) =>
+    JSON.stringify(
+      Object.entries(conversation)
+        .filter(([key, value]) => key !== 'messageCount' && value !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+  return one === other || asKept(one) === asKept(other);
+};
+
 /** What a window shows after it looked at the library: what others did, and what of its own the
  * library does not have yet. `before` is what the library had confirmed until now, `attempted` the
- * messages it may have got without this window hearing so. */
+ * messages it may have got without this window hearing so, `bases` what a conversation was in the
+ * library before it was changed here, from before a reload. */
 export function merge(
   state: State,
   found: Confirmed,
   before: Confirmed,
   pendingId: string | null,
   attempted: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  bases: ReadonlyMap<string, Conversation> = new Map(),
 ): State {
   let next = state;
   const messagesByConversation: MessagesByConversation = { ...state.messagesByConversation };
@@ -227,9 +240,11 @@ export function merge(
       (message) => !theirs.has(message.id) && (!known.has(message.id) || message === waiting),
     );
     // Of a copy this browser kept from before, the title and choices count when it was asked later.
-    const isMine = was ? was.conversation !== conversation : conversation.timestamp > there.conversation.timestamp;
-    const { name } = was && was.conversation.name !== conversation.name ? conversation : there.conversation;
-    conversations.push(!isMine ? there.conversation : conversation.name === name ? conversation : { ...conversation, name });
+    const base = was?.conversation ?? bases.get(id);
+    const isMine = base ? !isSame(base, conversation) : conversation.timestamp > there.conversation.timestamp;
+    const told = isMine ? conversation : there.conversation;
+    const { name } = base && base.name !== conversation.name ? conversation : there.conversation;
+    conversations.push(told.name === name ? told : { ...told, name });
     messagesByConversation[id] =
       kept.length === there.messages.length && added.length === 0
         ? there.messages

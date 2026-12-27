@@ -1,7 +1,7 @@
-import type { AboutWords } from '../../api/client';
 import { type Conversation, nameOf } from '../../hooks/useConversations';
 import { isFailedRequest, type Message, type MessagesByConversation } from '../../hooks/useChat';
 import { withWords } from '../chat/aboutWords';
+import { stripCitationMarkers } from '../chat/citations';
 import { toSearched, toWords, withoutMarks } from '../notebook/matches';
 
 /** Something said in a conversation, and the question it stands under. */
@@ -15,7 +15,22 @@ export type Found = {
 };
 
 const textOf = (message: Message): string =>
-  message.role === 'user' ? withWords(message.content, message.about as AboutWords | undefined, Infinity) : withoutMarks(message.content);
+  message.role === 'user' ? withWords(message.content, message.about, Infinity) : withoutMarks(stripCitationMarkers(message.content));
+
+type Prepared = Pick<Said, 'text' | 'searched'>;
+
+// Preparing takes most of the time of a search, and a message never changes: a changed one is new.
+const prepared = new WeakMap<Message, Prepared>();
+
+function prepare(message: Message): Prepared {
+  let found = prepared.get(message);
+  if (!found) {
+    const text = textOf(message);
+    found = { text, searched: toSearched(text) };
+    prepared.set(message, found);
+  }
+  return found;
+}
 
 /** The questions and answers of every conversation, ready to be searched. */
 export function toSaid(messagesByConversation: MessagesByConversation): SaidByConversation {
@@ -31,8 +46,7 @@ export function toSaid(messagesByConversation: MessagesByConversation): SaidByCo
           if (message.role === 'system' || isFailedRequest(message)) {
             return [];
           }
-          const text = textOf(message);
-          return [{ questionId, text, searched: toSearched(text) }];
+          return [{ questionId, ...prepare(message) }];
         }),
       ];
     }),
@@ -56,6 +70,8 @@ export function findConversations(search: string, conversations: Conversation[],
         most = found.length;
       }
     }
-    return missing.size === 0 ? [{ conversation, said: best }] : [];
+    // Found by its name: a place with only some of the words is not what was looked for.
+    const isPlace = most === words.length || words.some((word) => !name.includes(word));
+    return missing.size === 0 ? [{ conversation, said: isPlace ? best : undefined }] : [];
   });
 }

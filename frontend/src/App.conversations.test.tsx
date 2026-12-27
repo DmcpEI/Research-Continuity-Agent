@@ -371,6 +371,15 @@ describe('Conversations in the sidebar (step 58)', () => {
     expect(find()).toHaveFocus();
   });
 
+  it('keeps the words that were found under the name while it is changed: the rows below stay in place', async () => {
+    save({ A: undefined, B: undefined });
+    openApp();
+    const user = userEvent.setup();
+    await user.type(find(), 'answer a');
+    await user.click(within(recent()).getByRole('button', { name: 'Rename “Question A”' }));
+    expect(within(recent()).getByRole('textbox').closest('li')).toHaveTextContent('Answer A');
+  });
+
   it('keeps the name when a failed first question is asked again', async () => {
     save({ A: undefined });
     const stored = saved();

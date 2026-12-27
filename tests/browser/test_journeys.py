@@ -429,6 +429,17 @@ def test_an_old_question_is_found_and_renamed(page: Page, chrome: Chrome, app: A
     top = "document.getElementById('turn-q2').getBoundingClientRect().top"
     page.until(f"Math.abs({top}) < 200", "the question at the top")
 
+    # A click on the next result leaves the name field of this one, and lands where it was aimed.
+    page.click("nav a", "Library")
+    page.click(".recent-find input")
+    page.press("Escape")
+    page.write(".recent-find input", "belt")
+    page.sees("2 found")
+    page.click("button[aria-label='Rename “Is it fast”']")
+    page.until("document.activeElement.closest('.recent-name') !== null", "the name field")
+    page.click(".recent-open", "Why")
+    page.until("location.pathname === '/'", "the result to open")
+
     with chrome.second_window() as other:
         other.open(app.url)
         other.sees("Is it fast")

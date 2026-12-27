@@ -47,11 +47,12 @@ function fold(text: string, isJoined = false): Folded {
   return { folded, starts, ends };
 }
 
-/** An answer or notes without their Markdown marks. */
+/** An answer or notes without their Markdown marks. In code they are part of it: `__init__`. */
 export const withoutMarks = (text: string): string =>
   text
     .replace(/^---\n[\s\S]*?\n---\n/, '') // what other programs keep about a note
-    .replace(/\*\*|__|`|^\s*(?:#+|>|[-*])\s+/gm, '')
+    .replace(/^\s*(?:#+|>|[-*])\s+/gm, '')
+    .replace(/(`+)([\s\S]*?)\1|\*\*|__|`/g, (_, _ticks, code?: string) => code ?? '')
     .replace(/\s+/g, ' ')
     .trim();
 

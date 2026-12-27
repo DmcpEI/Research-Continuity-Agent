@@ -242,9 +242,13 @@ input {
   opacity: 1;
 }
 
-.recent-name {
-  flex: 1;
-  min-width: 0;
+.recent li:has(.recent-name) {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.recent-name + small {
+  padding: 0 var(--s-2);
 }
 
 .recent-name input {
@@ -269,7 +273,7 @@ input {
 }
 
 /* Where the words were said, when the name does not have them. */
-.recent-open small {
+.recent small {
   display: -webkit-box;
   overflow: hidden;
   color: var(--text-3);
@@ -279,7 +283,7 @@ input {
   -webkit-line-clamp: 2;
 }
 
-.recent-open mark {
+.recent mark {
   background: var(--mark);
   color: inherit;
 }
