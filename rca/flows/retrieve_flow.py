@@ -652,13 +652,17 @@ class RetrieveFlow:
         within: Collection[str] | None = None,
         asked: str | None = None,
         scope: Scope | None = None,
+        by_meaning: bool = False,
     ) -> RetrievalBundle:
         """The passages for a question; with `within`, only of these sources (step 64). The
         searches themselves are limited, so a chosen paper does not lose its place to others.
 
         `asked`, the question as the user put it: their own notes are then searched too, apart,
         because a few short notes do not get past the passages of many papers, and the keywords
-        added to `query` are of papers (step 66b). `scope` leaves out the notes or the papers."""
+        added to `query` are of papers (step 66b). `scope` leaves out the notes or the papers.
+
+        `by_meaning` keeps the order of the searches: the reranker reads English only, and puts a
+        note in another language last (step 66c)."""
         sources = set(self.graph_store.list_source_titles()) if scope and within is None else set()
         looked_in = {s for s in sources if is_own(s) == (scope == "notes")} if sources else within
         # Passed on only when set, so a store without the option still answers.
@@ -667,7 +671,7 @@ class RetrieveFlow:
         hit_stages: dict[str, str] = {}
         related_edges: list[Edge] = []
         query_tokens = self._tokenize(query)
-        reranker = getattr(self, "_reranker", None)
+        reranker = None if by_meaning else getattr(self, "_reranker", None)
         settings = getattr(self, "settings", None)
         fetch_limit = limit
         rerank_limit = limit

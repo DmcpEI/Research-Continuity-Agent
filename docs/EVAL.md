@@ -139,6 +139,7 @@ One line each, with a link to the section that says how it was measured.
 | The rerank gate judged end to end, with the facts check behind it (2026-12-13) | moved from `-3.618` to `-7.0`, a floor for hopeless retrieval: dev answered with the expected citation 51 → 53 of 62 at 25 papers and 50 → 53 at 2,500; unanswerable refused unchanged at 25 papers (26/27), 25 → 23 at 2,500 (two hedged partial replies); refusals take about 3.7 s longer | [The rerank gate after the facts check](#the-rerank-gate-after-the-facts-check-step-19) |
 | A paper named informally, "the VLM survey" (#20, 2026-12-15) | the named paper gets the last of the top-5 slots when missing: test retrieval `27/28` → `28/28` and answerable refused `2/28` → `1/28` at 25 papers; `cross-004` is now answered but credits another scene-graph paper's work to SGVL, so answered with the expected citation stays `26/28`. No change at 2,500 papers, where the named survey is not among the first 200 candidates | [A paper named informally](#a-paper-named-informally-step-20) |
 | The words marked in a cited passage, for 4,393 statements of saved answers (2026-12-25) | shipped: marks with none of the statement's exact numbers (decimals, percentages, three digits or more) although the passage has them `105` → `6` of 675; marks that give another value `13` → `1`, a table with 0.126 for the statement's 12.6%; statements without a number keep their mark in 97%. The bar was set on all numbers, also "3D" and "13 languages": `179` → `108` of 1,225, so 9% and not the 5% aimed for. Of 100 changed marks of statements with a number, read by eye, three were worse than before; the 24 marks that changed again after a review were read too. Checked by the assistant, not by a person; a mark shows where the words are, not that the statement is right | Step 63a in the [changelog](../CHANGELOG.md) |
+| Answers from notes in two languages: what they cite, and right ones refused (2026-12-28) | shipped: on 24 held-out questions the evidence is cited `17` → `24`, right answers refused `4` → `0`; none of 101 supported paper sentences moved | [Citations point to the right passage](#citations-point-to-the-right-passage-step-66c) |
 | Retrieval regression gate in CI | fails the build when any fixture question ranks worse | [CI Retrieval Gate](#ci-retrieval-gate) |
 | Asking only chosen papers (2026-12-26) | shipped: 442 QASPER questions, evidence in the context for `311` with the paper chosen, `264` with it named in the question, `225` with five chosen, `110` over the whole library; no passage from outside the choice; questions the papers do not answer refused `53/54` | [Asking only chosen papers](#asking-only-chosen-papers-step-64) |
 
@@ -2950,6 +2951,51 @@ The last run was made after the independent review, whose fixes changed which qu
 weeks are read; it changed no result above.
 
 Written and judged by one person, on one set of notes: it shows that it works there, not a rate for others.
+
+## Citations point to the right passage (step 66c)
+A simulated week of use showed right answers about notes that cited the wrong passage, and right answers refused
+for it. Two fictional notebooks, half of their lines in Portuguese, stand beside three runs and two papers; 24
+questions each, in both languages, with the words of the right answer and a piece of the line it comes from. The
+second notebook was written before any change and asked once.
+
+| 24 held-out questions, `qwen3.5:4b` | Before | After |
+|---|---|---|
+| The right passage was read | 22 | 24 |
+| Right answer | 21 | 23 |
+| **Right answer refused** | 4 | 0 |
+| **What it cites holds the evidence** | 17 | 24 |
+| Right, shown and with the evidence | 16 | 23 |
+
+Two answers before and one after are counted as right by reading: they say it in the other language, where the
+script's word is not found (it prints 19 and 22 right, 14 and 22 good).
+
+The one wrong answer took a Portuguese weekday for another. On the working notebook 21 became 24
+(one by reading).
+
+What was changed, and what each part does:
+- **The tag of a note stands after it.** What a note says last was cited as the next block, whose header with its
+  tag was nearer. The same passages with the evidence at place 1 and 3: cited in 44 of 46 before, 46 of 46 after.
+  With both a header tag and an end tag 45, with XML-like blocks 44. Papers only: the prompt is the same to the letter.
+- **A citation that holds next to nothing of its statement is moved** to the passage that holds most of it, by
+  counting words (0.4 ms a statement, no model). It says nothing about whether that passage supports the statement.
+- **Before a refusal the user's notes are read.** A refusal takes about 5 s then instead of 1, in a library with
+  notes; 11 of 11 questions that nothing answers were still refused.
+
+| The moved citations, on papers | Result |
+|---|---|
+| Labelled sentences (step 12): supported ones moved | 0 of 101 |
+| A citation swapped on purpose: noticed / back to its own passage | 43 of 49 / 37 of 49 |
+| Not fully supported ones moved | 9 of 38 |
+| 408 statements of QASPER answers, never used for tuning, each move read | 17 moved, all 17 to a passage that says it as well or better |
+| 263 statements of saved golden and robotics answers | 8 moved, none to another paper |
+
+**Known limits.** Words tell nothing across languages, so there only the place of the tag helps. A statement about a
+table, figure or block is left alone, since "Table II" is in many passages. A statement with two facts and one
+citation can go to the passage of the longer one. The notebooks are made up, and judged by the one who wrote them.
+A question in Portuguese about an English paper is still refused in 3 of 8 cases before the model is asked, unless
+the paper is recognised as named.
+
+Reproduce: `uv run python eval/run_notes.py --split dev --library /tmp/notes-lib --papers DIR` (a folder of its own).
 
 ## Open questions offered again (step 72b)
 

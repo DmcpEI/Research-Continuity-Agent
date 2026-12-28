@@ -58,6 +58,17 @@ def test_a_citation_that_may_be_right_stays(statement, cited) -> None:
     assert better_passage(statement, cited, PASSAGES) is None
 
 
+def test_a_right_citation_of_another_language_stays() -> None:
+    """The passage in the answer's language shares a few words with what the other one says."""
+    portuguese = "Lab › Week 6\n- A detecção falha quando há mais de seis canecas no tabuleiro."
+    english = "Lab › Week 3\n- Labelled failures on the tray with mugs: slip, no detection."
+    statement = (
+        "The detector fails when there are more than six mugs on the tray, resulting in a "
+        "detection failure under those conditions."
+    )
+    assert better_passage(statement, [0], [portuguese, english]) is None
+
+
 def test_no_passage_and_empty_passages() -> None:
     assert better_passage("The black backdrop hid the handle.", [], []) is None
     assert better_passage("The black backdrop hid the handle.", [0], ["", ""]) is None

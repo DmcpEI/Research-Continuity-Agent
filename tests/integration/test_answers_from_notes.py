@@ -149,6 +149,43 @@ def test_an_english_answer_from_a_portuguese_note_is_shown(library, asked) -> No
     assert (answer["outcome"], len(answer["citations"])) == ("answered", 1)
 
 
+class _EnglishOnly:
+    """Scores every passage as unrelated, and puts the right note last."""
+
+    def rerank(self, query, hits, top_k=None):
+        scored = [
+            hit.model_copy(
+                update={"metadata": hit.metadata | {"rerank_score": -9.0 - ("sala" in hit.text)}}
+            )
+            for hit in hits
+        ]
+        return sorted(scored, key=lambda hit: -hit.metadata["rerank_score"])[:top_k]
+
+
+def test_the_users_notes_are_read_before_a_refusal(library, asked) -> None:  # noqa: F811
+    """The reranker reads English only: a Portuguese note scored under the limit, and the question
+    was refused without asking the model."""
+    library.add("boxbot.pdf", LONGER)
+    library.retrieve._reranker = _EnglishOnly()
+    question = "Which sala is booked for the meeting next week?"
+    answer, prompt = asked(question)
+    assert (answer["outcome"], prompt) == ("not_found", "")  # no notes: as before, no model call
+
+    library.add(
+        "reuniao.md", "# Reuni\u00e3o\n\nA t\u00e9cnica vai reservar a sala 2.14: is booked."
+    )
+    for n in range(12):
+        library.add(f"day{n}.md", f"# Day {n}\n\nPlain grasp trials, meeting notes to follow.")
+    answer, prompt = asked(question, cites="reservar a sala")
+    assert answer["outcome"] == "answered"
+    assert answer["citations"][0]["source_id"] == "src:note/reuniao"
+    assert any("reading the user's notes" in warning for warning in answer["trace"]["warnings"])
+
+    # Not when the question is of papers.
+    assert asked(question, scope="papers")[1] == ""
+    assert asked("What do the papers say about a sala?")[1] == ""
+
+
 def test_only_papers_or_only_notes(library, asked) -> None:  # noqa: F811
     paper = library.add("boxbot.pdf", LONGER)
     library.add("thesis.md", NOTE)

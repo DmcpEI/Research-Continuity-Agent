@@ -70,7 +70,7 @@ def better_passage(statement: str, cited: Sequence[int], passages: Sequence[str]
         return None
     shares = [sum(weight[word] for word in some) / total for some in held]
     best = max(range(len(shares)), key=shares.__getitem__)
-    if len(held[best]) < max(_FEWEST_WORDS, len(words) / 3):
+    if len(held[best]) < max(_FEWEST_WORDS, len(words) / 2):
         return None  # another language, or the model's own words
     most = max((shares[place] for place in cited), default=0.0)
     is_weak = most < _WEAK * shares[best] and shares[best] - most >= _CLEARLY_LESS

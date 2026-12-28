@@ -398,7 +398,7 @@ Rules:
             )
 
         # Step 2: build context block for prompt
-        # The score limits here and at 2c tell whether the library holds an answer at all. The user
+        # The score limits here and at 2d tell whether the library holds an answer at all. The user
         # who chose sources has said where to look: general questions ("What are the main
         # ideas?") score below both, so the model decides.
         context_hits = (
@@ -421,6 +421,28 @@ Rules:
             context = self._build_context(context_hits)
             trace.context_node_ids = [hit.node_id for hit in context_hits]
 
+        # Step 2c: the reranker reads English only, and what it scores too low is refused below
+        # without asking the model. A note may be in another language, so before that the user's
+        # own notes are read, as for a question about the user (step 66c).
+        may_read_notes = scope is None and source_ids is None and not about_me
+        is_refused = not context.strip() or self._scored_too_low(bundle, about_me)
+        if may_read_notes and is_refused and self._has_own_notes():
+            notes = self.retrieve_flow.retrieve(
+                search,
+                limit=limit,
+                trace=trace,
+                query_type=query_type,
+                asked=search,
+                scope="notes",
+                by_meaning=True,
+            )
+            if notes.hits:
+                self._append_warning(trace, "nothing scored high enough; reading the user's notes")
+                notes.named_paper, notes.missing_papers = bundle.named_paper, bundle.missing_papers
+                bundle, context_hits, about_me = notes, notes.hits, True
+                context = self._build_context(context_hits)
+                trace.context_node_ids = [hit.node_id for hit in context_hits]
+
         if not context.strip():
             self._append_warning(trace, "empty retrieval context")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
@@ -435,16 +457,11 @@ Rules:
                 missing_papers=bundle.missing_papers,
             )
 
-        # Step 2c: retrieval gate — skip generation when the reranker finds no strong match. Not
+        # Step 2d: retrieval gate — skip generation when the reranker finds no strong match. Not
         # for a question about one named paper that was found: rows of a table score as low as
         # unrelated text, so the model decides, as for any question above the gate (step 48).
-        top_rerank = bundle.top_rerank_score()
-        gate = rerank_gate_threshold(self.settings.reranker_input)
-        has_own = is_own(bundle.hits[0].node_id)
-        if has_own:
-            gate = min(gate, self._OWN_NOTES_FLOOR)
-        is_placed = bundle.about_named_paper or source_ids is not None or (about_me and has_own)
-        if top_rerank is not None and top_rerank <= gate and not is_placed:
+        if source_ids is None and self._scored_too_low(bundle, about_me):
+            top_rerank = bundle.top_rerank_score()
             self._append_warning(trace, f"rerank gate: max rerank score {top_rerank:.3f}")
             trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
             return GeneratedAnswer(
@@ -601,6 +618,23 @@ Rules:
             named_paper=bundle.named_paper,
             missing_papers=bundle.missing_papers,
         )
+
+    def _has_own_notes(self) -> bool:
+        """Whether the library holds anything the user wrote."""
+        store = getattr(self.retrieve_flow, "graph_store", None)
+        if store is None:
+            return False
+        return any(map(is_own, store.list_source_titles())) or any(store.kept_about_papers(None))
+
+    def _scored_too_low(self, bundle: RetrievalBundle, about_me: bool) -> bool:
+        """Whether nothing found is related to the question, by the reranker."""
+        gate = rerank_gate_threshold(self.settings.reranker_input)
+        has_own = is_own(bundle.hits[0].node_id)
+        if has_own:
+            gate = min(gate, self._OWN_NOTES_FLOOR)
+        top_rerank = bundle.top_rerank_score()
+        is_placed = bundle.about_named_paper or (about_me and has_own)
+        return top_rerank is not None and top_rerank <= gate and not is_placed
 
     @classmethod
     def _length_line(cls, length: str) -> str:
