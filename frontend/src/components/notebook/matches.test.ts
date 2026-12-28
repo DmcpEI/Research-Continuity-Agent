@@ -1,4 +1,4 @@
-import { excerpt } from './matches';
+import { excerpt, withoutMarks } from './matches';
 
 const shown = (text: string, words: string, length = 1000) =>
   excerpt(text, words, length)
@@ -23,6 +23,12 @@ describe('What is shown of an entry', () => {
     ['a (b) .*', '.* (', 'a [(]b) [.*]'],
   ])('%j with %j', (text, words, expected) => {
     expect(shown(text, words)).toBe(expected);
+  });
+
+  it('has the rows of a table as words, without its lines (step 68)', () => {
+    const answer = '**Kite** leads: **0.9**.\n\n| Run | score |\n| --- | --- |\n| Kite | 0.9 |\n| a \\| b | – |\n\nLeft out: Wren.';
+    expect(withoutMarks(answer)).toBe('Kite leads: 0.9. Run, score; Kite, 0.9; a \\| b, –; Left out: Wren.');
+    expect(withoutMarks('p(a | b) is | here')).toBe('p(a | b) is | here');
   });
 
   it('is cut between words, around the first word found', () => {

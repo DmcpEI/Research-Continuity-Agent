@@ -52,6 +52,8 @@ export const withoutMarks = (text: string): string =>
   text
     .replace(/^---\n[\s\S]*?\n---\n/, '') // what other programs keep about a note
     .replace(/^\s*(?:#+|>|[-*])\s+/gm, '')
+    .replace(/^[ \t]*\|(?:\s*:?-+:?\s*\|)+\s*$/gm, '') // a table: its line under the names, then its rows
+    .replace(/^[ \t]*\|\s*(.*?)\s*\|\s*$/gm, (_, row: string) => `${row.replace(/\s*(?<!\\)\|\s*/g, ', ')};`)
     .replace(/(`+)([\s\S]*?)\1|\*\*|__|`/g, (_, _ticks, code?: string) => code ?? '')
     .replace(/\s+/g, ' ')
     .trim();
