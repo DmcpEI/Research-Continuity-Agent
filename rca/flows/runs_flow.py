@@ -11,7 +11,15 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from rca.flows.runs_question import ELSE, NAMES, names_measure, read_filter, split_names, tokens
+from rca.flows.runs_question import (
+    ELSE,
+    NAMES,
+    names_measure,
+    read_filter,
+    says_day,
+    split_names,
+    tokens,
+)
 from rca.llm.client import ChatMessage, LLMClient
 from rca.retrieval.own_notes import asks_about_me, asks_for_papers
 from rca.retrieval.runs import (
@@ -63,6 +71,8 @@ def may_be_about_runs(question: str, runs: Runs) -> bool:
     words = tokens(question)
     named = [name for name in runs.fields if (own := tokens(name)) and own <= words]
     if len(named) > 1 or (named and asks_about_me(question)):
+        return True
+    if named and says_day(question):  # "since 12 October": no paper is asked for by its day
         return True
     # "Grasp success on unseen mugs": a value of the files and what another one is.
     values = (shown(value) for name in runs.fields for value in runs.fields[name] if named)

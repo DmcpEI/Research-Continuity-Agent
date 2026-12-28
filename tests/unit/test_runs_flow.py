@@ -696,3 +696,201 @@ def test_a_value_and_what_another_one_is_are_about_runs(nets: Runs) -> None:
     assert may_be_about_runs("Best grasp success on unseen mugs?", runs)
     assert not may_be_about_runs("Best grasp success on new cups?", runs)
     assert not may_be_about_runs("How do robots hold unseen mugs?", runs)
+
+
+@pytest.fixture
+def models() -> Runs:
+    def of(name: str, accuracy: float, optimizer: str, epochs: int, dropout: float, **more) -> dict:
+        config = {"optimizer": optimizer, "epochs": epochs, "dropout": dropout}
+        config |= {"augmentation": dropout > 0, "lr": epochs / 1000, "batch_size": epochs * 2}
+        metrics = {"accuracy": accuracy, "val_loss": 1 - accuracy, "runtime": epochs * 360}
+        metrics |= {
+            "train_hours": epochs / 10,
+            "failed_grasps": epochs - 9,
+            "collisions": epochs % 4,
+        }
+        about = {"model": "resnet50", "date": f"2026-04-{epochs}", "status": "complete"}
+        return about | {"name": name, "config": config, "metrics": metrics} | more
+
+    return make_runs(
+        of("Mm1", 0.92, "adam", 10, 0.1),
+        of("Mm2", 0.88, "sgd", 20, 0.0),
+        of("Mm3", 0.81, "adam", 30, 0.2),
+        of("Mm4", 0.74, "sgd", 16, 0.0),
+        of("Mm5", 0.95, "adam", 12, 0.0, status="failed"),
+        of("Mm6", 0.50, "adam", 14, 0.0, status="running"),
+    )
+
+
+def rows(question: str, runs: Runs, **reply: object) -> list[str]:
+    """The run named as the answer, or else those listed; empty when something is left out."""
+    reply = {"measure": "accuracy", "order": "highest", **reply}
+    asked = read_filter(said(**reply), question, runs)
+    found = runs.compare(asked)
+    if asked.left_out:
+        assert not found.best
+        return []
+    return [run.name for run in (found.best or found.rows)]
+
+
+@pytest.mark.parametrize(
+    ("question", "names"),
+    [
+        ("Which is better, Falcon or Swift?", ["Falcon", "Swift"]),
+        ("Qual é melhor, Falcon ou Swift?", ["Falcon", "Swift"]),
+        ("Which runs did I do after Falcon?", []),
+        ("Runs with a score higher than Swift and lower latency than Kite?", ["Falcon"]),
+        ("How many runs have a score?", []),
+        ("What rank is Falcon by score?", []),
+        ("What was the score of my last three runs?", []),
+        ("What is Kite's best score?", ["Kite"]),
+    ],
+)
+def test_other_ways_to_name_runs(question: str, names: list[str], dated: Runs) -> None:
+    assert rows(question, dated, measure="score") == names
+
+
+def test_a_faster_run_of_two(dated: Runs) -> None:
+    question = "Which one is faster, Falcon or Swift?"
+    asked = {"measure": "latency_ms", "order": "lowest"}
+    assert rows(question, dated, **asked) == ["Swift", "Falcon"]
+    question = "Which runs are faster than 100 ms?"
+    assert set(rows(question, dated, **asked)) == {"Swift", "Wren"}
+
+
+@pytest.mark.parametrize(
+    ("question", "where", "names"),
+    [
+        # How far a "not" reaches.
+        ("Which runs without augmentation have an accuracy above 0.8?",
+         [one("augmentation", "=", "false")], ["Mm2"]),
+        ("Which runs not using sgd have an accuracy above 0.9?", [one("optimizer", "!=", "sgd")],
+         ["Mm1"]),
+        ("Best accuracy without augmentation using sgd?",
+         [one("augmentation", "=", "false"), one("optimizer", "=", "sgd")], ["Mm2"]),
+        ("Best accuracy with no dropout and sgd?",
+         [one("dropout", "=", "0"), one("optimizer", "=", "sgd")], ["Mm2"]),
+        ("Best accuracy with no dropout?", [one("dropout", "=", "0")], ["Mm2"]),
+        ("Best accuracy with no dropout?", [], []),
+        ("Best accuracy with zero dropout?", [one("dropout", "=", "0")], ["Mm2"]),
+        ("Which run had no collisions and the best accuracy?", [one("collisions", "=", "0")],
+         ["Mm2"]),
+        # "After" and "over" that are no limits.
+        ("Best accuracy after 10 epochs?", [one("epochs", "=", "10")], []),
+        ("Best accuracy after training with adam?", [one("optimizer", "=", "adam")], []),
+        ("Average accuracy over 3 seeds?", [], []),
+        ("Average accuracy over 20 epochs?", [], []),
+        # "Or" between two things.
+        ("Runs with sgd or batch size 20?",
+         [one("optimizer", "=", "sgd"), one("batch_size", "=", "20")], []),
+        ("Which runs crashed or got an accuracy below 0.8?", [one("status", "=", "failed")], []),
+        ("Accuracy of the runs with adam or sgd above 0.9?",
+         [one("optimizer", "=", "adam"), one("optimizer", "=", "sgd")], ["Mm1"]),
+        # Units and shares.
+        ("Which runs took less than 2 hours?", [one("runtime", "<", "7200")],
+         ["Mm1", "Mm4"]),
+        ("Which runs have accuracy above 90 percent?", [], ["Mm1"]),
+        ("Runs com accuracy acima dos 90%?", [], ["Mm1"]),
+        ("Which runs used at most ten epochs?", [one("epochs", "<=", "10")], ["Mm1"]),
+        # The model leaves out a condition, or gives a near one.
+        ("Best accuracy with augmentation?", [], []),
+        ("Best accuracy with resnet101?", [one("model", "=", "resnet50")], []),
+        ("Best accuracy with AdamW?", [one("optimizer", "=", "adam")], []),
+        ("Runs with accuracy above 0.8 and val loss under 0.1?", [], ["Mm1"]),
+        ("Best accuracy before 15 April?", [one("date", ">=", "2026-04-15")], ["Mm1"]),
+        ("Best accuracy since 1 April?", [one("date", ">=", "2026-03-01")], []),
+        ("Best accuracy since 11 April and before 25 April?",
+         [one("date", ">=", "2026-04-11")], []),
+        ("Best accuracy since 11 April and before 25 April?",
+         [one("date", ">=", "2026-04-11"), one("date", "<", "2026-04-25")], ["Mm2"]),
+        ("Best accuracy with a learning rate of 0.02?", [one("lr", "=", "0.02")], ["Mm2"]),
+        ("Which learning rate gave the best accuracy?", [], ["Mm1"]),
+        ("What are the best and worst runs by accuracy?", [], []),
+        ("Sort my latest runs by accuracy", [], []),
+        ("Ordena as runs por accuracy", [], ["Mm1", "Mm2", "Mm3", "Mm4"]),
+    ],
+)  # fmt: skip
+def test_only_what_the_question_says(
+    question: str, where: list, names: list[str], models: Runs
+) -> None:
+    assert rows(question, models, where=where) == names
+
+
+def test_the_words_of_a_measure_are_no_state(models: Runs) -> None:
+    for question in ("Which run has the fewest failed grasps?", "Lowest failed grasps?"):
+        assert rows(question, models, measure="failed_grasps", order="lowest") == ["Mm1"]
+
+
+def test_states_that_the_model_leaves_out(models: Runs) -> None:
+    asked = {"measure": "none", "order": "none"}
+    assert rows("Which runs are still running?", models, **asked) == ["Mm6"]
+    assert len(rows("How many runs finished?", models)) == 4
+    assert len(rows("Which runs worked?", models, **asked)) == 4
+
+
+def test_two_ends_and_a_word_of_speed(dated: Runs) -> None:
+    asked = {"measure": "latency_ms", "order": "lowest"}
+    assert rows("What are the fastest and slowest runs?", dated, **asked) == []
+    assert rows("Average latency of the slow runs?", dated, **asked) == []
+    text = answer("What was the score of my fastest run?", dated, **asked, show=["score"])
+    assert "**60** [[chk:experiment/r3:0000]]. It has score **0.6**." in text
+
+
+def test_a_limit_without_a_measure(models: Runs) -> None:
+    for question in ("Which runs used at least 20 epochs?", "Que runs têm pelo menos 20 epochs?"):
+        where = [one("epochs", ">=", "20")]
+        names = rows(question, models, measure="none", order="none", where=where)
+        assert sorted(names) == ["Mm2", "Mm3"]
+
+
+def test_an_abbreviation_is_not_read_into_other_words() -> None:
+    runs = make_runs({"name": "Aa1", "ATE": 0.3, "WER": 9}, {"name": "Bb2", "ATE": 0.2, "WER": 8})
+    assert rows("Best ATE after ten epochs?", runs, measure="ATE", order="lowest") == []
+    assert rows("Best WER without external rescoring?", runs, measure="WER", order="lowest") == []
+
+
+def test_many_values_of_one_run_are_shown_or_said() -> None:
+    names = [f"val{letter}" for letter in "abcdefghijk"]
+    runs = make_runs({"name": "Aa1"} | dict.fromkeys(names, 1), {"name": "Bb2"})
+    asked = read_filter(said(), f"What are {', '.join(names)} of Aa1?", runs)
+    assert len(asked.show) == 8 and len(asked.left_out) == 3
+
+
+@pytest.mark.parametrize("question", ["What is the difference between Falcon and Swift?",
+                                      "Qual é a diferença entre a Falcon e a Swift?"])  # fmt: skip
+def test_two_runs_beside_each_other(question: str, dated: Runs) -> None:
+    asked = read_filter(said(), question, dated)
+    assert len(asked.runs) == 2 and not asked.left_out
+
+
+def test_numbers_and_replies_that_nobody_writes(runs: Runs) -> None:
+    question = "Runs with a score above 1e308 million?"
+    assert read_filter(said(measure="score"), question, runs) is not None
+    assert read_filter("[" * 200_000, question, runs) is None
+
+
+def test_short_and_portuguese_ways_to_say_without_and_with(models: Runs) -> None:
+    without = [one("augmentation", "=", "false")]
+    assert rows("Best accuracy w/o augmentation?", models, where=without) == ["Mm2"]
+    asked = {"measure": "none", "order": "none"}
+    names = rows("Que runs usaram dropout?", models, where=[one("dropout", ">", "0")], **asked)
+    assert sorted(names) == ["Mm1", "Mm3"]
+    assert len(rows("Which runs are done?", models, **asked)) == 4
+
+
+def test_how_long_the_best_run_took(models: Runs) -> None:
+    question = "How long did my run with the best accuracy take?"
+    text = answer(question, models, measure="accuracy", show=["runtime"])
+    assert text.startswith("**Mm1** has the highest accuracy") and "runtime **3600**" in text
+
+
+def test_a_value_and_a_day_are_about_runs(dated: Runs) -> None:
+    assert may_be_about_runs("Best score since 12 March 2026?", dated)
+    assert may_be_about_runs("Highest score on 2026-04-01?", dated)
+    assert not may_be_about_runs("Best score in papers since 2023?", dated)
+
+
+def test_a_condition_does_not_show_values_of_the_same_name() -> None:
+    runs = make_runs(run("Aa1", 0.9, seed=2), run("Bb2", 0.8, seed=1, training={"seed": 2}))
+    asked = read_filter(said(where=[one("seed", "=", "2")]), "Which runs have seed 2?", runs)
+    assert [c.field for c in asked.where] == ["seed"] and asked.show == []
