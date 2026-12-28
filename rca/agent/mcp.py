@@ -235,7 +235,7 @@ class MCPClientManager:
     def _server_parameters(self) -> dict[str, StdioServerParameters]:
         workspace_root = self.settings.workspace_root.resolve()
         filesystem_root = self.settings.filesystem_root.resolve()
-        experiment_db = self.settings.experiment_db_path.resolve()
+        graph_db = self.settings.graph_db_path.resolve()
 
         specs = {
             "filesystem": _ServerSpec(
@@ -244,7 +244,7 @@ class MCPClientManager:
             ),
             "experiments": _ServerSpec(
                 module="rca.mcp_servers.experiments.server",
-                args=(str(experiment_db),),
+                args=(str(graph_db), str(self.settings.chunk_overlap)),
             ),
         }
 

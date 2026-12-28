@@ -5,6 +5,7 @@ import { type ApiLinked, type ApiNotebookItem, type ApiOffer, changeTags, errorT
 import { refreshAfter, refreshNotebook, USED_ANSWER } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { AnswerBubble } from '../chat/AnswerBubble';
+import { toRunsQuery } from '../chat/runsQuery';
 import { displayTitle } from '../chat/suggestions';
 import { isEntry } from '../entries/entries';
 import { EntryItem } from '../entries/EntryItem';
@@ -135,6 +136,7 @@ function SavedAnswer({ item, onOpenSource }: { item: ApiNotebookItem; onOpenSour
         id={`saved-${item.id}`}
         missingPapers={answer.missingPapers}
         namedPaper={answer.namedPaper}
+        runsQuery={toRunsQuery(answer.runsQuery)}
         onCitationClick={onOpenSource}
         outcome={answer.outcome}
         trace={answer.trace ?? null}

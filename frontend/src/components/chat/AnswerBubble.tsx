@@ -1,11 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper } from '../../api/client';
+import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper, type RunsQuery } from '../../api/client';
 import { useShowInNotebook } from '../entries/entries';
 import { UseIn } from '../entries/UseIn';
 import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
 import { type CitedText, citeText, type Note, withReferences } from './citations';
+import { RunsFilter } from './RunsFilter';
 import { QueryTrace } from './QueryTrace';
 import type { Choice } from './SourceChoice';
 import { displayTitle } from './suggestions';
@@ -22,6 +23,9 @@ type AnswerBubbleProps = {
   cutOff?: boolean;
   namedPaper?: NamedPaper | null;
   missingPapers?: string[];
+  runsQuery?: RunsQuery | null;
+  /** Compares the runs again, with what the user changed. */
+  onCompareRuns?: (answerId: string, query: RunsQuery) => Promise<string>;
   trace: Record<string, unknown> | null;
   onCitationClick?: OpenSource;
   /** Set when the passages stand in the panel beside the page: shows them, at one marker or not. */
@@ -219,6 +223,8 @@ export const AnswerBubble = memo(function AnswerBubble({
   cutOff = false,
   namedPaper,
   missingPapers,
+  runsQuery,
+  onCompareRuns,
   trace,
   onCitationClick,
   onShowPassages,
@@ -236,7 +242,12 @@ export const AnswerBubble = memo(function AnswerBubble({
   // An outcome this build does not know (newer server) falls back to the grounded flag too.
   const known = outcome !== undefined && OUTCOMES.includes(outcome);
   const shown = known ? outcome : grounded ? 'answered' : 'unverified';
-  const line = verdict(shown, cited.notes, choice ?? {});
+  const line =
+    runsQuery && shown === 'answered'
+      ? { text: 'Worked out by RCA from the files of your runs, not by the model.', tone: undefined }
+      : verdict(shown, cited.notes, choice ?? {});
+  const nameOf = (runId: string) =>
+    cited.notes.find(({ sourceId }) => sourceId === runId)?.title ?? runId.replace(/^src:[^/]*\//, '');
   // A follow-up as RCA searched for it, so that a wrong reading can be seen.
   const readAs = typeof trace?.read_as === 'string' ? trace.read_as.trim() : '';
   const isAnswer = shown === 'answered' || shown === 'partial' || shown === 'unverified';
@@ -292,6 +303,7 @@ export const AnswerBubble = memo(function AnswerBubble({
       >
         {line ? <p className={line.tone ? `verdict is-${line.tone}` : 'verdict'}>{line.text}</p> : null}
         {readAs ? <p className="answer-read-as">{`Read as: “${readAs}”`}</p> : null}
+        {runsQuery ? <RunsFilter answerId={id} nameOf={nameOf} onCompare={onCompareRuns} query={runsQuery} /> : null}
         {namedPaper?.title ? (
           <p className="answer-named-paper">
             {`“${namedPaper.description}” read as: ${displayTitle(namedPaper.title)}`}

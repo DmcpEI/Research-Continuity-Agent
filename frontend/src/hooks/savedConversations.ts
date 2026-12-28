@@ -1,6 +1,7 @@
 import type { KeptConversation, ConversationChange, AboutWords, Scope } from '../api/client';
 import { ANSWER_LENGTHS } from '../components/chat/answerLength';
 import { MAX_AROUND, MAX_SELECTED } from '../components/chat/aboutWords';
+import { toRunsQuery } from '../components/chat/runsQuery';
 import type { Message, MessagesByConversation } from './useChat';
 import type { Conversation, State } from './useConversations';
 
@@ -67,6 +68,7 @@ export function toMessages(value: unknown): Message[] {
         sourceIds: toChoice(message.sourceIds),
         scope: toChoice(message.sourceIds) ? undefined : toScope(message.scope), // never both: the server refuses that
         about: toAbout(message.about),
+        runsQuery: toRunsQuery(message.runsQuery),
         timestamp: new Date(message.timestamp),
       };
     });

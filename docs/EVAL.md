@@ -140,6 +140,7 @@ One line each, with a link to the section that says how it was measured.
 | A paper named informally, "the VLM survey" (#20, 2026-12-15) | the named paper gets the last of the top-5 slots when missing: test retrieval `27/28` → `28/28` and answerable refused `2/28` → `1/28` at 25 papers; `cross-004` is now answered but credits another scene-graph paper's work to SGVL, so answered with the expected citation stays `26/28`. No change at 2,500 papers, where the named survey is not among the first 200 candidates | [A paper named informally](#a-paper-named-informally-step-20) |
 | The words marked in a cited passage, for 4,393 statements of saved answers (2026-12-25) | shipped: marks with none of the statement's exact numbers (decimals, percentages, three digits or more) although the passage has them `105` → `6` of 675; marks that give another value `13` → `1`, a table with 0.126 for the statement's 12.6%; statements without a number keep their mark in 97%. The bar was set on all numbers, also "3D" and "13 languages": `179` → `108` of 1,225, so 9% and not the 5% aimed for. Of 100 changed marks of statements with a number, read by eye, three were worse than before; the 24 marks that changed again after a review were read too. Checked by the assistant, not by a person; a mark shows where the words are, not that the statement is right | Step 63a in the [changelog](../CHANGELOG.md) |
 | Answers from notes in two languages: what they cite, and right ones refused (2026-12-28) | shipped: on 24 held-out questions the evidence is cited `17` → `24`, right answers refused `4` → `0`; none of 101 supported paper sentences moved | [Citations point to the right passage](#citations-point-to-the-right-passage-step-66c) |
+| Questions about the user's experiment runs, compared by code (2026-12-28) | shipped: right run and right number on 20 held-out questions `9` → `19`, in Tasks `8/8`; median answer `5.8` → `2.5` s; none of 177 other questions taken over | [Questions about experiment runs](#questions-about-experiment-runs-step-68) |
 | Retrieval regression gate in CI | fails the build when any fixture question ranks worse | [CI Retrieval Gate](#ci-retrieval-gate) |
 | Asking only chosen papers (2026-12-26) | shipped: 442 QASPER questions, evidence in the context for `311` with the paper chosen, `264` with it named in the question, `225` with five chosen, `110` over the whole library; no passage from outside the choice; questions the papers do not answer refused `53/54` | [Asking only chosen papers](#asking-only-chosen-papers-step-64) |
 
@@ -3008,6 +3009,37 @@ A question in Portuguese about an English paper is still refused in 3 of 8 cases
 the paper is recognised as named.
 
 Reproduce: `uv run python eval/run_notes.py --split dev --library /tmp/notes-lib --papers DIR` (a folder of its own).
+
+## Questions about experiment runs (step 68)
+"Which run was the fastest?" was answered by the model from the text of the files. Two fictional projects of nine
+runs each (JSON with metrics, and nested YAML of another field), beside four papers, with 20 questions each, some
+in Portuguese and some that no run answers or that are about a paper. All 40 were written, with their answers,
+before any code (`eval/runs_questions.json`, sha256 `e8973115d665794e`). The first set was used while building; the second
+was asked once at the end, and nothing was chosen on it before that.
+
+| 20 held-out questions, `qwen3.5:4b` | Before | After |
+|---|---|---|
+| **Right run and right number** | 9 | 19 |
+| Seconds for an answer, median | 5.8 | 2.5 |
+| The same kind of question in Tasks, 8 of them | none: it saw no runs | 8 |
+
+- One answer before counts as right by reading (it says that no run has a perplexity, and names the runs), so 10.
+- The one miss after was a bug: the name "run-03" was taken for a learning rate. It is fixed, and both sets are
+  20 of 20 since; that is no longer a held-out result.
+- Before, the fastest run was "13 minutes" with one of 12 beside it and one of 1 not seen, 0.781 was listed as above 0.79, and
+  the mean of 0.833 and 0.839 was 0.846.
+- **Nothing else is taken over:** 177 questions about papers and notes (48 of them from the two notebooks of step 66c),
+  with each set of runs in the library. 6 of them reach the model, and all 6 are left to the search.
+- Numbers: 300 random sets of runs, compared again by a second calculation, are equal
+  (`tests/unit/test_runs.py`), and the expected answers of 11 questions are worked out again from the files.
+
+**Known limits.** The model still chooses the value: asked for "grasp success" in a library where no run has it, it took
+mAP50. The answer now says "Your question does not name mAP50: RCA took it as the value you meant", but a value that
+shares a word with the question gets no such line, and neither does a condition that no run has ("on unseen mugs"). "Looked for"
+shows both cases. Answers about runs are in English, also for a question in Portuguese. The questions were written by the one who
+wrote the code.
+
+Reproduce: `uv run python eval/run_runs.py --split dev --library /tmp/runs-lib --papers DIR --output /tmp/runs.json`
 
 ## Open questions offered again (step 72b)
 

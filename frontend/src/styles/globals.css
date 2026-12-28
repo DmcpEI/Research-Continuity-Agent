@@ -672,6 +672,72 @@ input {
   color: var(--danger);
 }
 
+.runs-filter {
+  margin: 0 0 var(--s-3);
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.runs-filter > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-1);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.runs-filter > form {
+  margin-top: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--raised);
+}
+
+.runs-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  min-height: 32px;
+}
+
+.runs-filter-row .quiet-select {
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 0;
+}
+
+.runs-filter-row select {
+  field-sizing: content; /* as wide as what is chosen, not as the longest name */
+  max-width: 100%;
+  color: var(--text);
+}
+
+.runs-filter-row select:hover,
+.runs-filter-row .text-button:hover,
+.runs-filter-row .icon-button:hover {
+  background: var(--bg);
+}
+
+.runs-filter-row input[type='text'] {
+  flex: 0 1 160px;
+  min-width: 80px;
+  min-height: 28px;
+  padding: 0 var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.runs-filter-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
 .answer-prose {
   color: var(--text);
   font-size: var(--fs-read);

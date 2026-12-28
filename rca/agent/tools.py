@@ -14,6 +14,9 @@ from rca.agent.contracts import ToolCallStatus, ToolCallTrace
 from rca.agent.mcp import MCPClientManager
 from rca.config.settings import Settings, get_settings
 from rca.flows.retrieve_flow import RetrieveFlow
+from rca.flows.runs_flow import ask_filter, with_run_tags, write_answer
+from rca.llm.client import LLMClient
+from rca.retrieval.runs import Runs
 
 # About one chunk; keeps five results within a small model's context across a few tool turns.
 # A table shown with its column names may be longer, up to table_rows.MAX_SHOWN.
@@ -77,6 +80,37 @@ def _as_knowledge_base_id(path: Any) -> str | None:
     return candidate[:MAX_ECHOED_ID]
 
 
+COMPARE_RUNS = "compare_runs"
+RUN_TOOLS = frozenset({COMPARE_RUNS, "list_runs", "get_run"})
+
+
+def _compare_runs_tool(runs: Runs) -> dict[str, Any]:
+    names = ", ".join(run.name for run in runs.runs[:40])
+    more = f" and {len(runs.runs) - 40} more" if len(runs.runs) > 40 else ""
+    return {
+        "type": "function",
+        "function": {
+            "name": COMPARE_RUNS,
+            "description": (
+                "Answers a question about the user's own experiment runs: the best or fastest or "
+                "latest run, a ranking, a difference, an average, how many. The numbers are "
+                "worked out from the files, so report them as given and keep the [[...]] tags. "
+                f"The user's runs are: {names}{more}."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "The question about the runs, in the user's own words",
+                    }
+                },
+                "required": ["question"],
+            },
+        },
+    }
+
+
 class ToolRegistry:
     """Unified tool registry: native knowledge base + MCP tools."""
 
@@ -86,8 +120,13 @@ class ToolRegistry:
         knowledge_base_search: Callable[[str, int], str] | None = None,
         mcp_manager: MCPClientManager | None = None,
         retrieve_flow: RetrieveFlow | None = None,
+        llm: Callable[[], LLMClient] | None = None,
     ) -> None:
+        """`llm`: the model that reads what a question asks of the runs; without it they can be
+        listed and read, not compared."""
         self.settings = settings or get_settings()
+        self._llm = llm
+        self._graph_store = getattr(retrieve_flow, "graph_store", None)
         if knowledge_base_search is not None and retrieve_flow is not None:
             raise ValueError("Pass knowledge_base_search or retrieve_flow, not both")
         if knowledge_base_search is None:
@@ -106,7 +145,34 @@ class ToolRegistry:
 
     def ollama_tool_definitions(self) -> list[dict[str, Any]]:
         self._ensure_mcp_tools_loaded()
-        return list(self._tools.values())
+        runs = self._runs()
+        return [*self._tools.values(), *([_compare_runs_tool(runs)] if runs else [])]
+
+    def _runs(self) -> Runs | None:
+        """The runs of the library as it is now; None when there is nothing to compare."""
+        if self._llm is None or self._graph_store is None:
+            return None
+        stored = self._graph_store.experiment_passages()
+        runs = Runs(stored, self.settings.chunk_overlap) if stored else None
+        return runs if runs and runs.runs else None
+
+    def cite_runs(self, answer: str) -> str:
+        """The answer with a citation at each run it names."""
+        runs = self._runs()
+        return with_run_tags(answer, runs) if runs else answer
+
+    def _compare_runs(self, question: str) -> str:
+        """The answer of Ask (rca/flows/runs_flow.py): code does the comparing."""
+        runs = self._runs()
+        if runs is None or self._llm is None:
+            return "There are no experiment runs in the library."
+        asked, _ = ask_filter(self._llm(), question, runs)
+        if asked is None:
+            return (
+                "This is not something the runs can be compared by. "
+                "Use list_runs or get_run to read them."
+            )
+        return write_answer(runs.compare(asked), runs, question)[0]
 
     def call(self, tool_name: str, arguments: dict[str, Any]) -> ToolCallTrace:
         self._ensure_mcp_tools_loaded()
@@ -147,6 +213,8 @@ class ToolRegistry:
                 )
 
         handler = self._handlers.get(tool_name)
+        if tool_name == COMPARE_RUNS:
+            handler = self._compare_runs
         if handler is None:
             return ToolCallTrace(
                 tool_name=tool_name,

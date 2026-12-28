@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 
 from rca.agent.contracts import AgentResult, AgentTrace, StopReason, ToolCallTrace
-from rca.agent.tools import ToolRegistry
+from rca.agent.tools import RUN_TOOLS, ToolRegistry
 from rca.config.settings import Settings, get_settings
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.llm.client import ChatMessage, EchoLLMClient, LLMClient, stopped_at_length
@@ -21,12 +21,13 @@ SYSTEM_PROMPT = """You are RCA — a research continuity agent with access to to
 You can:
 - search the research knowledge base through a native adapter
 - read and search files through MCP filesystem tools
-- inspect experiment records through MCP experiments tools
+- compare the user's own experiment runs, and list and read them through MCP experiments tools
 
 Rules:
 - For research questions, search the knowledge base before answering
 - Use filesystem tools for local file inspection and text search
-- Use experiment tools only for existing run inspection in this v1
+- For the user's own runs or experiments, use compare_runs, list_runs or get_run; never take a run or its numbers from a paper, and never compare numbers yourself
+- Keep the [[...]] tag of each run you name, exactly as given
 - When using knowledge-base evidence, cite each passage with its cite_as tag, exactly as given
 - Source IDs (src:..., chk:...) are citations, not files; never pass them to filesystem tools
 - If tools do not provide enough evidence, say so clearly instead of guessing
@@ -52,7 +53,9 @@ class AgentLoop:
         self.settings = settings or get_settings()
         if registry is not None and retrieve_flow is not None:
             raise ValueError("Pass registry or retrieve_flow, not both")
-        self.registry = registry or ToolRegistry(self.settings, retrieve_flow=retrieve_flow)
+        self.registry = registry or ToolRegistry(
+            self.settings, retrieve_flow=retrieve_flow, llm=lambda: self.llm
+        )
 
         if llm_client is not None:
             self.llm = llm_client
@@ -106,6 +109,8 @@ class AgentLoop:
                         self._note_cut_off(response.raw, trace)
                     trace.total_latency_ms = (perf_counter() - started_total) * 1000.0
                     answer = content or "I could not produce an answer from the available evidence."
+                    if any(call.tool_name in RUN_TOOLS for call in trace.tool_calls):
+                        answer = self.registry.cite_runs(answer)
                     return AgentResult(query=query, answer=answer, trace=trace)
 
                 assistant_message = {

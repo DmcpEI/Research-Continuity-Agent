@@ -1,0 +1,16 @@
+name: run-05
+state: finished
+started: 2026-03-09
+config:
+  model: large-encoder
+  learning_rate: 2e-5
+  batch_size: 8
+  seed: 2
+results:
+  dev:
+    f1: 0.847
+    accuracy: 0.884
+  test:
+    f1: 0.839
+    accuracy: 0.88
+  train_minutes: 61

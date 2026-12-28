@@ -1,0 +1,16 @@
+{
+  "name": "Falcon",
+  "status": "complete",
+  "date": "2026-10-05",
+  "metrics": {
+    "grasp_success": 0.86,
+    "latency_ms": 220,
+    "collisions": 4
+  },
+  "metadata": {
+    "split": "unseen_mugs",
+    "camera": "wrist",
+    "seed": 1,
+    "trials": 50
+  }
+}

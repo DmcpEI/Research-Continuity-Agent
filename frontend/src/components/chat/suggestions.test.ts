@@ -44,7 +44,14 @@ describe('displayTitle', () => {
 });
 
 describe('chatSuggestions', () => {
-  it('asks only about papers, not about notes or experiment runs', () => {
+  it('asks about runs only when there are some (step 68)', () => {
+    const run = { ...source('src:experiment/a', 'Kite'), kind: 'experiment' };
+    expect(chatSuggestions([run])).toEqual(['Which of my experiments failed, and why?']);
+    expect(agentExamples([run])[0]).toBe('List my experiment runs, and say which one is the latest.');
+    expect(agentExamples([])).toHaveLength(1);
+  });
+
+  it('asks only about papers by name, not about notes', () => {
     const note = { ...source('src:note/a', 'Lab meeting'), kind: 'note' };
     expect(chatSuggestions([note, source('src:pdf/f', 'JamPacker')])).toEqual([
       'What problem does “JamPacker” address, and how?',

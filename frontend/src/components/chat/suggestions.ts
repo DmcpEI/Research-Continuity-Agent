@@ -37,18 +37,23 @@ function pickTitles(sources: ApiSourceSummary[], count: number): string[] {
   return (readable.length > 0 ? readable : titles).slice(0, count);
 }
 
+const hasRuns = (sources: ApiSourceSummary[]) => sources.some(({ kind }) => kind === 'experiment');
+
 // Questions RCA can answer from this library (checked live: answered with citations).
 export function chatSuggestions(sources: ApiSourceSummary[]): string[] {
-  return pickTitles(sources, 3).map((title) => `What problem does “${title}” address, and how?`);
+  return [
+    ...pickTitles(sources, 3).map((title) => `What problem does “${title}” address, and how?`),
+    ...(hasRuns(sources) ? ['Which of my experiments failed, and why?'] : []),
+  ];
 }
 
-// One knowledge-base task from the library plus one that works on any setup. Not the recorded runs:
-// Tasks does not see the experiments added in the Library (PLAN step 68).
+// One knowledge-base task from the library, one on its experiment runs, and one for any setup.
 export function agentExamples(sources: ApiSourceSummary[]): string[] {
   return [
     ...pickTitles(sources, 1).map(
       (title) => `Search the knowledge base for “${title}” and say in one sentence what it is about.`,
     ),
+    ...(hasRuns(sources) ? ['List my experiment runs, and say which one is the latest.'] : []),
     'List the files in the workspace folder.',
   ];
 }

@@ -57,6 +57,7 @@ def test_task_file_is_consistent_with_fixture_and_tools() -> None:
         "read_text_file",
         "search_text",
         "list_runs",
+        "compare_runs",
         "get_run",
     }
     ids = [task["id"] for task in spec["tasks"]]
@@ -140,7 +141,7 @@ def test_sandbox_settings_point_mcp_servers_at_the_sandbox(tmp_path) -> None:
 
     assert settings.agent_model == "qwen3.5:9b"
     assert str((tmp_path / "files").resolve()) in params["filesystem"].args
-    assert str((tmp_path / "experiments.sqlite3").resolve()) in params["experiments"].args
+    assert str((tmp_path / "runs.sqlite3").resolve()) in params["experiments"].args
 
 
 def test_fixture_and_seed_data_match_task_expectations() -> None:

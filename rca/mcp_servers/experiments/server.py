@@ -1,281 +1,135 @@
-"""Demo experiment server backed by SQLite."""
+"""The experiment runs of the library, read-only, as MCP tools.
+
+The same runs as in Ask (rca/retrieval/runs.py). Comparing them is a tool of the agent itself
+(rca/agent/tools.py), as it asks the model what the question means.
+"""
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from datetime import UTC, datetime
+from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
-from typing import Any, Literal, cast
-from uuid import uuid4
 
 import mcp.server.stdio
 import mcp.types as types
 from mcp.server import Server
-from pydantic import BaseModel, Field
+
+from rca.flows.runs_flow import write_answer
+from rca.retrieval.runs import Run, RunQuery, Runs, shown
+from rca.store.graph_store import read_experiment_passages
+
+NO_RUNS = "There are no experiment runs in the library. Runs are JSON or YAML files added there."
+_MOST_LISTED = 100
+
+TOOLS = [
+    types.Tool(
+        name="list_runs",
+        description=(
+            "The user's own experiment runs: name, status and date of each, newest first, and "
+            "the names of their values (metrics and settings)."
+        ),
+        inputSchema={"type": "object", "properties": {}},
+    ),
+    types.Tool(
+        name="get_run",
+        description="Every value of one experiment run: status, metrics, settings, error",
+        inputSchema={
+            "type": "object",
+            "properties": {"name": {"type": "string", "description": "the run's name or ID"}},
+            "required": ["name"],
+        },
+    ),
+]
 
 
-class ExperimentRecord(BaseModel):
-    run_id: str
-    name: str
-    status: Literal["pending", "running", "complete", "failed"]
-    metrics: dict[str, float] = Field(default_factory=dict)
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime
+class RunTools:
+    """The tools, on the library as it is at each call."""
 
+    def __init__(self, graph_db: str | Path, overlap: int = 150) -> None:
+        self.graph_db = Path(graph_db)
+        self.overlap = overlap
 
-class ExperimentServer:
-    """Persist experiment runs in a local SQLite database."""
-
-    def __init__(self, db_path: str | Path) -> None:
-        self.db_path = Path(db_path)
-        self.schema_path = Path(__file__).with_name("schema.sql")
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.create_schema()
-
-    def connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.db_path)
-        connection.row_factory = sqlite3.Row
-        return connection
-
-    def create_schema(self) -> None:
-        with self.connect() as connection:
-            connection.executescript(self.schema_path.read_text(encoding="utf-8"))
-
-    def record_run(
-        self,
-        name: str,
-        status: str = "pending",
-        metrics: dict[str, float] | None = None,
-        metadata: dict[str, Any] | None = None,
-        run_id: str | None = None,
-    ) -> ExperimentRecord:
-        record = ExperimentRecord(
-            run_id=run_id or uuid4().hex,
-            name=name,
-            status=self._normalize_status(status),
-            metrics=metrics or {},
-            metadata=metadata or {},
-            created_at=datetime.now(UTC),
-        )
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO experiments (run_id, name, status, metrics, metadata, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    record.run_id,
-                    record.name,
-                    record.status,
-                    json.dumps(record.metrics, sort_keys=True),
-                    json.dumps(record.metadata, sort_keys=True),
-                    record.created_at.isoformat(),
-                ),
-            )
-        return record
-
-    def list_runs(self, limit: int = 20) -> list[ExperimentRecord]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT run_id, name, status, metrics, metadata, created_at
-                FROM experiments
-                ORDER BY created_at DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        return [
-            ExperimentRecord.model_validate(
-                {
-                    "run_id": row["run_id"],
-                    "name": row["name"],
-                    "status": row["status"],
-                    "metrics": json.loads(row["metrics"]),
-                    "metadata": json.loads(row["metadata"]),
-                    "created_at": row["created_at"],
-                }
-            )
-            for row in rows
-        ]
-
-    def update_run(
-        self,
-        run_id: str,
-        status: str | None = None,
-        metrics: dict[str, float] | None = None,
-        metadata: dict[str, Any] | None = None,
-    ) -> ExperimentRecord:
-        """Update an existing experiment run."""
-        # First fetch the existing record
-        existing = self.get_run(run_id)
-        if existing is None:
-            raise ValueError(f"No experiment found with run_id: {run_id}")
-
-        # Merge — only overwrite fields that were explicitly passed
-        new_status = self._normalize_status(status) if status is not None else existing.status
-        new_metrics = {**existing.metrics, **(metrics or {})}
-        new_metadata = {**existing.metadata, **(metadata or {})}
-        updated_at = datetime.now(UTC).isoformat()
-
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE experiments
-                SET status = ?, metrics = ?, metadata = ?, updated_at = ?
-                WHERE run_id = ?
-                """,
-                (
-                    new_status,
-                    json.dumps(new_metrics, sort_keys=True),
-                    json.dumps(new_metadata, sort_keys=True),
-                    updated_at,
-                    run_id,
-                ),
-            )
-
-        # Return the updated record
-        return self.get_run(run_id)
-
-    def get_run(self, run_id: str) -> ExperimentRecord | None:
-        """Fetch a single experiment by run_id."""
-        with self.connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM experiments WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-
-        if row is None:
-            return None
-
-        return ExperimentRecord.model_validate(
-            {
-                "run_id": row["run_id"],
-                "name": row["name"],
-                "status": row["status"],
-                "metrics": json.loads(row["metrics"]),
-                "metadata": json.loads(row["metadata"]),
-                "created_at": row["created_at"],
-            }
-        )
+    def runs(self) -> Runs:
+        if not self.graph_db.exists():
+            return Runs({})
+        address = f"{self.graph_db.resolve().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(address, uri=True)) as connection:
+            return Runs(read_experiment_passages(connection), self.overlap)
 
     @staticmethod
-    def _normalize_status(status: str) -> Literal["pending", "running", "complete", "failed"]:
-        normalized = "complete" if status == "completed" else status
-        allowed = {"pending", "running", "complete", "failed"}
-        if normalized not in allowed:
-            raise ValueError(f"Unsupported experiment status: {status}")
-        return cast(Literal["pending", "running", "complete", "failed"], normalized)
+    def _run_named(runs: Runs, name: str) -> list[Run]:
+        wanted = name.strip().removeprefix("[[").removesuffix("]]").casefold()
+        found = [
+            run
+            for run in runs.runs
+            if wanted
+            in (
+                run.name.casefold(),
+                run.title.casefold(),
+                run.id,
+                run.id.rpartition("/")[2],
+                runs.passage_with(run, None)[0],
+            )
+        ]
+        if not found:
+            known = ", ".join(run.name for run in runs.runs[:_MOST_LISTED])
+            raise ValueError(f"there is no run named {name[:200]!r}. The runs are: {known}")
+        return found
+
+    def list_runs(self) -> str:
+        runs = self.runs()
+        if not runs.runs:
+            return NO_RUNS
+        lines = [f"{len(runs.runs)} runs, newest first (name | status | date | cite_as):"]
+        for run in runs.runs[:_MOST_LISTED]:
+            tag = f"[[{runs.passage_with(run, None)[0]}]]"
+            lines.append(f"{run.name} | {run.state} | {run.date or 'no date'} | {tag}")
+        if len(runs.runs) > _MOST_LISTED:
+            lines.append(f"... and {len(runs.runs) - _MOST_LISTED} more")
+        measures = runs.measures
+        lines.append(f"Numbers they have: {', '.join(measures) or 'none'}")
+        for name, values in runs.fields.items():
+            if name not in measures and name not in ("name", "title"):
+                some = ", ".join(shown(value)[:60] for value in values[:6])
+                lines.append(f"{name}: {some}{', ...' if len(values) > 6 else ''}")
+        return "\n".join(lines)
+
+    def get_run(self, name: str) -> str:
+        runs = self.runs()
+        if not runs.runs:
+            return NO_RUNS
+        query = RunQuery(kind="list", runs=[run.id for run in self._run_named(runs, name)])
+        return write_answer(runs.compare(query), runs)[0]
 
 
-# --- MCP Server setup ---
-
-
-def make_server(db_path: str) -> Server:
-    exp = ExperimentServer(db_path)
+def make_server(graph_db: str | Path, overlap: int = 150) -> Server:
+    tools = RunTools(graph_db, overlap)
+    handlers: dict[str, Callable[..., str]] = {
+        "list_runs": tools.list_runs,
+        "get_run": tools.get_run,
+    }
     server = Server("experiments")
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
-        return [
-            types.Tool(
-                name="record_run",
-                description="Record a new experiment run with name, status, metrics, and metadata",
-                inputSchema={
-                    "type": "object",
-                    "properties": {
-                        "name": {"type": "string"},
-                        "status": {
-                            "type": "string",
-                            "enum": ["pending", "running", "complete", "failed"],
-                            "default": "pending",
-                        },
-                        "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
-                        "metadata": {"type": "object", "additionalProperties": True},
-                    },
-                    "required": ["name"],
-                },
-            ),
-            types.Tool(
-                name="list_runs",
-                description="List recent experiment runs, optionally limited by a count",
-                inputSchema={
-                    "type": "object",
-                    "properties": {
-                        "limit": {"type": "integer", "default": 20},
-                    },
-                },
-            ),
-            types.Tool(
-                name="update_run",
-                description="Update an existing experiment run's status, metrics, or metadata",
-                inputSchema={
-                    "type": "object",
-                    "properties": {
-                        "run_id": {"type": "string"},
-                        "status": {
-                            "type": "string",
-                            "enum": ["pending", "running", "complete", "failed"],
-                        },
-                        "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
-                        "metadata": {"type": "object", "additionalProperties": True},
-                    },
-                    "required": ["run_id"],
-                },
-            ),
-            types.Tool(
-                name="get_run",
-                description="Fetch a single experiment run by its run_id",
-                inputSchema={
-                    "type": "object",
-                    "properties": {
-                        "run_id": {"type": "string"},
-                    },
-                    "required": ["run_id"],
-                },
-            ),
-        ]
+        return TOOLS
 
     @server.call_tool()
     async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
+        if name not in handlers:
+            return [types.TextContent(type="text", text=f"Unknown tool: {name}")]
         try:
-            if name == "record_run":
-                result = exp.record_run(**arguments)
-                text = f"Run recorded: {result.run_id}"
-            elif name == "list_runs":
-                runs = exp.list_runs(limit=arguments.get("limit", 20))
-                text = (
-                    "\n".join(f"{r.run_id} | {r.name} | {r.status} | {r.created_at}" for r in runs)
-                    or "No runs found."
-                )
-            elif name == "update_run":
-                result = exp.update_run(**arguments)
-                text = f"Run updated: {result.run_id}"
-            elif name == "get_run":
-                result = exp.get_run(arguments["run_id"])
-                if result is None:
-                    text = "No run found with that run_id."
-                else:
-                    text = (
-                        f"Run ID: {result.run_id}\n"
-                        f"Name: {result.name}\n"
-                        f"Status: {result.status}\n"
-                        f"Metrics: {json.dumps(result.metrics, indent=2)}\n"
-                        f"Metadata: {json.dumps(result.metadata, indent=2)}\n"
-                        f"Created At: {result.created_at}"
-                    )
-            else:
-                text = f"Unknown tool: {name}"
-        except (ValueError, Exception) as e:
-            text = f"Error: {e}"
+            text = handlers[name](**arguments)
+        except Exception as error:
+            text = f"Error: {error}"
         return [types.TextContent(type="text", text=text)]
 
     return server
 
 
-async def main(db_path: str) -> None:
-    server = make_server(db_path)
+async def main(graph_db: str, overlap: int) -> None:
+    server = make_server(graph_db, overlap)
     async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
@@ -284,5 +138,5 @@ if __name__ == "__main__":
     import asyncio
     import sys
 
-    db_path = sys.argv[1] if len(sys.argv) > 1 else ".rca/experiments.sqlite3"
-    asyncio.run(main(db_path))
+    graph_db = sys.argv[1] if len(sys.argv) > 1 else ".rca/graph.sqlite3"
+    asyncio.run(main(graph_db, int(sys.argv[2]) if len(sys.argv) > 2 else 150))

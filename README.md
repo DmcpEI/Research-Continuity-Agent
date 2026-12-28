@@ -16,6 +16,8 @@ The Notebook has all of that in one place, with the answers you saved: search it
 
 Your own questions, ideas and decisions are written down there too, each with a status and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. A question RCA could not answer can be kept as open: when you add a paper, note or experiment that may answer it, RCA says so and you can ask again.
 
+Ask about your experiment runs, "which run was best on the unseen mugs?", and RCA compares the numbers in their files itself. Above the answer it says what it looked for, and "Change" corrects it when that is not what you meant.
+
 Earlier questions are in the sidebar: "Find" looks through what you asked and what was answered, and each can have a name of your own.
 
 <sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) (CC BY 4.0), one of the demo papers.</sub>
@@ -125,7 +127,8 @@ flowchart TD
 - **Ingest.** PDFs, notes, experiment files and git repos become a source node plus ~1,200-character chunks in SQLite (with an FTS5 index) and Chroma. Re-ingest is idempotent: file and content hashes resolve the same source, and every revision is recorded.
 - **Retrieve.** A follow-up ("What are its limits?") is first written out with the conversation, and the answer shows how it was read. Query-type-aware rewrite (skipped for named papers), FTS5/BM25 and dense search merged by node, expansion to parent sources, then a cross-encoder rerank. When the 5th hit would repeat a paper already shown, that slot goes to the best-ranked unseen paper above a rerank floor. A question about one named paper reads only that paper's passages. One of them is picked by the names in the question, to reach table rows, and table rows are shown with their column names.
 - **Answer.** The model sees each chunk's full text in numbered blocks and must cite them (`[[2]]`); the numbers become the chunks' ids before anything reads the answer. It is not called at all when the best rerank score is below a threshold calibrated on the dev split, unless the question is about one named paper that was found. A reply that hedges goes to a facts check (a second call that lists what it actually answers); nothing means RCA declines. Every answer carries an outcome (`answered`, `partial` when the cited reply says part of what was asked is not in the papers, `unverified`, `not_found`, `conversational`) and a per-stage trace.
-- **Agent.** A separate multi-turn tool loop with knowledge-base search and read-only MCP tools for files and experiment runs. Grounded chat does not go through it.
+- **Experiment runs.** "Which run has the best F1?" is worked out in Python from the experiment files: the model only turns the question into a filter, which stands above the answer and can be changed.
+- **Agent.** A separate multi-turn tool loop with knowledge-base search, the same comparison of runs as Ask, and read-only MCP tools for files and experiment runs. Grounded chat does not go through it.
 - **Why two stores:** Chroma for nearest-neighbour search; SQLite for the document registry, FTS5, provenance and chunk-to-source resolution, with zero infrastructure.
 
 Details: [ARCHITECTURE.md](docs/ARCHITECTURE.md), [DATA_MODEL.md](docs/DATA_MODEL.md).
@@ -199,7 +202,7 @@ The published numbers are the scorecard above: `eval/harness.py --split test` ru
 │   ├── telemetry/              # Run provenance and system readings for eval artifacts
 │   └── mcp_servers/
 │       ├── filesystem/         # MCP server: sandboxed file access and ripgrep search
-│       └── experiments/        # MCP server: experiment run CRUD over SQLite
+│       └── experiments/        # MCP server: the library's experiment runs, read-only
 ├── cli/                        # Entry points: rca-ingest, rca-query, and rca_demo (the Docker demo)
 ├── frontend/                   # React (Vite) app; dist/ is committed
 ├── eval/                       # Golden question set, evaluation harness, and run results

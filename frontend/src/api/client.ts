@@ -36,6 +36,22 @@ export type AnswerOutcome =
 // A description in the question ("the VLM survey") and the title of the stored paper it matched.
 export type NamedPaper = { description: string; title: string };
 
+/** What is asked of the experiment runs. Names of values are those of the files. */
+export type RunsQuery = {
+  kind: 'best' | 'list' | 'compare' | 'average' | 'count';
+  measure: string | null;
+  order: 'highest' | 'lowest' | null;
+  where: { field: string; op: '=' | '!=' | '>' | '>=' | '<' | '<='; value: string }[];
+  runs: string[]; // source IDs; none: all
+  show: string[];
+  unfinished: boolean; // also runs that failed or are still going
+};
+
+export type ApiRuns = {
+  runs: { id: string; name: string }[];
+  fields: { name: string; values: string[]; is_measure: boolean }[];
+};
+
 export type ApiChatResponse = {
   answer: string;
   citations: ApiCitation[];
@@ -45,6 +61,7 @@ export type ApiChatResponse = {
   cut_off?: boolean; // the model stopped at the token limit (absent from older servers)
   named_paper?: NamedPaper | null; // how a description in the question was read (step 54)
   missing_papers?: string[]; // papers the question names that no stored title matches (step 55)
+  runs_query?: RunsQuery | null; // what was asked of the user's runs, when code answered (step 68)
   model?: string;
   trace: Record<string, unknown> | null;
 };
@@ -290,6 +307,20 @@ export type ChatStreamOptions = {
  * the promise resolves with the same payload `/api/chat` returns. Aborting `signal` stops the
  * request; the server then stops at its next step.
  */
+export async function getRuns(): Promise<ApiRuns> {
+  return parseJson<ApiRuns>(await fetch('/api/runs'));
+}
+
+export async function compareRuns(query: RunsQuery, sourceIds?: string[]): Promise<ApiChatResponse> {
+  return parseJson<ApiChatResponse>(
+    await fetch('/api/runs/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, ...(sourceIds ? { source_ids: sourceIds } : {}) }),
+    }),
+  );
+}
+
 export async function sendChat(
   query: string,
   conversationId?: string,

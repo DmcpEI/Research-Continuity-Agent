@@ -66,6 +66,7 @@ from rca.llm.models import (
     tool_refusal_reason,
 )
 from rca.retrieval.own_notes import Scope, kept_passages, paper_of, source_of
+from rca.retrieval.runs import RunQuery, joined, shown
 from rca.store.backup import write_backup
 from rca.store.conversations import (
     ConversationStore,
@@ -307,6 +308,14 @@ class ChatRequest(BaseModel):
         if self.scope is not None and self.source_ids is not None:
             raise ValueError("choose sources, or a scope, not both")
         return self
+
+
+class RunsRequest(BaseModel):
+    query: RunQuery
+    # Those the question was asked of; None: every run.
+    source_ids: list[Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, min_length=1, max_length=2000
+    )
 
 
 def _chosen_kwargs(payload: ChatRequest) -> dict[str, Any]:
@@ -582,7 +591,7 @@ def create_app(
         text = ""
         for chunk_id in store.list_source_chunk_ids(node.id):
             chunk = store.get_node(chunk_id)
-            text = _joined(text, chunk.text or "", cfg.chunk_overlap) if chunk else text
+            text = joined(text, chunk.text or "", cfg.chunk_overlap) if chunk else text
         path = str(node.metadata.get("latest_path") or "").lower()
         return {
             "id": node.id,
@@ -679,6 +688,33 @@ def create_app(
             if getattr(generator, "rewrite_llm", None) is generator.llm:
                 flow.rewrite_llm = flow.llm
         return flow, model
+
+    @router.get("/runs")
+    def list_runs() -> dict[str, Any]:
+        """The experiment runs and their values, to choose from (step 68)."""
+        runs = generator.runs()
+        if runs is None:
+            return {"runs": [], "fields": []}
+        measures = set(runs.measures)
+        return {
+            "runs": [{"id": run.id, "name": run.name} for run in runs.runs],
+            "fields": [
+                {
+                    "name": name,
+                    "values": [shown(value) for value in values[:50]],
+                    "is_measure": name in measures,
+                }
+                for name, values in runs.fields.items()
+            ],
+        }
+
+    @router.post("/runs/compare")
+    def compare_runs(payload: RunsRequest) -> dict[str, Any]:
+        """The answer to what the user asks of the runs, in the shape of /chat; no model."""
+        runs = generator.runs(payload.source_ids)
+        if runs is None:
+            raise HTTPException(status_code=404, detail="These runs are no longer in the library")
+        return _chat_payload(generator.compare_runs(payload.query, runs), "")
 
     @router.post("/chat")
     def chat(payload: ChatRequest) -> dict[str, Any]:
@@ -1592,17 +1628,10 @@ def _chat_payload(result: GeneratedAnswer, model: str) -> dict[str, Any]:
         "cut_off": result.cut_off,
         "named_paper": result.named_paper.model_dump() if result.named_paper else None,
         "missing_papers": result.missing_papers,
+        "runs_query": result.runs_query.model_dump() if result.runs_query else None,
         "active_source_ids": _active_source_ids(result),
         "model": result.trace.model if result.trace and result.trace.model else model,
     }
-
-
-def _joined(text: str, chunk: str, overlap: int) -> str:
-    """A passage added to the text before it, without the words the two share."""
-    for shared in range(min(len(text), len(chunk), overlap), 19, -1):
-        if text.endswith(chunk[:shared]):
-            return text + chunk[shared:]
-    return f"{text}\n\n{chunk}" if text else chunk
 
 
 def _active_source_ids(generated: GeneratedAnswer) -> list[str]:

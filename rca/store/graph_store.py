@@ -46,6 +46,25 @@ class NotesChangedError(RuntimeError):
     """The notes of a paper were changed elsewhere since they were shown."""
 
 
+def read_experiment_passages(
+    connection: sqlite3.Connection,
+) -> dict[str, tuple[str, list[tuple[str, str]]]]:
+    """Title and passages (ID and text, in order) of every experiment, by its source ID."""
+    found: dict[str, tuple[str, list[tuple[str, str]]]] = {}
+    for source_id, title, chunk_id, text in connection.execute(
+        """
+        SELECT n.id, n.title, c.id, c.text
+        FROM nodes AS n
+        JOIN edges AS e ON e.source = n.id AND e.kind = 'contains'
+        JOIN nodes AS c ON c.id = e.target
+        WHERE n.kind = 'experiment'
+        ORDER BY n.id, c.id
+        """
+    ):
+        found.setdefault(source_id, (title, []))[1].append((chunk_id, text or ""))
+    return found
+
+
 class GraphStore:
     """Persist nodes and edges in a local SQLite database."""
 
@@ -498,6 +517,11 @@ class GraphStore:
                 (source_id,),
             ).fetchall()
         return [row["target"] for row in rows]
+
+    def experiment_passages(self) -> dict[str, tuple[str, list[tuple[str, str]]]]:
+        """Title and passages (ID and text, in order) of every experiment, by its source ID."""
+        with self.connect() as connection:
+            return read_experiment_passages(connection)
 
     def delete_source_chunks(self, source_id: str) -> list[str]:
         chunk_ids = self.list_source_chunk_ids(source_id)

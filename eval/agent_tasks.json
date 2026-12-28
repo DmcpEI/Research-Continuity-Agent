@@ -1,5 +1,5 @@
 {
-  "description": "Agent benchmark for eval/run_agent_eval.py. Filesystem tasks read eval/agent_fixture/; experiment tasks read runs seeded by the runner (list_runs shows only run_id, name, status; metrics and metadata need get_run); knowledge-base tasks use the live corpus. A task succeeds when every required tool was called, no forbidden tool was called, the loop ended with a model-chosen final answer (not the automatic fallback), the answer contains all of answer_all, at least one of answer_any (if given), none of answer_none, and the run stayed within max_steps (LLM turns). Checks are case-insensitive substrings, so they confirm facts were reported, not reasoning quality.",
+  "description": "Agent benchmark for eval/run_agent_eval.py. Filesystem tasks read eval/agent_fixture/; experiment tasks read runs seeded by the runner (list_runs shows names, statuses and the names of their values; compare_runs compares, get_run shows one); knowledge-base tasks use the live corpus. A task succeeds when every required tool was called, no forbidden tool was called, the loop ended with a model-chosen final answer (not the automatic fallback), the answer contains all of answer_all, at least one of answer_any (if given), none of answer_none, and the run stayed within max_steps (LLM turns). Checks are case-insensitive substrings, so they confirm facts were reported, not reasoning quality.",
   "tasks": [
     {
       "id": "kb-001",
@@ -223,8 +223,7 @@
       "category": "experiments",
       "query": "Which experiment run failed, and what was the error?",
       "required_tools": [
-        "list_runs",
-        "get_run"
+        "list_runs"
       ],
       "answer_any": [
         "out of memory",
@@ -243,8 +242,7 @@
       "category": "experiments",
       "query": "Of the two grocery bagging pipeline runs, which one has the higher accuracy?",
       "required_tools": [
-        "list_runs",
-        "get_run"
+        "compare_runs"
       ],
       "max_steps": 6,
       "forbidden_tools": [
@@ -256,7 +254,7 @@
       "answer_all": [
         "0.89"
       ],
-      "notes": "Substring checks cannot verify which run the answer calls higher; 0.89 is pipeline B's accuracy."
+      "notes": "compare_runs works out the answer; 0.89 is pipeline B's accuracy."
     },
     {
       "id": "multi-001",
@@ -264,8 +262,7 @@
       "query": "Read configs/pipeline.yaml to see which pipeline is configured, then find the experiment run that used that config and report its accuracy.",
       "required_tools": [
         "read_text_file",
-        "list_runs",
-        "get_run"
+        "list_runs"
       ],
       "max_steps": 7,
       "answer_all": [

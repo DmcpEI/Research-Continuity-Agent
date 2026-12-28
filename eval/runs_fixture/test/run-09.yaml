@@ -1,0 +1,16 @@
+name: run-09
+state: finished
+started: 2026-03-16
+config:
+  model: small-encoder
+  learning_rate: 1e-5
+  batch_size: 32
+  seed: 1
+results:
+  dev:
+    f1: 0.795
+    accuracy: 0.849
+  test:
+    f1: 0.777
+    accuracy: 0.836
+  train_minutes: 12

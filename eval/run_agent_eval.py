@@ -1,7 +1,7 @@
 """Agent benchmark: tool selection, steps, and task success for the multi-turn agent loop.
 
 Each run sandboxes the agent: filesystem tools see a temporary copy of
-eval/agent_fixture/, experiment tools see a freshly seeded experiments DB, and
+eval/agent_fixture/, experiment tools see a library of their own with SEED_RUNS, and
 knowledge-base search uses the live corpus read-only. Writes
 eval/results/agent_eval_<timestamp>.json with per-task traces and provenance,
 even if the run is interrupted ("complete": false). Fixture files and SEED_RUNS
@@ -26,8 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rca.agent.loop import AgentLoop  # noqa: E402
 from rca.config.settings import Settings, get_settings  # noqa: E402
+from rca.contracts.ids import make_chunk_id, make_source_id  # noqa: E402
+from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind  # noqa: E402
 from rca.flows.retrieve_flow import RetrieveFlow  # noqa: E402
-from rca.mcp_servers.experiments.server import ExperimentServer  # noqa: E402
 from rca.store.graph_store import GraphStore  # noqa: E402
 from rca.store.vector_store import VectorStore  # noqa: E402
 from rca.telemetry.provenance import collect_provenance, finish_provenance  # noqa: E402
@@ -184,9 +185,17 @@ def benchmark_fingerprint(tasks_path: Path) -> str:
 
 
 def seed_experiments(db_path: Path) -> None:
-    server = ExperimentServer(db_path)
+    """A library with only these runs, as ingest stores them (short ones: one passage)."""
+    store = GraphStore(db_path)
     for run in SEED_RUNS:
-        server.record_run(**run)
+        text = json.dumps(run, indent=2, sort_keys=True)
+        source_id = make_source_id("experiment", run["run_id"])
+        chunk_id = make_chunk_id(source_id, 0)
+        store.upsert_node(
+            Node(id=source_id, kind=NodeKind.experiment, title=run["name"], text=text)
+        )
+        store.upsert_node(Node(id=chunk_id, kind=NodeKind.chunk, title=run["name"], text=text))
+        store.upsert_edge(Edge(source=source_id, target=chunk_id, kind=EdgeKind.contains))
 
 
 def sandbox_settings(base: Settings, sandbox: Path, model: str | None) -> Settings:
@@ -194,7 +203,7 @@ def sandbox_settings(base: Settings, sandbox: Path, model: str | None) -> Settin
     return base.model_copy(
         update={
             "filesystem_root": sandbox / "files",
-            "experiment_db_path": sandbox / "experiments.sqlite3",
+            "graph_db_path": sandbox / "runs.sqlite3",
             "enable_filesystem_tools": True,
             **({"agent_model": model} if model else {}),
         }
@@ -276,9 +285,9 @@ def main(argv: list[str] | None = None) -> int:
     sandbox = Path(tempfile.mkdtemp(prefix="rca-agent-eval-"))
     try:
         shutil.copytree(FIXTURE_DIR, sandbox / "files")
-        seed_experiments(sandbox / "experiments.sqlite3")
+        seed_experiments(sandbox / "runs.sqlite3")
         settings = sandbox_settings(get_settings(), sandbox, args.model)
-        graph_store = GraphStore(settings.graph_db_path)
+        graph_store = GraphStore(get_settings().graph_db_path)  # the corpus itself
         vector_store = VectorStore(settings.vector_dir, settings.default_collection)
         retrieve = RetrieveFlow(
             settings=settings, graph_store=graph_store, vector_store=vector_store

@@ -1,0 +1,17 @@
+{
+  "name": "Wren",
+  "status": "complete",
+  "date": "2026-10-30",
+  "metrics": {
+    "grasp_success": 0.71,
+    "latency_ms": 64,
+    "collisions": 12
+  },
+  "metadata": {
+    "split": "unseen_mugs",
+    "camera": "overhead",
+    "seed": 1,
+    "trials": 50,
+    "remark": "smallest model"
+  }
+}

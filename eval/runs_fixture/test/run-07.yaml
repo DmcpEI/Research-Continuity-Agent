@@ -1,0 +1,16 @@
+name: run-07
+state: finished
+started: 2026-03-12
+config:
+  model: bag-of-words
+  learning_rate: 0.1
+  batch_size: 64
+  seed: 1
+results:
+  dev:
+    f1: 0.702
+    accuracy: 0.774
+  test:
+    f1: 0.698
+    accuracy: 0.771
+  train_minutes: 1

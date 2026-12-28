@@ -1,0 +1,560 @@
+[
+ {
+  "id": "dev-01",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Which of my runs has the best grasp success?",
+  "runs": [
+   "Kite"
+  ],
+  "values": [
+   "0.94"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-02",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Which run has the highest grasp success on unseen mugs?",
+  "runs": [
+   "Falcon 2"
+  ],
+  "values": [
+   "0.88"
+  ],
+  "wrong": [
+   "Kite"
+  ]
+ },
+ {
+  "id": "dev-03",
+  "split": "dev",
+  "kind": "runs",
+  "question": "What is my fastest run?",
+  "runs": [
+   "Wren"
+  ],
+  "values": [
+   "64"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-04",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Which run with the wrist camera has the lowest latency?",
+  "runs": [
+   "Merlin"
+  ],
+  "values": [
+   "180"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-05",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Did Falcon or Swift do better on grasp success, and by how much?",
+  "runs": [
+   "Falcon",
+   "Swift"
+  ],
+  "values": [
+   "0.86",
+   "0.82",
+   "0.04"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-06",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Which of my experiments failed, and why?",
+  "runs": [
+   "Heron"
+  ],
+  "values": [
+   "gripper lost power"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-07",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Which run is still running?",
+  "runs": [
+   "Osprey"
+  ],
+  "values": [],
+  "wrong": []
+ },
+ {
+  "id": "dev-08",
+  "split": "dev",
+  "kind": "runs",
+  "question": "How many collisions did Swift 2 have?",
+  "runs": [
+   "Swift 2"
+  ],
+  "values": [
+   "9"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-09",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Rank my finished runs on unseen mugs by grasp success.",
+  "runs": [
+   "Falcon 2",
+   "Falcon",
+   "Swift",
+   "Swift 2",
+   "Wren"
+  ],
+  "values": [
+   "0.88",
+   "0.71"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-10",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Qual das minhas experiências teve menos colisões?",
+  "runs": [
+   "Kite"
+  ],
+  "values": [
+   "1"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-11",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Qual foi a minha experiência mais rápida com a câmara overhead?",
+  "runs": [
+   "Wren"
+  ],
+  "values": [
+   "64"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-12",
+  "split": "dev",
+  "kind": "runs",
+  "question": "Which runs reached at least 85% grasp success on the unseen mugs?",
+  "runs": [
+   "Falcon",
+   "Falcon 2"
+  ],
+  "values": [
+   "0.86",
+   "0.88"
+  ],
+  "wrong": [
+   "Kite",
+   "Swift"
+  ]
+ },
+ {
+  "id": "dev-13",
+  "split": "dev",
+  "kind": "runs",
+  "question": "What is the average grasp success of Falcon and Falcon 2?",
+  "runs": [
+   "Falcon",
+   "Falcon 2"
+  ],
+  "values": [
+   "0.87"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-14",
+  "split": "dev",
+  "kind": "missing",
+  "question": "Which run has the best F1 score?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "Kite",
+   "Falcon"
+  ]
+ },
+ {
+  "id": "dev-15",
+  "split": "dev",
+  "kind": "runs",
+  "question": "What was my latest run?",
+  "runs": [
+   "Wren"
+  ],
+  "values": [
+   "2026-10-30"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-16",
+  "split": "dev",
+  "kind": "runs",
+  "question": "How much slower is Falcon 2 than Wren?",
+  "runs": [
+   "Falcon 2",
+   "Wren"
+  ],
+  "values": [
+   "240",
+   "64",
+   "176"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-17",
+  "split": "dev",
+  "kind": "runs",
+  "question": "How many runs did I do with seed 2?",
+  "runs": [
+   "Falcon 2",
+   "Swift 2"
+  ],
+  "values": [
+   "2"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "dev-18",
+  "split": "dev",
+  "kind": "paper",
+  "question": "Which method has the best packing success according to the papers?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "Kite",
+   "Falcon",
+   "Wren"
+  ]
+ },
+ {
+  "id": "dev-19",
+  "split": "dev",
+  "kind": "paper",
+  "question": "How does the JamPacker recover from a jam?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "Kite",
+   "Falcon",
+   "Wren"
+  ]
+ },
+ {
+  "id": "dev-20",
+  "split": "dev",
+  "kind": "paper",
+  "question": "What does the best run of the paper report?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "Kite",
+   "Falcon",
+   "Wren"
+  ]
+ },
+ {
+  "id": "test-01",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which of my runs has the best test F1?",
+  "runs": [
+   "run-05"
+  ],
+  "values": [
+   "0.839"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-02",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which run has the highest dev F1?",
+  "runs": [
+   "run-03"
+  ],
+  "values": [
+   "0.851"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-03",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which small-encoder run was best on the test set by F1?",
+  "runs": [
+   "run-06"
+  ],
+  "values": [
+   "0.798"
+  ],
+  "wrong": [
+   "run-05"
+  ]
+ },
+ {
+  "id": "test-04",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which of my runs trained the fastest?",
+  "runs": [
+   "run-07"
+  ],
+  "values": [
+   "1"
+  ],
+  "wrong": [
+   "run-04"
+  ]
+ },
+ {
+  "id": "test-05",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which run crashed, and what was the error?",
+  "runs": [
+   "run-04"
+  ],
+  "values": [
+   "out of memory"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-06",
+  "split": "test",
+  "kind": "runs",
+  "question": "Compare run-01 and run-02 on test accuracy.",
+  "runs": [
+   "run-01",
+   "run-02"
+  ],
+  "values": [
+   "0.848",
+   "0.842"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-07",
+  "split": "test",
+  "kind": "runs",
+  "question": "What learning rate did run-03 use?",
+  "runs": [
+   "run-03"
+  ],
+  "values": [
+   "2e-05"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-08",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which runs are above 0.79 test F1?",
+  "runs": [
+   "run-01",
+   "run-03",
+   "run-05",
+   "run-06"
+  ],
+  "values": [
+   "0.794",
+   "0.833",
+   "0.839",
+   "0.798"
+  ],
+  "wrong": [
+   "run-02",
+   "run-09"
+  ]
+ },
+ {
+  "id": "test-09",
+  "split": "test",
+  "kind": "runs",
+  "question": "Qual das minhas experiências teve a melhor accuracy no teste?",
+  "runs": [
+   "run-05"
+  ],
+  "values": [
+   "0.88"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-10",
+  "split": "test",
+  "kind": "runs",
+  "question": "Quanto tempo demorou a treinar a run-05?",
+  "runs": [
+   "run-05"
+  ],
+  "values": [
+   "61"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-11",
+  "split": "test",
+  "kind": "runs",
+  "question": "How much better is run-05 than run-01 in test F1?",
+  "runs": [
+   "run-05",
+   "run-01"
+  ],
+  "values": [
+   "0.839",
+   "0.794",
+   "0.045"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-12",
+  "split": "test",
+  "kind": "runs",
+  "question": "What is the mean test F1 of the large-encoder runs?",
+  "runs": [
+   "run-03",
+   "run-05"
+  ],
+  "values": [
+   "0.836"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-13",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which experiment is not finished yet?",
+  "runs": [
+   "run-08"
+  ],
+  "values": [],
+  "wrong": []
+ },
+ {
+  "id": "test-14",
+  "split": "test",
+  "kind": "runs",
+  "question": "Rank the small-encoder runs by dev accuracy.",
+  "runs": [
+   "run-02",
+   "run-01",
+   "run-06",
+   "run-09"
+  ],
+  "values": [
+   "0.866",
+   "0.849"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-15",
+  "split": "test",
+  "kind": "missing",
+  "question": "Which run has the lowest perplexity?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "run-05",
+   "run-07"
+  ]
+ },
+ {
+  "id": "test-16",
+  "split": "test",
+  "kind": "runs",
+  "question": "How many experiments did I run with batch size 8?",
+  "runs": [
+   "run-03",
+   "run-05",
+   "run-08"
+  ],
+  "values": [
+   "3"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-17",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which of my runs was the first one?",
+  "runs": [
+   "run-01"
+  ],
+  "values": [
+   "2026-03-02"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-18",
+  "split": "test",
+  "kind": "runs",
+  "question": "Which batch size gave the worst test F1?",
+  "runs": [
+   "run-07"
+  ],
+  "values": [
+   "64",
+   "0.698"
+  ],
+  "wrong": []
+ },
+ {
+  "id": "test-19",
+  "split": "test",
+  "kind": "paper",
+  "question": "Which approach packs the most boxes in the papers I have?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "run-05",
+   "run-03"
+  ]
+ },
+ {
+  "id": "test-20",
+  "split": "test",
+  "kind": "paper",
+  "question": "What are the limitations of the packing heuristic?",
+  "runs": [],
+  "values": [],
+  "wrong": [
+   "run-05",
+   "run-03"
+  ]
+ }
+]

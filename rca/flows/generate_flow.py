@@ -46,6 +46,13 @@ from rca.flows.retrieve_flow import (
     RetrievalHit,
     RetrieveFlow,
 )
+from rca.flows.runs_flow import (
+    ask_filter,
+    asks_for_runs_of_a_paper,
+    is_answered,
+    may_be_about_runs,
+    write_answer,
+)
 from rca.llm.client import (
     ChatMessage,
     ChatResponse,
@@ -64,6 +71,7 @@ from rca.retrieval.own_notes import (
     weeks_of,
 )
 from rca.retrieval.query_classifier import QueryType, classify_query
+from rca.retrieval.runs import RunQuery, Runs
 from rca.retrieval.table_rows import with_column_names
 
 logger = logging.getLogger(__name__)
@@ -134,6 +142,8 @@ class GeneratedAnswer(BaseModel):
     # How a description in the question was read (RetrievalBundle.named_paper).
     named_paper: NamedPaper | None = None
     missing_papers: list[str] = Field(default_factory=list)  # RetrievalBundle.missing_papers
+    # What was asked of the user's runs, when code answered from them (step 68).
+    runs_query: RunQuery | None = None
 
     # Derived from outcome so the two flags can never contradict it or each other.
     @computed_field
@@ -355,11 +365,18 @@ Rules:
             if query_type is QueryType.conversational:  # only the user's own words can be that
                 query_type = QueryType.conceptual
             trace.query_type = query_type.value
+        runs = self.runs(source_ids) if selection is None and scope != "papers" else None
+        if runs is not None and may_be_about_runs(clear, runs):
+            about_runs = self._answer_from_runs(query, clear, runs, trace)
+            if about_runs is not None:
+                return about_runs
         # The keywords a model adds are those of papers: they lead away from the user's own words.
         about_me = scope == "notes" or (scope is None and asks_about_me(search))
         is_scoped = scope is not None
-        if scope is None and source_ids is None and asks_for_papers(search):
-            scope = "papers"
+        if scope is None and source_ids is None:
+            is_a_papers_run = runs is not None and asks_for_runs_of_a_paper(clear, runs)
+            if asks_for_papers(search) or is_a_papers_run:
+                scope = "papers"
         if selection is not None or about_me:
             rewritten = search
         elif query_type is QueryType.proper_noun:
@@ -627,6 +644,71 @@ Rules:
             cut_off=cut_off,
             named_paper=bundle.named_paper,
             missing_papers=bundle.missing_papers,
+        )
+
+    def _answer_from_runs(
+        self, query: str, clear: str, runs: Runs, trace: QueryTrace
+    ) -> GeneratedAnswer | None:
+        """The answer when the question is about the user's experiment runs; else None."""
+        started = perf_counter()
+        asked, notes = None, "about something else"
+        try:
+            asked, raw = ask_filter(self.rewrite_llm, clear, runs)
+        except Exception as exc:  # the model call failed: the runs are read as text, as before
+            logger.warning("Reading %r as a question about runs failed", clear, exc_info=True)
+            notes = f"failed: {type(exc).__name__}"
+        else:
+            self._accumulate_usage(trace, raw)
+        trace.stages.append(
+            StageTrace(
+                name="runs",
+                duration_ms=(perf_counter() - started) * 1000.0,
+                hit_count=0,
+                notes=asked.model_dump_json(exclude_defaults=True) if asked else notes,
+            )
+        )
+        if asked is None:
+            return None
+        trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
+        answer = self.compare_runs(asked, runs, query, read_from=clear)
+        answer.trace = trace
+        trace.context_node_ids = [p.node_id for c in answer.citations for p in c.passages]
+        return answer
+
+    def runs(self, source_ids: Sequence[str] | None = None) -> Runs | None:
+        """The experiment runs of the library, or of the chosen sources; None without any."""
+        store = getattr(self.retrieve_flow, "graph_store", None)
+        stored = store.experiment_passages() if store is not None else {}
+        if source_ids is not None:
+            stored = {name: run for name, run in stored.items() if name in source_ids}
+        return Runs(stored, self.settings.chunk_overlap) if stored else None
+
+    @staticmethod
+    def compare_runs(
+        asked: RunQuery, runs: Runs, query: str = "", read_from: str = ""
+    ) -> GeneratedAnswer:
+        """Code's answer to what is asked of the runs, by the user or by the model, which read it
+        from the question `read_from`."""
+        found = runs.compare(asked)
+        text, cited = write_answer(found, runs, read_from)
+        return GeneratedAnswer(
+            query=query,
+            answer=text,
+            outcome=AnswerOutcome.answered if is_answered(found) else AnswerOutcome.not_found,
+            citations=[
+                Citation(
+                    source_id=run.id,
+                    title=run.name,
+                    excerpt=passage[:150],
+                    passages=[
+                        CitedPassage(
+                            node_id=passage_id, text=passage, text_sha256=text_sha256(passage)
+                        )
+                    ],
+                )
+                for run, passage_id, passage in cited
+            ],
+            runs_query=asked,
         )
 
     def _has_own_notes(self) -> bool:

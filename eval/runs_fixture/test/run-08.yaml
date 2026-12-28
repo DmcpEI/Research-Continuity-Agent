@@ -1,0 +1,13 @@
+name: run-08
+state: running
+started: 2026-03-15
+config:
+  model: large-encoder
+  learning_rate: 1e-5
+  batch_size: 8
+  seed: 1
+results:
+  dev:
+    f1: 0.838
+    accuracy: 0.879
+  train_minutes: 40

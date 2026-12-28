@@ -1,0 +1,17 @@
+{
+  "name": "Heron",
+  "status": "failed",
+  "date": "2026-10-22",
+  "metrics": {
+    "grasp_success": 0.97,
+    "latency_ms": 90,
+    "collisions": 0
+  },
+  "metadata": {
+    "split": "unseen_mugs",
+    "camera": "overhead",
+    "seed": 1,
+    "trials": 6,
+    "error": "gripper lost power after 6 trials"
+  }
+}

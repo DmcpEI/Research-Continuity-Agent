@@ -1,0 +1,16 @@
+{
+  "name": "Falcon 2",
+  "status": "complete",
+  "date": "2026-10-20",
+  "metrics": {
+    "grasp_success": 0.88,
+    "latency_ms": 240,
+    "collisions": 3
+  },
+  "metadata": {
+    "split": "unseen_mugs",
+    "camera": "wrist",
+    "seed": 2,
+    "trials": 50
+  }
+}

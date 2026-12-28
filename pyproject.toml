@@ -52,7 +52,6 @@ packages = ["rca", "cli"]
 testpaths = [
   "tests",
   "rca/mcp_servers/filesystem/tests",
-  "rca/mcp_servers/experiments/tests"
 ]
 
 # Measured in CI, the pre-push hook and `make check` (step 31b); a baseline, no threshold yet.

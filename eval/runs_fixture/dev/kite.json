@@ -1,0 +1,16 @@
+{
+  "name": "Kite",
+  "status": "complete",
+  "date": "2026-10-14",
+  "metrics": {
+    "grasp_success": 0.94,
+    "latency_ms": 112,
+    "collisions": 1
+  },
+  "metadata": {
+    "split": "training_mugs",
+    "camera": "overhead",
+    "seed": 1,
+    "trials": 50
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Osprey",
+  "status": "running",
+  "date": "2026-10-25",
+  "metrics": {},
+  "metadata": {
+    "split": "unseen_mugs",
+    "camera": "wrist",
+    "seed": 1,
+    "trials": 50
+  }
+}

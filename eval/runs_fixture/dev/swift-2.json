@@ -1,0 +1,16 @@
+{
+  "name": "Swift 2",
+  "status": "complete",
+  "date": "2026-10-26",
+  "metrics": {
+    "grasp_success": 0.79,
+    "latency_ms": 128,
+    "collisions": 9
+  },
+  "metadata": {
+    "split": "unseen_mugs",
+    "camera": "overhead",
+    "seed": 2,
+    "trials": 50
+  }
+}

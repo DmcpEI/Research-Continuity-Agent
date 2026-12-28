@@ -457,6 +457,9 @@ def test_generate_answer_keeps_the_citation_after_an_unclosed_marker() -> None:
 
 def test_generate_answer_resolves_chunk_citation_to_parent_source_without_source_hit() -> None:
     class StubGraphStore:
+        def experiment_passages(self) -> dict:
+            return {}
+
         def get_node(self, node_id: str) -> Node | None:
             if node_id == "src:pdf/jampacker":
                 return Node(
@@ -1530,7 +1533,10 @@ class _PagedRetrieveFlow(StubRetrieveFlow):
         self.graph_store = type(
             "Graph",
             (),
-            {"get_node": staticmethod(lambda node_id: paper if node_id == paper.id else None)},
+            {
+                "get_node": staticmethod(lambda node_id: paper if node_id == paper.id else None),
+                "experiment_passages": staticmethod(dict),
+            },
         )()
 
     def retrieve(
@@ -1887,6 +1893,9 @@ class PaperStore:
             )
             for number, text in enumerate(texts)
         }
+
+    def experiment_passages(self) -> dict:
+        return {}
 
     def list_source_titles(self) -> dict[str, str]:
         return {"src:pdf/bags": "Bags"}

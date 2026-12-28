@@ -7,7 +7,9 @@ import {
   type ApiCitation,
   type ApiChatMessage,
   type ChatStage,
+  compareRuns,
   type NamedPaper,
+  type RunsQuery,
   sendChat,
   type Scope,
 } from '../api/client';
@@ -30,6 +32,8 @@ export type Message = {
   namedPaper?: NamedPaper | null;
   // Papers the question names that no stored title matches ("the GPT-4 paper").
   missingPapers?: string[];
+  // What was asked of the user's runs, when code answered and not the model.
+  runsQuery?: RunsQuery | null;
   // On a question: the only sources it was asked of. None: the whole library.
   sourceIds?: string[];
   // On a question: only papers, or only the user's notes.
@@ -200,6 +204,7 @@ export function useChat({
         cutOff: response.cut_off === true,
         namedPaper: response.named_paper,
         missingPapers: response.missing_papers,
+        runsQuery: response.runs_query,
         model: response.model ?? model,
         trace: response.trace,
         timestamp: new Date(),
@@ -240,6 +245,32 @@ export function useChat({
     }
   };
 
+  // Compares the runs again with what the user changed; the new answer takes the place of the old one.
+  // Only of the last question: the library puts a changed turn at the end of the conversation.
+  const compareAgain = async (answerId: string, query: RunsQuery): Promise<string> => {
+    const at = messages.findIndex((message) => message.id === answerId);
+    const question = messages.slice(0, Math.max(at, 0)).reverse().find((message) => message.role === 'user');
+    const response = await compareRuns(query, question?.sourceIds);
+    const readAs = messages[at]?.trace?.read_as;
+    const answer: Message = {
+      id: newId('msg-assistant'),
+      role: 'assistant',
+      content: response.answer,
+      citations: response.citations,
+      outcome: response.outcome,
+      grounded: response.grounded,
+      runsQuery: response.runs_query,
+      trace: readAs ? { read_as: readAs } : null,
+      timestamp: new Date(),
+    };
+    setMessagesByConversation((previous) => {
+      const now = previous[key] ?? [];
+      const isLast = [...now].reverse().find((message) => message.role !== 'system')?.id === answerId;
+      return isLast ? { ...previous, [key]: now.map((message) => (message.id === answerId ? answer : message)) } : previous;
+    });
+    return answer.id;
+  };
+
   // Removes a failed request and the question it failed on, and returns that question so the
   // caller can send it again. Returns undefined for anything that is not a failed request.
   const takeFailedQuestion = (errorId: string): Message | undefined => {
@@ -271,6 +302,7 @@ export function useChat({
     startedAt,
     draft,
     takeFailedQuestion,
+    compareAgain,
     isLoading: mutation.isPending,
     error: mutation.error,
   };

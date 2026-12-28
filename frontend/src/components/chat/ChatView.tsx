@@ -44,7 +44,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
   const cited = passages[active.id];
   const openTitle = sources?.find(({ id }) => id === openSourceId)?.title;
 
-  const { send, stop, stage, startedAt, draft, takeFailedQuestion, isLoading } = useChat({
+  const { send, stop, stage, startedAt, draft, takeFailedQuestion, compareAgain, isLoading } = useChat({
     conversationId: active.id,
     activeModel: active.pickedModel,
     answerLength: active.answerLength,
@@ -187,6 +187,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
           handleSend(question, {}).catch(() => undefined);
         }}
         savedIds={savedIds}
+        onCompareRuns={compareAgain}
         onKeepAnswer={keep}
         onKeepQuestion={keepQuestion}
         openQuestions={openQuestions}

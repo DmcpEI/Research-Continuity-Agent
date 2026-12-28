@@ -106,7 +106,7 @@ class Edge(BaseModel):
 ├── graph.sqlite3       # GraphStore: nodes, edges, metadata
 ├── vectors/            # VectorStore: ChromaDB persistent embeddings
 ├── telemetry.jsonl     # Telemetry log
-└── experiments.sqlite3 # MCP-backed experiment run registry
+└── experiments.sqlite3 # Runs recorded before step 68; kept and backed up, no longer read
 ```
 
 ### SQLite schema (graph.sqlite3)

@@ -1,0 +1,11 @@
+name: run-04
+state: crashed
+started: 2026-03-06
+config:
+  model: large-encoder
+  learning_rate: 5e-5
+  batch_size: 32
+  seed: 1
+results:
+  train_minutes: 3
+error: out of memory at step 40

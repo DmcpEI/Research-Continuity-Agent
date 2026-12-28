@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import type { AboutWords, AnswerLength, ApiCitation, ApiSourceSummary, ChatStage } from '../../api/client';
+import type { AboutWords, AnswerLength, ApiCitation, ApiSourceSummary, ChatStage, RunsQuery } from '../../api/client';
 import { Markdown } from '../text/Markdown';
 import type { OpenSource } from '../viewer/openPassage';
 import { startOf } from './aboutWords';
@@ -46,6 +46,8 @@ type MessageThreadProps = {
   /** The questions that were not answered and are kept, by the message that says so. */
   openQuestions?: ReadonlyMap<string, string>;
   onKeepQuestion?: (answerId: string) => Promise<void>;
+  /** Compares the runs of the last answer again, with what the user changed. */
+  onCompareRuns?: (answerId: string, query: RunsQuery) => Promise<string>;
   /** Goes into the question box, under what is typed there already. */
   toType?: string;
   onTyped?: () => void;
@@ -145,6 +147,7 @@ export function MessageThread({
   onKeepAnswer,
   openQuestions,
   onKeepQuestion,
+  onCompareRuns,
   toType,
   onTyped,
   notice = null,
@@ -309,6 +312,8 @@ export function MessageThread({
                   cutOff={message.cutOff === true}
                   namedPaper={message.namedPaper}
                   missingPapers={message.missingPapers}
+                  onCompareRuns={!isLoading && message.id === latest?.id ? onCompareRuns : undefined}
+                  runsQuery={message.runsQuery}
                   id={message.id}
                   isInPanel={message.id === answerInPanel}
                   key={message.id}
