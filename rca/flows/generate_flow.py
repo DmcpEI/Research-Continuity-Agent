@@ -16,6 +16,7 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.ids import canonical_citation_markers
 from rca.contracts.trace import QueryTrace, StageTrace
 from rca.extractors.pdf_pages import parts_holding
+from rca.flows.citation_check import better_passage
 from rca.flows.facts_check import (
     FACTS_SCHEMA,
     FactsStatus,
@@ -514,6 +515,8 @@ Rules:
                 self._expand_numbered_citations(response.text, context_hits), bundle
             )
         )
+        # Before the checks: a right answer is not refused for the number of the next passage.
+        answer_text = self._cite_right_passages(answer_text, context_hits, trace)
         answer_text, lost_source = self._drop_unshown_citations(answer_text, context_hits)
         citations = self._attach_passages(
             self._extract_citations(answer_text, bundle), answer_text, context_hits
@@ -649,14 +652,21 @@ Rules:
         instead of writing uncited prose; the number is mapped back to the hit's id afterwards. The
         body is the full node text (table rows with their column names when the header is clear),
         not the 240-character excerpt: answers often sit past that cut.
+
+        With notes of the user among them the tag stands after the passage: what a note says last
+        was cited as the next block, whose tag was nearer (step 66c). With papers only the prompt
+        stays the one every number in docs/EVAL.md was measured with.
         """
         lines = []
         has_own = any(is_own(hit.node_id) for hit in hits)
         for number, hit in enumerate(hits, start=1):
-            lines.append(
-                f"[{number}] {self._whose(hit) if has_own else hit.title} (cite as [[{number}]])"
-            )
-            lines.append(hit.shown_text())
+            if has_own:
+                lines.append(f"[{number}] {self._whose(hit)}")
+                lines.append(hit.shown_text())
+                lines.append(f"(end of block {number}, cite it as [[{number}]])")
+            else:
+                lines.append(f"[{number}] {hit.title} (cite as [[{number}]])")
+                lines.append(hit.shown_text())
             lines.append("")
         return "\n".join(lines)
 
@@ -712,6 +722,38 @@ Rules:
         if lost_source and not cls._CITATION_PATTERN.search(checked):
             return f"{checked} [[{cls._NO_BLOCK}0]]", False
         return checked, lost_source
+
+    @classmethod
+    def _cite_right_passages(cls, answer_text: str, context_hits: list, trace: QueryTrace) -> str:
+        """The reply with each citation that holds next to nothing of its statement moved to the
+        passage that holds most of it (step 66c, rca/flows/citation_check.py)."""
+        ids = [hit.node_id for hit in context_hits]
+        texts = [f"{hit.title}\n{hit.shown_text()}" for hit in context_hits]
+        parts, end = [], 0
+        after_last = f"{cls._NO_BLOCK}{len(ids) + 1}"  # one too high, as for the others
+        for run in cls._CITATION_RUN.finditer(answer_text):
+            before = answer_text[end : run.start()]
+            cited_ids = cls._CITATION_PATTERN.findall(run.group(0))
+            cited = {
+                place
+                for cited_id in cited_ids
+                for place, node_id in enumerate(ids)
+                if cited_id in (node_id, cls._resolve_source_id(node_id))
+            }
+            better = None
+            if cited or after_last in cited_ids:
+                # The words since the last citation, in its own line.
+                statement = before.rstrip().rsplit("\n", 1)[-1]
+                better = better_passage(statement, sorted(cited), texts)
+            if better is None:
+                parts.append(before + run.group(0))
+            else:
+                space = run.group(0)[: run.group(0).index("[")]
+                parts.append(f"{before}{space}[[{ids[better]}]]")
+                named = ", ".join(ids[place] for place in sorted(cited)) or "no passage"
+                cls._append_warning(trace, f"citation moved: {named} -> {ids[better]}")
+            end = run.end()
+        return "".join(parts) + answer_text[end:]
 
     @staticmethod
     def _hit_text(hit) -> str:
@@ -998,6 +1040,10 @@ Rules:
         answer_tokens = self._content_tokens(self._strip_citation_markers(answer_text))
         if not answer_tokens:
             return False
+        # A note may be in another language than the answer, and then they share no words: the
+        # check refused "due on March 14" from "a 14 de março" (step 66c).
+        if any(is_own(passage.node_id) for c in citations for passage in c.passages):
+            return True
 
         evidence_by_source: dict[str, list[str]] = {}
         for hit in bundle.hits:

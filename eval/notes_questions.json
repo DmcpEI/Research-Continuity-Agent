@@ -1,0 +1,547 @@
+[
+ {
+  "id": "dev-01",
+  "split": "dev",
+  "question": "What was loose on the gripper and how did I fix it?",
+  "keywords": [
+   "glue"
+  ],
+  "evidence": [
+   "left finger pad was loose"
+  ]
+ },
+ {
+  "id": "dev-02",
+  "split": "dev",
+  "question": "How many of my first grasps by hand control worked?",
+  "keywords": [
+   "6"
+  ],
+  "evidence": [
+   "6 of 10 on the plain tray"
+  ]
+ },
+ {
+  "id": "dev-03",
+  "split": "dev",
+  "question": "Who has the password for the lab laptop?",
+  "keywords": [
+   "technician"
+  ],
+  "evidence": [
+   "Password for the lab laptop"
+  ]
+ },
+ {
+  "id": "dev-04",
+  "split": "dev",
+  "question": "Why did I move the camera higher?",
+  "keywords": [
+   "rim"
+  ],
+  "evidence": [
+   "rim was cut off"
+  ]
+ },
+ {
+  "id": "dev-05",
+  "split": "dev",
+  "question": "What exposure did I fix, and why?",
+  "keywords": [
+   "8 ms"
+  ],
+  "evidence": [
+   "Exposure fixed at 8 ms"
+  ]
+ },
+ {
+  "id": "dev-06",
+  "split": "dev",
+  "question": "O que quer a orientadora até à semana 4?",
+  "keywords": [
+   "tabela",
+   "falhas"
+  ],
+  "evidence": [
+   "tabela com as falhas por tipo"
+  ]
+ },
+ {
+  "id": "dev-07",
+  "split": "dev",
+  "question": "Que canecas ficou combinado usar nos testes finais?",
+  "keywords": [
+   "pega"
+  ],
+  "evidence": [
+   "canecas com pega"
+  ]
+ },
+ {
+  "id": "dev-08",
+  "split": "dev",
+  "question": "How many failures did I label?",
+  "keywords": [
+   "41"
+  ],
+  "evidence": [
+   "41 failures labelled"
+  ]
+ },
+ {
+  "id": "dev-09",
+  "split": "dev",
+  "question": "What did I do about the holes in the depth image?",
+  "keywords": [
+   "spray"
+  ],
+  "evidence": [
+   "matte spray"
+  ]
+ },
+ {
+  "id": "dev-10",
+  "split": "dev",
+  "question": "Quando chegam as latas de spray que encomendei?",
+  "keywords": [
+   "quinta"
+  ],
+  "evidence": [
+   "duas latas de spray mate"
+  ]
+ },
+ {
+  "id": "dev-11",
+  "split": "dev",
+  "question": "Which failure was the most common in the table I sent?",
+  "keywords": [
+   "slip"
+  ],
+  "evidence": [
+   "slip is the most common"
+  ]
+ },
+ {
+  "id": "dev-12",
+  "split": "dev",
+  "question": "What gripper force did I change to and why?",
+  "keywords": [
+   "8 N"
+  ],
+  "evidence": [
+   "Lowered it to 8 N"
+  ]
+ },
+ {
+  "id": "dev-13",
+  "split": "dev",
+  "question": "What do I have to ask the technician for the demo?",
+  "keywords": [
+   "spare gripper"
+  ],
+  "evidence": [
+   "spare gripper can be borrowed"
+  ]
+ },
+ {
+  "id": "dev-14",
+  "split": "dev",
+  "question": "How many successes should I report for the striped tray pilot, and why did it change?",
+  "keywords": [
+   "15",
+   "duplicate"
+  ],
+  "evidence": [
+   "It is 15 successes"
+  ]
+ },
+ {
+  "id": "dev-15",
+  "split": "dev",
+  "question": "Why did I change the backdrop?",
+  "keywords": [
+   "handle"
+  ],
+  "evidence": [
+   "hid the handle of the pan"
+  ]
+ },
+ {
+  "id": "dev-16",
+  "split": "dev",
+  "question": "O que tenho de levar à próxima reunião e quem vai reservar a sala?",
+  "keywords": [
+   "vídeo",
+   "latências",
+   "técnica"
+  ],
+  "evidence": [
+   "levar o vídeo das falhas"
+  ]
+ },
+ {
+  "id": "dev-17",
+  "split": "dev",
+  "question": "What should I bring to the next meeting and who is booking the room?",
+  "keywords": [
+   "video",
+   "latency",
+   "technician"
+  ],
+  "evidence": [
+   "levar o vídeo das falhas"
+  ]
+ },
+ {
+  "id": "dev-18",
+  "split": "dev",
+  "question": "How long does my planner take on the workstation?",
+  "keywords": [
+   "180"
+  ],
+  "evidence": [
+   "180 ms on the workstation"
+  ]
+ },
+ {
+  "id": "dev-19",
+  "split": "dev",
+  "question": "Quando é que a deteção falha?",
+  "keywords": [
+   "seis"
+  ],
+  "evidence": [
+   "mais de seis canecas"
+  ]
+ },
+ {
+  "id": "dev-20",
+  "split": "dev",
+  "question": "Why did I drop the suction cup?",
+  "keywords": [
+   "curved"
+  ],
+  "evidence": [
+   "drop the suction cup"
+  ]
+ },
+ {
+  "id": "dev-21",
+  "split": "dev",
+  "question": "When is my short paper due and how long can it be?",
+  "keywords": [
+   "14",
+   "four"
+  ],
+  "evidence": [
+   "14 de março"
+  ]
+ },
+ {
+  "id": "dev-22",
+  "split": "dev",
+  "question": "What did my supervisor ask me to do with Swift?",
+  "keywords": [
+   "repeat",
+   "Monday"
+  ],
+  "evidence": [
+   "repeat Swift on Monday"
+  ]
+ },
+ {
+  "id": "dev-23",
+  "split": "dev",
+  "question": "Why is the current Swift score provisional?",
+  "keywords": [
+   "backup camera"
+  ],
+  "evidence": [
+   "backup camera for the last ten trials"
+  ]
+ },
+ {
+  "id": "dev-24",
+  "split": "dev",
+  "question": "O que tenho de devolver depois da demonstração?",
+  "keywords": [
+   "câmara"
+  ],
+  "evidence": [
+   "devolver a câmara emprestada"
+  ]
+ },
+ {
+  "id": "test-01",
+  "split": "test",
+  "question": "Quantos textos escolhi e de que tamanho?",
+  "keywords": [
+   "três",
+   "600"
+  ],
+  "evidence": [
+   "três textos de divulgação"
+  ]
+ },
+ {
+  "id": "test-02",
+  "split": "test",
+  "question": "Which room did I book for the sessions, and when?",
+  "keywords": [
+   "2.14",
+   "Wednesday"
+  ],
+  "evidence": [
+   "gabinete 2.14"
+  ]
+ },
+ {
+  "id": "test-03",
+  "split": "test",
+  "question": "What is the reference of my ethics approval?",
+  "keywords": [
+   "EC-318"
+  ],
+  "evidence": [
+   "EC-318"
+  ]
+ },
+ {
+  "id": "test-04",
+  "split": "test",
+  "question": "How good was my eye tracker calibration?",
+  "keywords": [
+   "0.4"
+  ],
+  "evidence": [
+   "Error was 0.4 degrees"
+  ]
+ },
+ {
+  "id": "test-05",
+  "split": "test",
+  "question": "What broke the calibration for one person?",
+  "keywords": [
+   "glasses"
+  ],
+  "evidence": [
+   "anti-reflective coating"
+  ]
+ },
+ {
+  "id": "test-06",
+  "split": "test",
+  "question": "Porque é que o primeiro participante desistiu?",
+  "keywords": [
+   "quente"
+  ],
+  "evidence": [
+   "demasiado quente"
+  ]
+ },
+ {
+  "id": "test-07",
+  "split": "test",
+  "question": "How much do I pay each participant?",
+  "keywords": [
+   "12"
+  ],
+  "evidence": [
+   "12 euros in vouchers"
+  ]
+ },
+ {
+  "id": "test-08",
+  "split": "test",
+  "question": "Why did I change the colour of the highlight?",
+  "keywords": [
+   "cursor"
+  ],
+  "evidence": [
+   "confused with the cursor"
+  ]
+ },
+ {
+  "id": "test-09",
+  "split": "test",
+  "question": "Which questions of the comprehension test did I replace?",
+  "keywords": [
+   "4",
+   "9"
+  ],
+  "evidence": [
+   "Replaced questions 4 and 9"
+  ]
+ },
+ {
+  "id": "test-10",
+  "split": "test",
+  "question": "O que tenho de pedir à biblioteca?",
+  "keywords": [
+   "manual"
+  ],
+  "evidence": [
+   "manual de estatística"
+  ]
+ },
+ {
+  "id": "test-11",
+  "split": "test",
+  "question": "How many people did I recruit, and who goes into a separate group?",
+  "keywords": [
+   "24",
+   "native"
+  ],
+  "evidence": [
+   "Recruited 24 people"
+  ]
+ },
+ {
+  "id": "test-12",
+  "split": "test",
+  "question": "Que condição sugeriu a orientadora?",
+  "keywords": [
+   "destaques"
+  ],
+  "evidence": [
+   "condição sem destaques"
+  ]
+ },
+ {
+  "id": "test-13",
+  "split": "test",
+  "question": "What happened to the data of participant 11?",
+  "keywords": [
+   "power cut"
+  ],
+  "evidence": [
+   "after a power cut"
+  ]
+ },
+ {
+  "id": "test-14",
+  "split": "test",
+  "question": "Where did I keep the raw data and its copy?",
+  "keywords": [
+   "blue",
+   "server"
+  ],
+  "evidence": [
+   "disco azul"
+  ]
+ },
+ {
+  "id": "test-15",
+  "split": "test",
+  "question": "What is the right effect of my pilot, and why did the number change?",
+  "keywords": [
+   "1.2",
+   "twice"
+  ],
+  "evidence": [
+   "1.2 times, not 1.3"
+  ]
+ },
+ {
+  "id": "test-16",
+  "split": "test",
+  "question": "When did reading speed fall?",
+  "keywords": [
+   "30"
+  ],
+  "evidence": [
+   "more than 30% of the text"
+  ]
+ },
+ {
+  "id": "test-17",
+  "split": "test",
+  "question": "What should I bring to the meeting on the 9th and who sends the invitation?",
+  "keywords": [
+   "fixation",
+   "excluded",
+   "secretary"
+  ],
+  "evidence": [
+   "plot of fixation times"
+  ]
+ },
+ {
+  "id": "test-18",
+  "split": "test",
+  "question": "O que devo levar à reunião do dia 9?",
+  "keywords": [
+   "fixaç",
+   "exclu"
+  ],
+  "evidence": [
+   "plot of fixation times"
+  ]
+ },
+ {
+  "id": "test-19",
+  "split": "test",
+  "question": "Why did I choose a mixed model?",
+  "keywords": [
+   "sizes"
+  ],
+  "evidence": [
+   "groups have different sizes"
+  ]
+ },
+ {
+  "id": "test-20",
+  "split": "test",
+  "question": "Porque deixei de usar o questionário final?",
+  "keywords": [
+   "15"
+  ],
+  "evidence": [
+   "demorava 15 minutos"
+  ]
+ },
+ {
+  "id": "test-21",
+  "split": "test",
+  "question": "When does my poster abstract have to be sent?",
+  "keywords": [
+   "21"
+  ],
+  "evidence": [
+   "21st of May"
+  ]
+ },
+ {
+  "id": "test-22",
+  "split": "test",
+  "question": "Until when can I keep the second monitor?",
+  "keywords": [
+   "month"
+  ],
+  "evidence": [
+   "segundo monitor"
+  ]
+ },
+ {
+  "id": "test-23",
+  "split": "test",
+  "question": "How should I report the effect, according to my supervisor?",
+  "keywords": [
+   "confidence interval"
+  ],
+  "evidence": [
+   "confidence interval"
+  ]
+ },
+ {
+  "id": "test-24",
+  "split": "test",
+  "question": "Por onde devo começar na próxima supervisão?",
+  "keywords": [
+   "limitações"
+  ],
+  "evidence": [
+   "discussão das limitações"
+  ]
+ }
+]

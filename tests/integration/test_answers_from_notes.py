@@ -19,6 +19,15 @@ Work
 
 * Gave up on the foam gripper: it tore on box 9
 """
+LAB = f"""# Lab
+## Week 5
+- {"Labelled more failures of the gripper on the plain tray. " * 10}
+- Próxima reunião: levar o vídeo das falhas. A técnica vai reservar a sala.
+
+## Week 6
+- {"Measured the planner on the workstation, with six runs for each scene. " * 10}
+- A sala de testes tem luz a mais.
+"""
 PLACE = {"first_page": 6, "first_word": 2, "last_page": 6, "last_word": 4}
 
 
@@ -58,7 +67,7 @@ def test_a_question_about_the_user_is_answered_from_their_notes(library, asked) 
     library.add("thesis.md", NOTE)
     answer, prompt = asked("Why did I give up on the foam gripper?", cites="Gave up")
     assert "[1] The user's own note: thesis #" in prompt
-    assert "› Thesis › Week 2 (cite as" in prompt
+    assert "› Thesis › Week 2\n" in prompt
     assert 'write "you noted"' in prompt
     assert answer["trace"]["rewritten_query"] is None  # no keywords of papers
     [citation] = answer["citations"]
@@ -77,9 +86,9 @@ def test_what_is_kept_about_a_paper_is_cited_with_the_paper_and_page(library, as
 
     answer, prompt = asked("What did I note about crate 28?", cites="Too heavy")
     # A highlight is the paper's words: its results are not the user's.
-    assert "Paper: boxbot. Highlighted as a limitation on page 6 by the user (cite as" in prompt
+    assert "Paper: boxbot. Highlighted as a limitation on page 6 by the user\n" in prompt
     assert "The paper's words: “moved crate 28”" in prompt
-    assert 'The user\'s own note on the paper "boxbot" (cite as' in prompt
+    assert 'The user\'s own note on the paper "boxbot"\n' in prompt
     assert "Compare with my foam idea" in prompt
     [citation] = answer["citations"]
     [passage] = citation["passages"]
@@ -97,6 +106,47 @@ def test_what_is_kept_about_a_paper_is_cited_with_the_paper_and_page(library, as
     assert status() == "changed"
     library.client.delete(f"/highlight/{mark}")
     assert status() == "removed"
+
+
+def test_the_tag_of_a_note_stands_after_it(library, asked) -> None:  # noqa: F811
+    """What a note says last was cited as the next block, whose tag was nearer (step 66c)."""
+    library.add("thesis.md", NOTE)
+    _, prompt = asked("What did I do in week 2?")
+    context = prompt.split("Context:\n", 1)[1]
+    first, second = context.index("tore on box 9"), context.index("Chose the foam gripper")
+    assert first < context.index("cite it as [[1]]") < context.index("\n[2] ") < second
+    assert second < context.index("cite it as [[2]]")
+    assert "(cite as [[" not in prompt
+
+
+@pytest.mark.parametrize("weeks", [1, 2])
+def test_a_right_answer_is_not_refused_for_the_number_of_the_next_passage(
+    library,  # noqa: F811
+    weeks,
+) -> None:
+    """Also when the right one is the last, so that no passage has the next number."""
+    library.add("lab.md", "\n\n".join(LAB.split("\n\n")[:weeks]))
+    library.model.chat = lambda *_, **__: ChatResponse(
+        text="Deve levar o vídeo das falhas; a técnica vai reservar a sala [[2]].", raw={}
+    )
+    query = {"query": "Quem vai reservar a sala da minha reunião?"}
+    answer = library.client.post("/chat", json=query).json()
+    assert len(answer["trace"]["context_node_ids"]) == weeks
+    assert answer["outcome"] == "answered"
+    [citation] = answer["citations"]
+    [passage] = citation["passages"]
+    assert "reservar a sala" in passage["text"]
+    assert f"[[{passage['node_id']}]]" in answer["answer"] and answer["answer"].count("[[") == 1
+    assert any(warning.startswith("citation moved: ") for warning in answer["trace"]["warnings"])
+
+
+def test_an_english_answer_from_a_portuguese_note_is_shown(library, asked) -> None:  # noqa: F811
+    library.add("lab.md", "# Lab\n\nO artigo curto: entregar a 14 de março, com quatro folhas.")
+    library.model.chat = lambda *_, **__: ChatResponse(
+        text="Your short paper is due on March 14 and is four pages long [[1]].", raw={}
+    )
+    answer = library.client.post("/chat", json={"query": "When is my artigo curto due?"}).json()
+    assert (answer["outcome"], len(answer["citations"])) == ("answered", 1)
 
 
 def test_only_papers_or_only_notes(library, asked) -> None:  # noqa: F811
