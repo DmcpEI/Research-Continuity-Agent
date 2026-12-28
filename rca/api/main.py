@@ -311,7 +311,12 @@ class ChatRequest(BaseModel):
 
 
 class RunsRequest(BaseModel):
-    query: RunQuery
+    query: Annotated[
+        RunQuery,
+        BeforeValidator(
+            lambda query: json.loads(_whole_characters(json.dumps(query, ensure_ascii=False)))
+        ),
+    ]
     # Those the question was asked of; None: every run.
     source_ids: list[Annotated[str, Field(max_length=300)]] | None = Field(
         default=None, min_length=1, max_length=2000

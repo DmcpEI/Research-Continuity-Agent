@@ -35,6 +35,10 @@ export function toRunsQuery(value: unknown): RunsQuery | undefined {
     : undefined;
 }
 
+/** Whether a condition stands beside an earlier one: "seed is 1, or seed is 2", as no run has both. */
+export const isEither = (where: RunsQuery['where'], at: number): boolean =>
+  where[at].op === '=' && where.slice(0, at).some(({ field, op }) => op === '=' && field === where[at].field);
+
 /** "highest grasp_success, split is unseen_mugs": what the question was read as. */
 export function describeQuery({ kind, measure, order, where, runs, unfinished }: RunsQuery, nameOf: (id: string) => string): string {
   const value = measure ?? 'a value that no run has';
@@ -45,7 +49,9 @@ export function describeQuery({ kind, measure, order, where, runs, unfinished }:
     average: `average ${value}`,
     count: 'how many runs match',
   }[kind];
-  const conditions = where.map(({ field, op, value: limit }) => `${field} ${OPS.find(([known]) => known === op)?.[1]} ${limit}`);
+  const conditions = where.map(
+    ({ field, op, value: limit }, at) => `${isEither(where, at) ? 'or ' : ''}${field} ${OPS.find(([known]) => known === op)?.[1]} ${limit}`,
+  );
   const names = runs.slice(0, 5).map(nameOf).join(', ') + (runs.length > 5 ? ` and ${runs.length - 5} more` : '');
   return [what, ...conditions, runs.length > 0 ? `only ${names}` : '', unfinished ? 'also failed and running runs' : '']
     .filter(Boolean)

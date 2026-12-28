@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -396,3 +397,21 @@ def test_a_highlight_is_cited_with_the_page_it_is_on_now(library, asked) -> None
     assert cited() == {"under": lost, "page_start": None} | words
     path.unlink()  # nobody can say: the page it was made on
     assert cited() == {"under": on_page.format(6), "page_start": 6} | words
+
+
+def test_the_best_run_of_a_paper_leaves_out_the_users_runs_but_not_their_notes(
+    library,  # noqa: F811
+    asked,
+) -> None:
+    library.add("boxbot.pdf", LONGER)
+    library.add("thesis.md", NOTE)
+    for name in ("Kite", "Wren"):
+        run = {"name": name, "metrics": {"score": 0.9}, "notes": "foam gripper for porous boxes"}
+        path = library.folder / "experiments" / f"{name}.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(run))
+        assert library.ingest.ingest_path(path).source_id.startswith("src:experiment/")
+    question = "Does the best run of the paper use the foam gripper for porous boxes?"
+    prompt = asked(question)[1]
+    assert "BoxBot packs" in prompt and "Chose the foam gripper" in prompt
+    assert "Kite" not in prompt and "Wren" not in prompt

@@ -2,14 +2,15 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { useQuery } from '@tanstack/react-query';
 import { errorText, getRuns, type RunsQuery } from '../../api/client';
 import { Icon } from '../Icon';
-import { describeQuery, KINDS, OPS } from './runsQuery';
+import { describeQuery, isEither, KINDS, OPS } from './runsQuery';
 
 type RunsFilterProps = {
   answerId: string;
   query: RunsQuery;
   nameOf: (runId: string) => string;
-  /** Compares again, and gives the ID of the answer that stands in place of this one. */
-  onCompare?: (answerId: string, query: RunsQuery) => Promise<string>;
+  /** Compares again, and gives the ID of the answer that stands in place of this one; when it is no
+   * longer wanted by then, this one stays. */
+  onCompare?: (answerId: string, query: RunsQuery, isWanted: () => boolean) => Promise<string>;
 };
 
 const changeId = (answerId: string) => `change-runs-${answerId}`;
@@ -56,14 +57,14 @@ export function RunsFilter({ answerId, query, nameOf, onCompare }: RunsFilterPro
         ) : null}
       </p>
       {onCompare && isOpen ? (
-        <Form nameOf={nameOf} onClose={close} onCompare={(changed) => onCompare(answerId, changed)} query={query} />
+        <Form nameOf={nameOf} onClose={close} onCompare={(changed, isWanted) => onCompare(answerId, changed, isWanted)} query={query} />
       ) : null}
     </div>
   );
 }
 
 type FormProps = Omit<RunsFilterProps, 'answerId' | 'onCompare'> & {
-  onCompare: (query: RunsQuery) => Promise<string>;
+  onCompare: (query: RunsQuery, isWanted: () => boolean) => Promise<string>;
   onClose: () => void;
 };
 
@@ -75,6 +76,13 @@ function Form({ query, nameOf, onCompare, onClose }: FormProps) {
   const [problem, setProblem] = useState('');
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => form.current?.querySelector('select')?.focus(), [data]);
+  const isOpen = useRef(true); // "Cancel" also stops what was already sent
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
 
   const change = (part: Partial<RunsQuery>) => setDraft((previous) => ({ ...previous, ...part }));
   const fields = data?.fields ?? [];
@@ -94,7 +102,7 @@ function Form({ query, nameOf, onCompare, onClose }: FormProps) {
     setIsSending(true);
     setProblem('');
     try {
-      const next = await onCompare(draft);
+      const next = await onCompare(draft, () => isOpen.current);
       // This answer has gone, and the focus with it.
       requestAnimationFrame(() => document.getElementById(changeId(next))?.focus());
     } catch (reason) {
@@ -155,7 +163,7 @@ function Form({ query, nameOf, onCompare, onClose }: FormProps) {
       {draft.where.map(({ field, op, value }, at) => (
         // The place is what tells two conditions on one value apart.
         <div className="runs-filter-row" key={at}>
-          <span>{at === 0 ? 'where' : 'and'}</span>
+          <span>{at === 0 ? 'where' : isEither(draft.where, at) ? 'or' : 'and'}</span>
           <Pick label={`Value of condition ${at + 1}`} onChange={(name) => setCondition(at, { field: name, value: '' })} value={field}>
             {names(fields.map(({ name }) => name), field)}
           </Pick>

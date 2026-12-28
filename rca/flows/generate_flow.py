@@ -71,7 +71,7 @@ from rca.retrieval.own_notes import (
     weeks_of,
 )
 from rca.retrieval.query_classifier import QueryType, classify_query
-from rca.retrieval.runs import RunQuery, Runs
+from rca.retrieval.runs import RunQuery, Runs, runs_of
 from rca.retrieval.table_rows import with_column_names
 
 logger = logging.getLogger(__name__)
@@ -373,10 +373,14 @@ Rules:
         # The keywords a model adds are those of papers: they lead away from the user's own words.
         about_me = scope == "notes" or (scope is None and asks_about_me(search))
         is_scoped = scope is not None
-        if scope is None and source_ids is None:
-            is_a_papers_run = runs is not None and asks_for_runs_of_a_paper(clear, runs)
-            if asks_for_papers(search) or is_a_papers_run:
-                scope = "papers"
+        is_a_papers_run = (
+            scope is None
+            and source_ids is None
+            and runs is not None
+            and asks_for_runs_of_a_paper(clear, runs)
+        )
+        if scope is None and source_ids is None and asks_for_papers(search):
+            scope = "papers"
         if selection is not None or about_me:
             rewritten = search
         elif query_type is QueryType.proper_noun:
@@ -391,6 +395,8 @@ Rules:
         chosen = {} if source_ids is None else {"within": frozenset(titles)}
         if selection is None:
             chosen |= {"asked": search, "scope": scope}
+        no_runs = {"with_runs": False} if is_a_papers_run else {}  # their notes on it stay
+        chosen |= no_runs
         bundle = self.retrieve_flow.retrieve(
             rewritten,
             limit=limit,
@@ -463,6 +469,7 @@ Rules:
                 asked=search,
                 scope="notes",
                 by_meaning=True,
+                **no_runs,
             )
             if notes.hits:
                 self._append_warning(trace, "nothing scored high enough; reading the user's notes")
@@ -678,10 +685,9 @@ Rules:
     def runs(self, source_ids: Sequence[str] | None = None) -> Runs | None:
         """The experiment runs of the library, or of the chosen sources; None without any."""
         store = getattr(self.retrieve_flow, "graph_store", None)
-        stored = store.experiment_passages() if store is not None else {}
-        if source_ids is not None:
-            stored = {name: run for name, run in stored.items() if name in source_ids}
-        return Runs(stored, self.settings.chunk_overlap) if stored else None
+        return (
+            runs_of(store, self.settings.chunk_overlap, source_ids) if store is not None else None
+        )
 
     @staticmethod
     def compare_runs(
@@ -708,7 +714,7 @@ Rules:
                 )
                 for run, passage_id, passage in cited
             ],
-            runs_query=asked,
+            runs_query=found.query,
         )
 
     def _has_own_notes(self) -> bool:

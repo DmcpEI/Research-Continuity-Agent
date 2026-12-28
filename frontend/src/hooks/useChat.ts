@@ -247,10 +247,15 @@ export function useChat({
 
   // Compares the runs again with what the user changed; the new answer takes the place of the old one.
   // Only of the last question: the library puts a changed turn at the end of the conversation.
-  const compareAgain = async (answerId: string, query: RunsQuery): Promise<string> => {
+  const compareAgain = async (answerId: string, query: RunsQuery, isWanted: () => boolean): Promise<string> => {
     const at = messages.findIndex((message) => message.id === answerId);
     const question = messages.slice(0, Math.max(at, 0)).reverse().find((message) => message.role === 'user');
-    const response = await compareRuns(query, question?.sourceIds);
+    // A run picked by hand counts, also when the question was asked of other sources.
+    const sourceIds = question?.sourceIds && [...new Set([...question.sourceIds, ...query.runs])];
+    const response = await compareRuns(query, sourceIds);
+    if (!isWanted()) {
+      return answerId;
+    }
     const readAs = messages[at]?.trace?.read_as;
     const answer: Message = {
       id: newId('msg-assistant'),

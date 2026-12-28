@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 
-from rca.retrieval.runs import Condition, RunQuery, Runs, less_is_better
+from rca.retrieval.runs import Condition, RunQuery, Runs, as_number, better, state_of
 
 
 def make_runs(*files: dict, size: int = 10**9) -> Runs:
@@ -117,7 +117,9 @@ def test_average_and_difference_are_exact() -> None:
     ("field", "op", "value", "expected"),
     [
         ("score", ">=", "85%", ["A"]),
-        ("score", ">=", "85", ["A"]),
+        ("score", ">=", "85", []),  # 85 is not 85%
+        ("score", ">=", "1%", ["A", "B"]),
+        ("latency_ms", "<", "2", []),
         ("score", "<", "0.86", ["B"]),
         ("score", "=", "0.860", ["A"]),
         ("split", "=", "Unseen mugs", ["A"]),
@@ -186,19 +188,117 @@ def test_a_run_that_cannot_be_read_is_named_and_the_others_still_count() -> None
     assert names(runs.runs) == ["A"] and runs.unread == ["B", "C"]
 
 
+def test_the_course_of_a_run_does_not_push_out_its_result() -> None:
+    history = [{"epoch": number, "loss": 1} for number in range(5000)]
+    runs = make_runs(run("Curvy", 0.99, history=history), run("Plain", 0.95))
+    found = runs.compare(BEST)
+    assert names(found.best) == ["Curvy"] and not found.without and not runs.cut
+    many = {f"value{number}": {"deep": number} for number in range(1500)}
+    wide = make_runs(run("Wide", 0.99, aaa=many), run("Plain", 0.95))
+    assert names(wide.compare(BEST).best) == ["Wide"] and wide.cut == ["Wide"]
+
+
+def test_one_measure_has_one_name_whatever_group_or_case_each_run_uses() -> None:
+    runs = make_runs(
+        {"name": "A", "metrics": {"acc": 0.9}},
+        {"name": "B", "results": {"Acc": 0.8}},
+        {"name": "C", "acc": 0.95},
+        {"name": "D", "metrics": {"acc": 0.99}},
+    )
+    found = runs.compare(RunQuery(kind="best", measure="acc", order="highest"))
+    assert names(found.rows) == ["D", "C", "A", "B"]
+
+
+@pytest.mark.parametrize(
+    ("status", "state"),
+    [
+        ("FAILED: OOM", "failed"),
+        ("timeout", "failed"),
+        ("aborted by user", "failed"),
+        ("falhou", "failed"),
+        ("in progress", "running"),
+        ("not finished", "running"),
+        ("em curso", "running"),
+        ("Completed.", "complete"),
+        ("early stopped", "complete"),
+        ("completed, no errors", "complete"),
+        ("0 errors", "unknown"),
+        ("cluster", "unknown"),
+    ],
+)
+def test_a_status_is_read_by_its_words(status: str, state: str) -> None:
+    assert state_of(status) == state
+
+
+@pytest.mark.parametrize(
+    ("value", "number"),
+    [("95%", "0.95"), ("0,95", "0.95"), ("-3", "-3"), ("1,234", None), ("1.2.3", None)]
+    + [(text, None) for text in ("7e12345678", "1e9999999", "1e400")],
+)
+def test_a_number_written_as_text(value: str, number: str | None) -> None:
+    assert as_number(value) == (None if number is None else as_number(number))
+
+
+def test_large_numbers_and_shares_can_be_averaged() -> None:
+    average = RunQuery(kind="average", measure="score")
+    assert make_runs(run("A", 1e308), run("B", 1e308)).compare(average).average == "1e+308"
+    assert make_runs(run("A", "95%"), run("B", "90%")).compare(average).average == "92.5%"
+    assert make_runs(run("A", 10**400), run("B", 2)).compare(average).average == "2"
+
+
+def test_two_values_of_one_condition_are_either() -> None:
+    runs = make_runs(*(run(f"S{seed}", 1, seed=seed) for seed in (1, 2, 3)))
+    where = [Condition(field="seed", value=value) for value in "12"]
+    assert sorted(names(runs.compare(RunQuery(where=where)).rows)) == ["S1", "S2"]
+
+
+def test_a_count_is_of_runs_whatever_they_have() -> None:
+    runs = make_runs(run("A", 1), run("B"), run("C", 2, status="failed"))
+    found = runs.compare(RunQuery(kind="count", measure="score"))
+    assert len(found.rows) == 3 and found.query.measure is None
+
+
+def test_values_that_differ_by_a_sign_are_two() -> None:
+    runs = make_runs(run("A", language="C"), run("B", language="C++"))
+    where = [Condition(field="language", value="C")]
+    assert names(runs.compare(RunQuery(where=where)).rows) == ["A"]
+
+
+@pytest.mark.parametrize("now", [0, 100, 150, 400])
+def test_a_run_is_read_whole_after_the_overlap_setting_changed(now: int) -> None:
+    text = json.dumps({"name": "A", "notes": [f"line {n}" for n in range(300)], "z": 7}, indent=2)
+    passages = [(f"chk:{at}", text[at : at + 650]) for at in range(0, len(text), 500)]
+    assert Runs({"src:experiment/a": ("A", passages)}, now).runs[0].values["z"] == 7
+
+
 def test_a_curve_does_not_fill_the_list_of_values() -> None:
     runs = make_runs(run("A", 1, curve=[{"step": step, "loss": 1} for step in range(5000)]))
     assert len(runs.runs[0].values) <= 300
 
 
-@pytest.mark.parametrize("name", ["latency_ms", "test.loss", "error_rate", "collisions", "time_s"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "latency_ms",
+        "test.loss",
+        "error_rate",
+        "collisions",
+        "time_s",
+        "nll",
+        "valLoss",
+        "latencyMs",
+    ],
+)
 def test_less_is_better_for(name: str) -> None:
-    assert less_is_better(name)
+    assert better(name) == "lowest"
 
 
-@pytest.mark.parametrize("name", ["accuracy", "f1", "grasp_success", "terms", "items", "runtimes"])
+@pytest.mark.parametrize(
+    "name",
+    ["accuracy", "f1", "grasp_success", "terms", "items", "error_free_rate", "memory_accuracy"],
+)
 def test_more_is_better_for(name: str) -> None:
-    assert not less_is_better(name)
+    assert better(name) != "lowest"
 
 
 def test_comparisons_equal_a_second_calculation() -> None:

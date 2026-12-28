@@ -67,7 +67,7 @@ describe('What a question about runs was read as (step 68)', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Also failed and running runs' }));
     await user.click(screen.getByRole('button', { name: 'Compare again' }));
     expect(compare).toHaveBeenCalledTimes(1);
-    expect(compare).toHaveBeenCalledWith('a1', {
+    expect(compare.mock.calls[0].slice(0, 2)).toEqual(['a1', {
       kind: 'best',
       measure: 'latency_ms',
       order: 'lowest',
@@ -75,7 +75,7 @@ describe('What a question about runs was read as (step 68)', () => {
       runs: ['src:experiment/wren'],
       show: ['error'],
       unfinished: true,
-    });
+    }]);
   });
 
   it('sends it once, however often the button is pressed', async () => {
@@ -83,6 +83,16 @@ describe('What a question about runs was read as (step 68)', () => {
     const user = await open(compare);
     await user.dblClick(screen.getByRole('button', { name: 'Compare again' }));
     expect(compare).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not want the answer any more after "Cancel"', async () => {
+    const compare = vi.fn((_id: string, _query: RunsQuery, _isWanted: () => boolean) => new Promise<string>(() => undefined));
+    const user = await open(compare);
+    await user.click(screen.getByRole('button', { name: 'Compare again' }));
+    const isWanted = compare.mock.calls[0][2];
+    expect(isWanted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(isWanted()).toBe(false);
   });
 
   it('asks for what is missing before it compares', async () => {
@@ -127,6 +137,11 @@ describe('What a question about runs was read as (step 68)', () => {
     for (const odd of [null, 3, {}, { ...query, kind: 'odd' }, { ...query, where: [null] }, { ...query, runs: 'x' }]) {
       expect(toRunsQuery(odd)).toBeUndefined();
     }
+  });
+
+  it('says "or" between two values of one condition', () => {
+    const where: RunsQuery['where'] = ['1', '2'].map((value) => ({ field: 'seed', op: '=', value }));
+    expect(describeQuery({ ...query, where }, String)).toBe('highest grasp_success, seed is 1, or seed is 2');
   });
 
   it('names the runs it is limited to', () => {

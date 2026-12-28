@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiChatResponse, compareRuns, type RunsQuery, sendChat } from '../../api/client';
 import { AskPage } from '../../test/AskPage';
@@ -36,6 +36,26 @@ describe('Comparing runs again in a conversation (step 68)', () => {
     window.HTMLElement.prototype.scrollIntoView = original;
     vi.mocked(sendChat).mockReset();
     vi.mocked(compareRuns).mockReset();
+  });
+
+  it('keeps the old answer when it was cancelled before the new one came', async () => {
+    vi.mocked(sendChat).mockResolvedValue(reply('Kite leads.', query));
+    let arrive: (response: ApiChatResponse) => void = () => undefined;
+    vi.mocked(compareRuns).mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AskPage />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Ask a question' }), 'The best?{Enter}');
+    await screen.findByText('Kite leads.');
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.click(await screen.findByRole('button', { name: 'Compare again' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => arrive(reply('Wren leads.', query)));
+    expect(screen.getByText('Kite leads.')).toBeInTheDocument();
+    expect(screen.queryByText('Wren leads.')).not.toBeInTheDocument();
   });
 
   it('puts the new answer in place of the old one, and the next question is asked with it', async () => {

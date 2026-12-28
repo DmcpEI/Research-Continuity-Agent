@@ -25,7 +25,7 @@ type AnswerBubbleProps = {
   missingPapers?: string[];
   runsQuery?: RunsQuery | null;
   /** Compares the runs again, with what the user changed. */
-  onCompareRuns?: (answerId: string, query: RunsQuery) => Promise<string>;
+  onCompareRuns?: (answerId: string, query: RunsQuery, isWanted: () => boolean) => Promise<string>;
   trace: Record<string, unknown> | null;
   onCitationClick?: OpenSource;
   /** Set when the passages stand in the panel beside the page: shows them, at one marker or not. */

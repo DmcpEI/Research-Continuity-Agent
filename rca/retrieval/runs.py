@@ -12,11 +12,14 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 from fractions import Fraction
+from functools import cached_property
 from math import isfinite
 from typing import Annotated, Any, Literal
+from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel, Field
 
@@ -25,30 +28,42 @@ State = Literal["complete", "failed", "running", "unknown"]
 Kind = Literal["best", "list", "compare", "average", "count"]
 Op = Literal["=", "!=", ">", ">=", "<", "<="]
 
-_STATES: dict[str, State] = {
-    word: state
-    for state, words in {
-        "complete": "complete completed finished done success succeeded successful ok",
-        "failed": "failed failure crashed error errored killed aborted cancelled canceled",
-        "running": "running pending queued started scheduled paused in-progress in_progress",
-    }.items()
-    for word in words.split()
-}
+# In this order: "not finished" is not "finished", nor is "finished with errors".
+_STATES: tuple[tuple[State, re.Pattern[str]], ...] = tuple(
+    (state, re.compile(rf"(?<![^\W_])(?:{words})", re.IGNORECASE))
+    for state, words in (
+        ("complete", r"early[\s_-]*stop|stopped[\s_-]+early"),
+        ("running", r"not[\s_-]+(?:yet[\s_-]+)?(?:finish|complet|done|start)|incomplet|unfinish"
+                    r"|in[\s_-]*progress|em[\s_-]+curso|a[\s_-]+correr"),
+        ("failed", r"fail|crash|err(?:or)?|kill|abort|cancel|time[\s_-]*d?[\s_-]*out"
+                   r"|out[\s_-]*of[\s_-]*mem|oom|preempt|interrupt|diverge|stopped|terminated|node_fail"
+                   r"|falh|cancelad"),
+        ("complete", r"complet|finish|done|succe|ok(?![^\W_])|passed|conclu|terminad|acabad"),
+        ("running", r"running|pending|queue|start|schedul|paus"),
+    )
+)  # fmt: skip
 STATE_NAMES = ("status", "state")
 _DATE_NAMES = ("date", "started", "started_at", "start_time", "created", "created_at", "timestamp")
 # What a file puts its values under. Left out of their names when that leaves them different.
-_WRAPPERS = frozenset(
-    "metrics metadata meta config configuration params parameters hyperparameters hparams results "
-    "result summary settings args".split()
+_CHOSEN = frozenset(
+    "config configuration params parameters hyperparameters hparams settings args".split()
 )
-_LONGEST_LIST = 20
-_MOST_VALUES = 300  # of one run: a curve of thousands of steps is no measure
-_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_MEASURED = frozenset("metrics results result summary".split())
+_WRAPPERS = _CHOSEN | _MEASURED | {"metadata", "meta"}
+_LONGEST_LIST = 20  # a longer one is the course of a run, not a measure of it
+_MOST_VALUES = 1000  # of one run, those that stand highest in the file first
+_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d{1,3})?")
 # Read off the name of a measure: which end is the good one.
 _LESS_IS_BETTER = re.compile(
-    r"(?:^|[^a-z])(?:loss|errors?|err|latency|time|duration|ms|secs?|seconds|minutes|mins?|hours"
-    r"|collisions?|failures?|perplexity|ppl|mae|mse|rmse|wer|cer|fid|cost|memory|vram|drops?)"
-    r"(?:$|[^a-z])"
+    r"(?:^|[^a-z])(?:loss|errors?|err|latency|time|runtime|elapsed|delay|duration|ms|secs?|seconds"
+    r"|minutes|mins?|hours|collisions?|failures?|perplexity|ppl|nll|entropy|kl|bpd|regret|mae|mse"
+    r"|rmse|mape|wer|cer|eer|ece|fpr|fnr|brier|fid|fvd|lpips|ade|fde|chamfer|cost|memory|vram"
+    r"|drops?)(?:$|[^a-z])"
+)
+_MORE_IS_BETTER = re.compile(
+    r"(?:^|[^a-z])(?:acc|accuracy|precision|recall|sensitivity|specificity|f|auc|auroc|auprc|ap|map"
+    r"|iou|miou|dice|scores?|success|successes|reward|returns?|bleu|rouge|meteor|cider|psnr|ssim|r"
+    r"|throughput|fps|correct|solved|wins?|free|to_failure|coverage|utili[sz]ation)(?:$|[^a-z])"
 )
 # Runs with other values here were not measured on the same thing.
 _MEASURED_ON = frozenset("split dataset data test_set testset benchmark task scene scenes".split())
@@ -71,6 +86,8 @@ class RunQuery(BaseModel):
     show: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=8)
     # Runs that failed or are still going have numbers of a part only.
     unfinished: bool = False
+    # What the question also says and this cannot hold. For the answer, not kept.
+    left_out: list[str] = Field(default_factory=list, exclude=True)
 
 
 class Run(BaseModel):
@@ -104,7 +121,13 @@ class Comparison(BaseModel):
 
 
 def state_of(value: Any) -> State:
-    return _STATES.get(str(value).strip().casefold(), "unknown")
+    """ "FAILED: OOM" and "timeout" are failed too; "0 errors" says nothing of it."""
+    text = re.sub(r"\b(?:no|0|without|sem)\s+\w+", " ", str(value)[:200])
+    return next((state for state, words in _STATES if words.search(text)), "unknown")
+
+
+def says_state(field: str) -> bool:
+    return field.rpartition(".")[2].casefold() in STATE_NAMES
 
 
 def as_number(value: Value) -> Fraction | None:
@@ -112,9 +135,17 @@ def as_number(value: Value) -> Fraction | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, str):
-        value = value.strip()
-        return Fraction(value) if len(value) < 40 and _NUMBER.fullmatch(value) else None
-    return Fraction(str(value)) if isfinite(value) else None
+        text = value.strip()
+        bare = text.removesuffix("%").rstrip()
+        if not re.fullmatch(r"[-+]?[1-9]\d{0,2}(?:,\d{3})+", bare):  # 1,234 can be either
+            bare = re.sub(r"^([-+]?\d+),(\d+)$", r"\1.\2", bare)
+        if len(bare) >= 40 or not _NUMBER.fullmatch(bare) or not isfinite(float(bare)):
+            return None
+        return Fraction(bare) / (100 if text.endswith("%") else 1)
+    try:
+        return Fraction(str(value)) if isfinite(value) else None
+    except (OverflowError, ValueError):  # a whole number of hundreds of digits
+        return None
 
 
 def as_date(value: Value) -> datetime | None:
@@ -136,28 +167,43 @@ def shown(value: Value) -> str:
 
 def _written(number: Fraction, like: Iterable[Value]) -> str:
     """A worked-out number with one decimal more than the ones it is from, at most."""
-    texts = [str(value).lower() for value in like]
-    if any("e" in text for text in texts):
-        return f"{float(number):.4g}"
+    texts = [str(value).strip().lower().replace(",", ".") for value in like]
+    if texts and all(text.endswith("%") for text in texts):
+        return _written(number * 100, [text.removesuffix("%").rstrip() for text in texts]) + "%"
+    texts = [f"{as_number(text)}" if text.endswith("%") else text for text in texts]
+    if any("e" in text or "/" in text for text in texts):
+        try:
+            return f"{float(number):.4g}"
+        except OverflowError:
+            return f"{Decimal(number.numerator) / Decimal(number.denominator):.4g}"
     places = max((len(text.partition(".")[2]) for text in texts), default=0) + 1
     text = f"{float(round(number, places)):.{places}f}"
     return text.rstrip("0").rstrip(".")
 
 
-def _flat(value: Any, path: tuple[str, ...], into: dict[tuple[str, ...], Value]) -> None:
-    if len(into) >= _MOST_VALUES:
-        return
-    if isinstance(value, dict):
-        for name, item in value.items():
-            _flat(item, (*path, str(name)), into)
-    elif isinstance(value, list) and any(isinstance(item, dict | list) for item in value):
-        for place, item in enumerate(value, 1):
-            _flat(item, (*path, str(place)), into)
-    elif isinstance(value, list):
-        more = f", … ({len(value)} values)" if len(value) > _LONGEST_LIST else ""
-        into[path] = ", ".join(shown(item) for item in value[:_LONGEST_LIST]) + more
-    else:
-        into[path] = value
+def _flat(data: Mapping[str, Any]) -> tuple[dict[tuple[str, ...], Value], bool]:
+    """The values by where they stand, level by level, and whether that is all of them."""
+    found: dict[tuple[str, ...], Value] = {}
+    level: list[tuple[tuple[str, ...], Any]] = [((), data)]
+    while level:
+        below: list[tuple[tuple[str, ...], Any]] = []
+        for path, value in level:
+            if isinstance(value, dict):
+                below += [((*path, str(name)), item) for name, item in value.items()]
+            elif isinstance(value, list) and any(isinstance(item, dict | list) for item in value):
+                if len(value) > _LONGEST_LIST:
+                    found[path] = f"{len(value)} entries"
+                else:
+                    below += [((*path, str(place)), item) for place, item in enumerate(value, 1)]
+            elif isinstance(value, list):
+                more = f", … ({len(value)} values)" if len(value) > _LONGEST_LIST else ""
+                found[path] = ", ".join(shown(item) for item in value[:_LONGEST_LIST]) + more
+            else:
+                found[path] = value
+            if len(found) >= _MOST_VALUES:
+                return found, False
+        level = below
+    return found, True
 
 
 def _first(data: Mapping[str, Any], names: Sequence[str]) -> Any:
@@ -170,15 +216,34 @@ def _first(data: Mapping[str, Any], names: Sequence[str]) -> Any:
 def _same_text(text: str) -> str:
     """ "Unseen mugs" and "unseen_mugs" are one value."""
     text = unicodedata.normalize("NFKC", text).casefold()
-    return re.sub(r"[\W_]+", "", text) or text.strip()
+    return re.sub(r"[\s_-]+", "", text) or text.strip()
 
 
 def joined(text: str, chunk: str, overlap: int) -> str:
     """A passage added to the text before it, without the words the two share."""
-    for shared in range(min(len(text), len(chunk), overlap), 19, -1):
+    shortest = 19 if overlap >= 40 else overlap // 2  # fewer are the same by chance
+    for shared in range(min(len(text), len(chunk), overlap), shortest, -1):
         if text.endswith(chunk[:shared]):
             return text + chunk[shared:]
     return f"{text}\n\n{chunk}" if text else chunk
+
+
+def _read(passages: Sequence[tuple[str, str]], overlap: int) -> dict[str, Any] | None:
+    """The file its passages are of. They were cut with the overlap set at the time, so when they
+    do not fit together with the one of today, others are tried."""
+    for tried in (overlap, 2000, 0):
+        if tried:
+            text = ""
+            for _, passage in passages:
+                text = joined(text, passage, tried)
+        else:
+            text = "".join(passage for _, passage in passages)
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            continue
+        return data if isinstance(data, dict) else None
+    return None
 
 
 class Runs:
@@ -191,23 +256,19 @@ class Runs:
         self._passages = {source_id: passages for source_id, (_, passages) in stored.items()}
         self.runs: list[Run] = []
         self.unread: list[str] = []
+        self.cut: list[str] = []  # with more values than are read
         read = []
         titles = Counter(title for title, _ in stored.values())
         for source_id, (title, passages) in stored.items():
-            text = ""
-            for _, passage in passages:
-                text = joined(text, passage, overlap)
-            try:
-                data = json.loads(text)
-            except (ValueError, RecursionError):
-                data = None
-            if not isinstance(data, dict):
+            data = _read(passages, overlap)
+            if data is None:
                 self.unread.append(title)
                 continue
-            flat: dict[tuple[str, ...], Value] = {}
-            _flat(data, (), flat)
+            flat, is_all = _flat(data)
+            if not is_all:
+                self.cut.append(title)
             read.append((source_id, title, data, flat))
-        names = self._names(path for *_, flat in read for path in flat)
+        names = self._names([flat for *_, flat in read])
         for source_id, title, data, flat in read:
             state = state_of(_first(data, STATE_NAMES))
             date = _first(data, _DATE_NAMES)
@@ -227,19 +288,37 @@ class Runs:
         self.runs.sort(key=lambda run: (as_date(run.date) or latest, run.name), reverse=True)
 
     @staticmethod
-    def _names(paths: Iterable[tuple[str, ...]]) -> dict[tuple[str, ...], str]:
+    def _names(files: Sequence[Mapping[tuple[str, ...], Value]]) -> dict[tuple[str, ...], str]:
+        """A short name for the value at each path. "Accuracy", `metrics.accuracy` and
+        `results.accuracy` of three runs are one; two of one run are not, nor is a setting what was
+        measured (`config.loss` and `results.loss`)."""
+
         def short(path: tuple[str, ...]) -> str:
             while len(path) > 1 and path[0].casefold() in _WRAPPERS:
                 path = path[1:]
             return ".".join(path)
 
-        found = dict.fromkeys(paths)
-        taken: dict[str, int] = {}
-        for path in found:
-            taken[short(path)] = taken.get(short(path), 0) + 1
-        return {path: short(path) if taken[short(path)] == 1 else ".".join(path) for path in found}
+        spelled: dict[str, str] = {}
+        groups: dict[str, set[bool]] = {}
+        apart: set[str] = set()
+        for file in files:
+            here: set[str] = set()
+            for path in file:
+                key, group = short(path).casefold(), path[0].casefold()
+                if key in here:
+                    apart.add(key)
+                here.add(key)
+                spelled.setdefault(key, short(path))
+                if len(path) > 1 and group in _CHOSEN | _MEASURED:
+                    groups.setdefault(key, set()).add(group in _MEASURED)
+        apart |= {key for key, kinds in groups.items() if len(kinds) > 1}
+        return {
+            path: ".".join(path) if (key := short(path).casefold()) in apart else spelled[key]
+            for file in files
+            for path in file
+        }
 
-    @property
+    @cached_property
     def fields(self) -> dict[str, list[Value]]:
         """Every value the runs have, by name, each different one once."""
         found: dict[str, dict[str, Value]] = {}
@@ -248,7 +327,7 @@ class Runs:
                 found.setdefault(name, {}).setdefault(shown(value), value)
         return {name: list(values.values()) for name, values in found.items()}
 
-    @property
+    @cached_property
     def measures(self) -> list[str]:
         """The values that have an order: numbers and dates."""
         return [
@@ -269,6 +348,8 @@ class Runs:
 
     def _meets(self, run: Run, condition: Condition) -> bool:
         """False too when the run does not have the value: nothing is known of it."""
+        if condition.field == "name":
+            return (_same_text(run.title) == _same_text(condition.value)) == (condition.op == "=")
         value = run.values.get(condition.field)
         if value is None:
             return False
@@ -281,8 +362,9 @@ class Runs:
                 left = left.replace(hour=0, minute=0, second=0, microsecond=0)
         elif condition.op in ("=", "!="):
             left, right = _same_text(shown(value)), _same_text(condition.value)
-            if (state := state_of(value)) != "unknown" and state_of(condition.value) != "unknown":
-                left, right = state, state_of(condition.value)  # "crashed" is "failed"
+            states = state_of(value), state_of(condition.value)
+            if says_state(condition.field) and "unknown" not in states:
+                left, right = states  # "crashed" is "failed"
         else:
             return False
         return {
@@ -295,20 +377,30 @@ class Runs:
         }[condition.op]
 
     def asked_number(self, condition: Condition) -> Fraction | None:
-        """ "85%" of a value that is written 0.86 is 0.85."""
-        text = condition.value.strip()
-        number = as_number(text.removesuffix("%").strip())
-        if number is None or abs(number) <= 1:
+        """ "85%" is 0.85 of a value that is written 0.86, and 85 of one that is written 86."""
+        number = as_number(condition.value)
+        if number is None or not condition.value.strip().endswith("%"):
             return number
         values = [as_number(run.values.get(condition.field)) for run in self.runs]
         is_share = all(0 <= value <= 1 for value in values if value is not None)
-        return number / 100 if is_share and any(v is not None for v in values) else number
+        return number if is_share else number * 100
 
     def compare(self, query: RunQuery) -> Comparison:
+        if query.kind == "count":  # of runs, whatever they have
+            query = query.model_copy(update={"measure": None, "order": None})
         chosen = [run for run in self.runs if not query.runs or run.id in query.runs]
-        chosen = [run for run in chosen if all(self._meets(run, c) for c in query.where)]
+        # "Seed 1 or 2": no run has both.
+        either: dict[str, list[Condition]] = {}
+        for place, one in enumerate(query.where):
+            key = one.field if one.op == "=" else f"{place}"
+            either.setdefault(f"{one.op} {key}", []).append(one)
+        chosen = [
+            run
+            for run in chosen
+            if all(any(self._meets(run, c) for c in some) for some in either.values())
+        ]
         measure = query.measure
-        asks_state = any(c.field.rpartition(".")[2] in STATE_NAMES for c in query.where)
+        asks_state = any(says_state(c.field) for c in query.where)
         is_date = measure is not None and any(as_date(run.values.get(measure)) for run in chosen)
         unfinished = []
         if measure and not (is_date or query.unfinished or query.runs or asks_state):
@@ -355,5 +447,35 @@ class Runs:
         return found
 
 
-def less_is_better(measure: str) -> bool:
-    return bool(_LESS_IS_BETTER.search(measure.casefold()))
+# What each library's runs were last read from, and the runs.
+_kept: WeakKeyDictionary[Any, tuple[object, Runs]] = WeakKeyDictionary()
+
+
+def runs_of(store: Any, overlap: int, source_ids: Collection[str] | None = None) -> Runs | None:
+    """The runs of a library (GraphStore), or of the chosen sources; None without any. Kept until
+    one changes: every question asks for them, and a log can be long."""
+    versions = [
+        version
+        for version in store.experiment_versions()
+        if source_ids is None or version[0] in source_ids
+    ]
+    if not versions:
+        return None
+    state = (versions, overlap)
+    kept = _kept.get(store)
+    if kept is None or kept[0] != state:
+        chosen = {source_id for source_id, *_ in versions}
+        stored = store.experiment_passages()
+        runs = Runs({name: run for name, run in stored.items() if name in chosen}, overlap)
+        kept = _kept[store] = (state, runs)
+    return kept[1]
+
+
+def better(measure: str) -> Literal["highest", "lowest"] | None:
+    """Which end of a measure is the good one, by its name; None when that does not say it."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", measure).casefold()
+    names = f"{measure.casefold()} {words}"
+    is_less, is_more = _LESS_IS_BETTER.search(names), _MORE_IS_BETTER.search(names)
+    if bool(is_less) == bool(is_more):
+        return None
+    return "lowest" if is_less else "highest"

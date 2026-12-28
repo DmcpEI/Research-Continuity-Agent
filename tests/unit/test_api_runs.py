@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from rca.api.main import create_app
 from rca.config.settings import Settings
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
 from rca.flows.generate_flow import GenerateFlow
-from rca.flows.retrieve_flow import RetrievalBundle
+from rca.flows.retrieve_flow import RetrievalBundle, RetrievalHit
 from rca.llm.client import ChatResponse, ToolChatResponse
 from rca.mcp_servers.experiments.server import NO_RUNS, RunTools, make_server
 from rca.store.graph_store import GraphStore
@@ -59,11 +60,14 @@ class Search:
     """Finds nothing, and remembers where it was told to look."""
 
     def __init__(self, store: GraphStore) -> None:
-        self.graph_store, self.scopes = store, []
+        self.graph_store, self.scopes, self.with_runs = store, [], []
+        self.unrelated: list[RetrievalHit] = []  # what it finds, scored too low for an answer
 
     def retrieve(self, query: str, **chosen) -> RetrievalBundle:
         self.scopes.append(chosen.get("scope"))
-        return RetrievalBundle(query=query, hits=[])
+        self.with_runs.append(chosen.get("with_runs", True))
+        hits = [] if chosen.get("scope") == "notes" else self.unrelated
+        return RetrievalBundle(query=query, hits=hits, rerank_max=-20 if hits else None)
 
 
 @pytest.fixture
@@ -124,8 +128,14 @@ def test_what_is_not_about_the_runs_is_searched_as_before(library, reply) -> Non
 
 def test_a_question_about_a_papers_run_is_not_answered_with_the_users(library) -> None:
     client, model, search = library[2]()
+    search.unrelated = [
+        RetrievalHit(node_id="chk:pdf/a:0000", score=0.1, title="a", excerpt="Boxes.")
+    ]
     client.post("/chat", json={"query": "What does the best run of the paper report?"})
-    assert model.filters == 0 and search.scopes[0] == "papers"
+    # The user's notes on that paper are still looked in.
+    assert (model.filters, search.scopes[0]) == (0, None)
+    assert "notes" in search.scopes  # again, before the question is refused
+    assert not any(search.with_runs)
 
 
 def test_only_papers_or_chosen_sources_leave_out_the_other_runs(library) -> None:
@@ -151,6 +161,32 @@ def test_a_changed_filter_is_compared_without_the_model(library) -> None:
     unknown = client.post("/runs/compare", json={"query": asked | {"measure": "gone"}}).json()
     assert unknown["outcome"] == "not_found"
     assert model.filters == 0
+
+
+def test_a_count_and_half_an_emoji(library) -> None:
+    client, *_ = library[2]()
+    asked = {"kind": "count", "measure": "score"}
+    reply = client.post("/runs/compare", json={"query": asked}).json()
+    assert reply["answer"].startswith("**3 runs**") and "(failed)" in reply["answer"]
+    assert reply["runs_query"]["measure"] is None
+    odd = {"where": [{"field": "status", "value": "\ud83d"}]}
+    body = json.dumps({"query": odd})
+    sent = client.post("/runs/compare", content=body, headers={"content-type": "application/json"})
+    assert sent.status_code == 200
+
+
+def test_runs_are_read_once_until_one_changes(library, monkeypatch) -> None:
+    _, store, start = library
+    client, *_ = start()
+    read = []
+    passages = store.experiment_passages
+    monkeypatch.setattr(store, "experiment_passages", lambda: read.append(1) or passages())
+    for _ in range(3):
+        client.post("/chat", json={"query": "What is a bin?"})
+    assert len(read) == 1
+    add_run(store, "Owl", metrics={"score": 1})
+    reply = client.post("/chat", json={"query": "Which of my runs has the best score?"}).json()
+    assert reply["answer"].startswith("**Owl**") and len(read) == 2
 
 
 def test_the_values_to_choose_from(library) -> None:
@@ -227,6 +263,22 @@ def test_tasks_compares_the_same_runs_and_cites_them(library) -> None:
     assert "compare_runs" in model.tools
     assert model.read.startswith("**Kite** has the highest score, of 2 runs: **0.94** [[chk:")
     assert result.answer == "It is **Kite** [[chk:experiment/kite:0000]], with 0.94."
+
+
+def test_a_locked_library_does_not_stop_a_task(library, monkeypatch) -> None:
+    settings, store, _ = library
+    model = Agent(BEST, ("compare_runs", {"question": "best?"}), "Attention weighs words.")
+    registry = ToolRegistry(
+        settings, mcp_manager=NoServers(), retrieve_flow=Search(store), llm=lambda: model
+    )
+
+    def locked() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store, "experiment_versions", locked)
+    result = AgentLoop(settings, registry=registry, llm_client=model).run("What is attention?")
+    assert result.answer == "Attention weighs words."
+    assert registry.cite_runs("Kite is best.") == "Kite is best."
 
 
 def test_tasks_has_nothing_to_compare_without_runs(library, tmp_path: Path) -> None:

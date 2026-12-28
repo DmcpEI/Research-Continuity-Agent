@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
+import sqlite3
 from collections.abc import Callable
 from time import perf_counter
 from typing import Any
@@ -16,7 +18,9 @@ from rca.config.settings import Settings, get_settings
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.flows.runs_flow import ask_filter, with_run_tags, write_answer
 from rca.llm.client import LLMClient
-from rca.retrieval.runs import Runs
+from rca.retrieval.runs import Runs, runs_of
+
+logger = logging.getLogger(__name__)
 
 # About one chunk; keeps five results within a small model's context across a few tool turns.
 # A table shown with its column names may be longer, up to table_rows.MAX_SHOWN.
@@ -149,11 +153,15 @@ class ToolRegistry:
         return [*self._tools.values(), *([_compare_runs_tool(runs)] if runs else [])]
 
     def _runs(self) -> Runs | None:
-        """The runs of the library as it is now; None when there is nothing to compare."""
+        """The runs of the library as it is now; None when there is nothing to compare. A library
+        that cannot be read now is no reason to stop a task that may not need them."""
         if self._llm is None or self._graph_store is None:
             return None
-        stored = self._graph_store.experiment_passages()
-        runs = Runs(stored, self.settings.chunk_overlap) if stored else None
+        try:
+            runs = runs_of(self._graph_store, self.settings.chunk_overlap)
+        except sqlite3.Error:
+            logger.warning("Reading the runs of the library failed", exc_info=True)
+            return None
         return runs if runs and runs.runs else None
 
     def cite_runs(self, answer: str) -> str:
@@ -165,7 +173,7 @@ class ToolRegistry:
         """The answer of Ask (rca/flows/runs_flow.py): code does the comparing."""
         runs = self._runs()
         if runs is None or self._llm is None:
-            return "There are no experiment runs in the library."
+            return "No experiment runs can be read from the library now."
         asked, _ = ask_filter(self._llm(), question, runs)
         if asked is None:
             return (

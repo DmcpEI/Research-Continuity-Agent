@@ -518,6 +518,17 @@ class GraphStore:
             ).fetchall()
         return [row["target"] for row in rows]
 
+    def experiment_versions(self) -> list[tuple[str, str, str]]:
+        """ID, title and metadata of every experiment: another list when one was added, removed or
+        read again (the metadata names the revision), without reading what they hold."""
+        with self.connect() as connection:
+            return [
+                tuple(row)
+                for row in connection.execute(
+                    "SELECT id, title, metadata FROM nodes WHERE kind = 'experiment' ORDER BY id"
+                )
+            ]
+
     def experiment_passages(self) -> dict[str, tuple[str, list[tuple[str, str]]]]:
         """Title and passages (ID and text, in order) of every experiment, by its source ID."""
         with self.connect() as connection:

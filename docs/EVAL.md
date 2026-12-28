@@ -3033,7 +3033,15 @@ was asked once at the end, and nothing was chosen on it before that.
 - Numbers: 300 random sets of runs, compared again by a second calculation, are equal
   (`tests/unit/test_runs.py`), and the expected answers of 11 questions are worked out again from the files.
 
-**Known limits.** The model still chooses the value: asked for "grasp success" in a library where no run has it, it took
+- **After an independent review** of the first version, which got confident wrong answers out of it: "the second best
+  run" was the best one, "more than 20k steps" was more than 20, "FAILED: OOM" was a finished run, a long training
+  history hid the results after it, and a question about "the experiments for the paper" no longer saw the user's
+  notes. All are fixed, each with a test that fails on the first version. Of 20 more questions of that kind, asked with the
+  model, none names a wrong run; one showed that the model wrote blanks for 28 s where it wanted a bare number,
+  which is allowed now. Both sets were asked again afterwards.
+
+**Known limits.** What the filter cannot hold is recognised by words, in English and Portuguese; said in another way it
+can still be missed, and "Looked for" is where to see it. The model still chooses the value: asked for "grasp success" in a library where no run has it, it took
 mAP50. The answer now says "Your question does not name mAP50: RCA took it as the value you meant", but a value that
 shares a word with the question gets no such line, and neither does a condition that no run has ("on unseen mugs"). "Looked for"
 shows both cases. Answers about runs are in English, also for a question in Portuguese. The questions were written by the one who

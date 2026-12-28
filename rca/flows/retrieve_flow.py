@@ -652,6 +652,7 @@ class RetrieveFlow:
         within: Collection[str] | None = None,
         asked: str | None = None,
         scope: Scope | None = None,
+        with_runs: bool = True,
         by_meaning: bool = False,
     ) -> RetrievalBundle:
         """The passages for a question; with `within`, only of these sources (step 64). The
@@ -659,12 +660,20 @@ class RetrieveFlow:
 
         `asked`, the question as the user put it: their own notes are then searched too, apart,
         because a few short notes do not get past the passages of many papers, and the keywords
-        added to `query` are of papers (step 66b). `scope` leaves out the notes or the papers.
+        added to `query` are of papers (step 66b). `scope` leaves out the notes or the papers,
+        `with_runs=False` only the experiments (step 68).
 
         `by_meaning` keeps the order of the searches: the reranker reads English only, and puts a
         note in another language last (step 66c)."""
-        sources = set(self.graph_store.list_source_titles()) if scope and within is None else set()
-        looked_in = {s for s in sources if is_own(s) == (scope == "notes")} if sources else within
+
+        def fits(node_id: str) -> bool:
+            if not with_runs and _source_of(node_id).startswith("src:experiment/"):
+                return False
+            return scope is None or is_own(node_id) == (scope == "notes")
+
+        is_limited = scope is not None or not with_runs
+        sources = self.graph_store.list_source_titles() if is_limited and within is None else {}
+        looked_in = {source for source in sources if fits(source)} if sources else within
         # Passed on only when set, so a store without the option still answers.
         chosen = {} if looked_in is None else {"within": looked_in}
         hit_map: dict[str, RetrievalHit] = {}
@@ -780,7 +789,7 @@ class RetrieveFlow:
             about_me = scope == "notes" or asks_about_me(asked)
             # Fewer when it is not about the user: each one ranked takes time from every question.
             most = fetch_limit if about_me else min(fetch_limit, OWN_POOL)
-            own = self._own_hits(asked, most, within, about_me)
+            own = self._own_hits(asked, most, within, about_me, fits)
             own_come_first = bool(own) and about_me and within is None
             hit_stages.update({hit.node_id: "own_notes" for hit in own})
             if trace is not None:
@@ -935,8 +944,8 @@ class RetrieveFlow:
                         final_hits.append(hit)
             # The promise, whatever a step above comes to do.
             final_hits = [hit for hit in final_hits if _source_of(hit.node_id) in within]
-        if scope is not None:
-            final_hits = [hit for hit in final_hits if is_own(hit.node_id) == (scope == "notes")]
+        if is_limited:
+            final_hits = [hit for hit in final_hits if fits(hit.node_id)]
         final_hits = [self._where_now(hit) for hit in final_hits]
 
         for hit in final_hits:
@@ -987,7 +996,12 @@ class RetrieveFlow:
         return [_named_paper_hit(node) for node in nodes if node is not None]
 
     def _own_hits(
-        self, asked: str, limit: int, within: Collection[str] | None, about_me: bool
+        self,
+        asked: str,
+        limit: int,
+        within: Collection[str] | None,
+        about_me: bool,
+        fits: Callable[[str], bool] = is_own,
     ) -> list[RetrievalHit]:
         """The passages of the user's own notes nearest to the question, by meaning and by word,
         and what they kept about papers."""
@@ -995,7 +1009,7 @@ class RetrieveFlow:
         if list_titles is None:
             return []
         # Notes chosen by name are in the search of the chosen sources already.
-        notes = {s for s in list_titles() if is_own(s)} if within is None else set()
+        notes = {s for s in list_titles() if is_own(s) and fits(s)} if within is None else set()
         scores: dict[str, float] = {}
         nodes: dict[str, Node] = {}
         if notes:

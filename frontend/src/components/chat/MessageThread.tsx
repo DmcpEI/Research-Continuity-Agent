@@ -47,7 +47,7 @@ type MessageThreadProps = {
   openQuestions?: ReadonlyMap<string, string>;
   onKeepQuestion?: (answerId: string) => Promise<void>;
   /** Compares the runs of the last answer again, with what the user changed. */
-  onCompareRuns?: (answerId: string, query: RunsQuery) => Promise<string>;
+  onCompareRuns?: (answerId: string, query: RunsQuery, isWanted: () => boolean) => Promise<string>;
   /** Goes into the question box, under what is typed there already. */
   toType?: string;
   onTyped?: () => void;
