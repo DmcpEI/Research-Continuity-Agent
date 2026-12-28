@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import time
+import unicodedata
 
 import pytest
 
-from rca.flows.citation_check import better_passage
+from rca.flows.citation_check import (
+    better_passage,
+    is_in_another_language,
+    statement_before,
+)
 
 WEEK_5 = """Lab notebook › Week 5
 - Correction to the striped tray pilot: it is 15 successes in 20 attempts.
@@ -50,12 +55,54 @@ def test_a_statement_is_pointed_to_the_passage_that_holds_it(statement, cited, r
         ("Falcon: 0.86", [0]),
         # About where something stands, not about what it says.
         ("The striped tray pilot, 15 successes in 20 attempts, is in Table II", [1]),
+        ("Fig. 2 shows the striped tray pilot, 15 successes in 20 attempts", [1]),
+        ("Eq. 3 gives the striped tray pilot, 15 successes in 20 attempts", [1]),
         ("This grey backdrop and the handle of the pan are described in block", [1]),
         ("", [1]),
     ],
 )
 def test_a_citation_that_may_be_right_stays(statement, cited) -> None:
     assert better_passage(statement, cited, PASSAGES) is None
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "statement"),
+    [
+        ("The camera moved. The rim was cut off", ".", "The camera moved. The rim was cut off"),
+        ("- one\n- The rim was cut off ", "\n", "- The rim was cut off"),
+        ("The rim was cut off.", " The pan is grey.", "The rim was cut off."),
+        ("The rim was cut off.", "", "The rim was cut off."),
+        # The citation stands before what it is for.
+        ("In ", " a gripper holds boxes", ""),
+        (" a gripper holds porous boxes, whereas in ", " the camera is high.", ""),
+        (" shows a gripper with porous boxes, while ", " shows the camera.", ""),
+        (" reports a gripper with porous boxes. ", " reports a high camera.", ""),
+        ("", " reports a high camera.", ""),
+    ],
+)
+def test_the_statement_of_a_citation(before, after, statement) -> None:
+    assert statement_before(before, after) == statement
+
+
+@pytest.mark.parametrize(
+    ("answer", "passage", "expected"),
+    [
+        ("Your short paper is due on March 14.", "O artigo curto: entregar a 14 de março.", True),
+        ("O artigo é para entregar a 14 de março.", "The short paper is due on March 14.", True),
+        ("The room is booked.", "The camera is high.\n- A técnica vai reservar a sala.", True),
+        ("Falcon reached a grasp success of 86%.", RUN, True),
+        ("Paris hosted the Olympics.", "The camera is above the tray for the rim.", False),
+        ("O preço da garra é de 12 euros.", "A câmara está em cima da mesa.", False),
+        ("Paris hosted the Olympics.", "Camera, 62 cm", False),
+    ],
+)
+def test_whether_a_passage_is_in_another_language(answer, passage, expected) -> None:
+    assert is_in_another_language(answer, passage) is expected
+
+
+def test_an_accent_is_the_same_as_one_letter_or_two() -> None:
+    statement = unicodedata.normalize("NFD", "A técnica vai reservar a sala da reunião")
+    assert better_passage(statement, [1], [WEEK_5, WEEK_2]) == 0
 
 
 def test_a_right_citation_of_another_language_stays() -> None:

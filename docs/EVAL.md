@@ -2956,7 +2956,8 @@ Written and judged by one person, on one set of notes: it shows that it works th
 A simulated week of use showed right answers about notes that cited the wrong passage, and right answers refused
 for it. Two fictional notebooks, half of their lines in Portuguese, stand beside three runs and two papers; 24
 questions each, in both languages, with the words of the right answer and a piece of the line it comes from. The
-second notebook was written before any change and asked once.
+second notebook was written before any change and used for no choice. It was asked again after the independent
+review, with the same result.
 
 | 24 held-out questions, `qwen3.5:4b` | Before | After |
 |---|---|---|
@@ -2972,26 +2973,37 @@ script's word is not found (it prints 19 and 22 right, 14 and 22 good).
 The one wrong answer took a Portuguese weekday for another. On the working notebook 21 became 24
 (one by reading).
 
+| Both notebooks in a library of 25 papers and other notes: 48 questions | Before | After |
+|---|---|---|
+| Right, shown and with the evidence (1 and 2 by reading) | 37 | 43 |
+
+All 5 misses are a question in one language and a line in the other. No search finds that line among so many
+others: the models for the search by meaning and for the ranking both read English only.
+
 What was changed, and what each part does:
 - **The tag of a note stands after it.** What a note says last was cited as the next block, whose header with its
   tag was nearer. The same passages with the evidence at place 1 and 3: cited in 44 of 46 before, 46 of 46 after.
   With both a header tag and an end tag 45, with XML-like blocks 44. Papers only: the prompt is the same to the letter.
-- **A citation that holds next to nothing of its statement is moved** to the passage that holds most of it, by
-  counting words (0.4 ms a statement, no model). It says nothing about whether that passage supports the statement.
+- **A citation that holds next to nothing of its statement is moved** to the passage of the same source that
+  holds most of it, by counting words (0.4 ms a statement with 5 paper passages, no model). It says nothing
+  about whether that passage supports the statement.
 - **Before a refusal the user's notes are read.** A refusal takes about 5 s then instead of 1, in a library with
   notes; 11 of 11 questions that nothing answers were still refused.
 
 | The moved citations, on papers | Result |
 |---|---|
 | Labelled sentences (step 12): supported ones moved | 0 of 101 |
-| A citation swapped on purpose: noticed / back to its own passage | 43 of 49 / 37 of 49 |
-| Not fully supported ones moved | 9 of 38 |
-| 408 statements of QASPER answers, never used for tuning, each move read | 17 moved, all 17 to a passage that says it as well or better |
+| A citation swapped on purpose for one of the same paper: moved | 11 of 16, all back to the right passage |
+| Swapped for one of another paper: noticed by the words, but left | 32 of 33 |
+| Not fully supported ones moved | 8 of 38 |
+| 409 citations of QASPER answers, never used for tuning, each move read | 17 moved, all 17 to a passage that says it as well or better |
 | 263 statements of saved golden and robotics answers | 8 moved, none to another paper |
 
-**Known limits.** Words tell nothing across languages, so there only the place of the tag helps. A statement about a
-table, figure or block is left alone, since "Table II" is in many passages. A statement with two facts and one
-citation can go to the passage of the longer one. The notebooks are made up, and judged by the one who wrote them.
+**Known limits.** A citation of the wrong paper is not repaired: the first version did, and the independent review
+showed it moving a right citation of a Portuguese note to an English paper, which was then credited with the
+user's decision. No move in the saved answers above went to another paper. Words tell nothing across languages, so
+there only the place of the tag helps. A statement about a table, figure or block is left alone, since "Table II"
+is in many passages. A statement with two facts and one citation can go to the passage of the longer one. The notebooks are made up, and judged by the one who wrote them.
 A question in Portuguese about an English paper is still refused in 3 of 8 cases before the model is asked, unless
 the paper is recognised as named.
 

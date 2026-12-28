@@ -16,7 +16,12 @@ from rca.config.settings import Settings, get_settings
 from rca.contracts.ids import canonical_citation_markers
 from rca.contracts.trace import QueryTrace, StageTrace
 from rca.extractors.pdf_pages import parts_holding
-from rca.flows.citation_check import better_passage
+from rca.flows.citation_check import (
+    better_passage,
+    holds_its_numbers,
+    is_in_another_language,
+    statement_before,
+)
 from rca.flows.facts_check import (
     FACTS_SCHEMA,
     FactsStatus,
@@ -55,6 +60,7 @@ from rca.retrieval.own_notes import (
     asks_for_papers,
     is_own,
     paper_of,
+    source_of,
     weeks_of,
 )
 from rca.retrieval.query_classifier import QueryType, classify_query
@@ -424,7 +430,12 @@ Rules:
         # Step 2c: the reranker reads English only, and what it scores too low is refused below
         # without asking the model. A note may be in another language, so before that the user's
         # own notes are read, as for a question about the user (step 66c).
-        may_read_notes = scope is None and source_ids is None and not about_me
+        # Not when the question names a paper, or when nothing was scored.
+        may_read_notes = (
+            (scope is None and source_ids is None and not about_me)
+            and not (bundle.named_paper or bundle.missing_papers)
+            and not bundle.rerank_error
+        )
         is_refused = not context.strip() or self._scored_too_low(bundle, about_me)
         if may_read_notes and is_refused and self._has_own_notes():
             notes = self.retrieve_flow.retrieve(
@@ -438,7 +449,6 @@ Rules:
             )
             if notes.hits:
                 self._append_warning(trace, "nothing scored high enough; reading the user's notes")
-                notes.named_paper, notes.missing_papers = bundle.named_paper, bundle.missing_papers
                 bundle, context_hits, about_me = notes, notes.hits, True
                 context = self._build_context(context_hits)
                 trace.context_node_ids = [hit.node_id for hit in context_hits]
@@ -760,7 +770,8 @@ Rules:
     @classmethod
     def _cite_right_passages(cls, answer_text: str, context_hits: list, trace: QueryTrace) -> str:
         """The reply with each citation that holds next to nothing of its statement moved to the
-        passage that holds most of it (step 66c, rca/flows/citation_check.py)."""
+        passage of the same source that holds most of it (step 66c, rca/flows/citation_check.py).
+        Never to another source: that would credit a paper with what another one says."""
         ids = [hit.node_id for hit in context_hits]
         texts = [f"{hit.title}\n{hit.shown_text()}" for hit in context_hits]
         parts, end = [], 0
@@ -776,9 +787,16 @@ Rules:
             }
             better = None
             if cited or after_last in cited_ids:
-                # The words since the last citation, in its own line.
-                statement = before.rstrip().rsplit("\n", 1)[-1]
+                statement = statement_before(before, answer_text[run.end() :])
                 better = better_passage(statement, sorted(cited), texts)
+            if better is not None:
+                sources = {source_of(ids[place]) for place in cited}
+                if (
+                    source_of(ids[better]) not in sources
+                    if cited
+                    else not holds_its_numbers(statement, texts[better])
+                ):
+                    better = None
             if better is None:
                 parts.append(before + run.group(0))
             else:
@@ -1076,7 +1094,12 @@ Rules:
             return False
         # A note may be in another language than the answer, and then they share no words: the
         # check refused "due on March 14" from "a 14 de março" (step 66c).
-        if any(is_own(passage.node_id) for c in citations for passage in c.passages):
+        said = self._strip_citation_markers(answer_text)
+        if any(
+            is_own(passage.node_id) and is_in_another_language(said, passage.text)
+            for citation in citations
+            for passage in citation.passages
+        ):
             return True
 
         evidence_by_source: dict[str, list[str]] = {}

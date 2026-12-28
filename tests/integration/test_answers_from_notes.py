@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from rca.llm.client import ChatResponse
@@ -149,6 +151,63 @@ def test_an_english_answer_from_a_portuguese_note_is_shown(library, asked) -> No
     assert (answer["outcome"], len(answer["citations"])) == ("answered", 1)
 
 
+BOXES = "Suction cups lose vacuum on porous boxes. We compare them with a foam gripper on boxes."
+
+
+@pytest.mark.parametrize(
+    ("files", "reply", "cited"),
+    [
+        # A right citation is never moved to another source, which would then be credited.
+        (
+            {"boxes.pdf": BOXES, "lab.md": "# Lab\n\nEscolhi a garra de espuma porque as ventosas "
+             "perdem o vácuo nas caixas porosas."},
+            "You chose the foam gripper because suction cups lose vacuum on porous boxes",
+            "Escolhi a garra",
+        ),
+        (
+            {"falcon.json": '{"name": "Falcon", "metrics": {"grasp_success": 0.86}}',
+             "goal.md": "# Goal\n\nWe want a grasp success of 86% on the unseen mugs."},
+            "Falcon reached a grasp success of 86% on the unseen mugs",
+            "0.86",
+        ),
+    ],
+)  # fmt: skip
+def test_a_citation_stays_in_its_source(library, files, reply, cited) -> None:  # noqa: F811
+    for name, text in files.items():
+        library.add(name, text)
+
+    def chat(messages, **_):
+        blocks = re.findall(r"^\[(\d+)\](.*?)^\(end of block", messages[-1].content, re.M | re.S)
+        number = next((number for number, text in blocks if cited in text), 0)  # 0: keywords asked
+        return ChatResponse(text=f"{reply} [[{number}]].", raw={})
+
+    library.model.chat = chat
+    question = (
+        "Why did I choose the foam gripper, a garra, and what grasp success has Falcon on boxes?"
+    )
+    answer = library.client.post("/chat", json={"query": question}).json()
+    assert answer["outcome"] == "answered", answer["failure_labels"]
+    [citation] = answer["citations"]
+    assert cited in citation["passages"][0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("file", "reply"),
+    [
+        # Nothing of it is in the note, which is in the same language.
+        ("lab.md", "Paris hosted the Olympics during 1924 [[1]]."),
+        # No passage has that number, and the best one does not hold "99".
+        ("boxes.pdf", "Porous boxes lose vacuum with suction cups in 99% of the trials [[2]]."),
+    ],
+)
+def test_what_no_passage_says_is_still_refused(library, file, reply) -> None:  # noqa: F811
+    library.add(file, BOXES if file.endswith(".pdf") else "# Lab\n\nThe camera is above the tray.")
+    library.model.chat = lambda *_, **__: ChatResponse(text=reply, raw={})
+    query = "Where is the camera, and what do suction cups lose on porous boxes?"
+    answer = library.client.post("/chat", json={"query": query}).json()
+    assert (answer["outcome"], answer["citations"]) == ("not_found", [])
+
+
 class _EnglishOnly:
     """Scores every passage as unrelated, and puts the right note last."""
 
@@ -181,7 +240,14 @@ def test_the_users_notes_are_read_before_a_refusal(library, asked) -> None:  # n
     assert answer["citations"][0]["source_id"] == "src:note/reuniao"
     assert any("reading the user's notes" in warning for warning in answer["trace"]["warnings"])
 
-    # Not when the question is of papers.
+    # Not when nothing was scored: the refusal says so.
+    library.retrieve._reranker.rerank = lambda *_, **__: 1 / 0
+    broken = library.client.post("/chat", json={"query": "Which zebra is on the moon?"}).json()
+    assert not any("reading the user's" in warning for warning in broken["trace"]["warnings"])
+    library.retrieve._reranker = _EnglishOnly()
+
+    # Not when the question is of papers, or names one.
+    assert asked("What does the GPT-4 paper say about a sala?")[1] == ""
     assert asked(question, scope="papers")[1] == ""
     assert asked("What do the papers say about a sala?")[1] == ""
 

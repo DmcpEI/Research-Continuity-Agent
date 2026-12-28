@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 
@@ -29,11 +30,17 @@ _COMMON = frozenset(
     "uma dos das nos nas para por com que aos sua seu foi são ser está você deve mais como não "
     "nota notas artigo artigos".split()
 )
-_SENTENCE_START = re.compile(r"(?<=[.!?;])\s+")
+# Not after "Fig. 2", "et al. show" or "e.g. a mug".
+_SENTENCE_START = re.compile(
+    r"(?<=[.!?;])(?<!\bfig\.)(?<!\bfigs\.)(?<!\beq\.)(?<!\beqs\.)(?<!\bsec\.)(?<!\btab\.)"
+    r"(?<!\bal\.)(?<!\be\.g\.)(?<!\bi\.e\.)\s+",
+    re.IGNORECASE,
+)
 # "... comes from Table II", "as stated in block [[3]]": about where something stands, and those
 # words are in every passage with a table.
 _NAMES_A_PLACE = re.compile(
-    r"\b(?:tables?|tabelas?|fig(?:ures?|uras?|s?\.)|eq(?:uations?|s?\.)|algorithms?|sections?)"
+    r"\b(?:tab(?:les?|elas?|\.)|fig(?:ures?|uras?|s?\.)|eq(?:uations?|s?\.)|algorithms?"
+    r"|sec(?:tions?|\.))"
     r"\s*(?:\d|[IVX]+\b)|\b(?:blocks?|passages?|sources?|blocos?)\W*$",
     re.IGNORECASE,
 )
@@ -42,12 +49,59 @@ _NAMES_A_PLACE = re.compile(
 def _words(text: str) -> set[str]:
     """Its telling words by their first letters, so that "grasping" is found in "grasps"."""
     found = set()
+    text = unicodedata.normalize("NFC", text)  # "ã" as one letter or two
     for word in _WORD.findall(_THOUSANDS.sub("", text).casefold()):
         if word[0].isdigit():
             found.add(word)
         elif word not in _COMMON:
             found |= {part[:6] for part in (word, *word.split("-")) if len(part) > 2}
     return found
+
+
+# "In [[1]] a gripper ...", "whereas [[2]] shows": the statement comes after the citation.
+_LEADS_IN = re.compile(
+    r"(?:^|\b(?:in|by|from|see|per|to|of|and|but|while|whereas|em|por|de|segundo|ver|mas|enquanto))"
+    r"[\s\W]*$",
+    re.IGNORECASE,
+)
+
+
+def statement_before(before: str, after: str) -> str:
+    """The words a citation belongs to, of the text between it and the one before it: its own
+    line, or nothing when the statement comes after the citation."""
+    line = before.rstrip().rsplit("\n", 1)[-1].rstrip()
+    goes_on = line.endswith((".", "!", "?", ":")) and after.lstrip(" ")[:1].islower()
+    return "" if goes_on or _LEADS_IN.search(line) else line
+
+
+def holds_its_numbers(statement: str, passage: str) -> bool:
+    return {word for word in _words(statement) if word[0].isdigit()} <= _words(passage)
+
+
+# Words that are of one of the two languages only: "no", "do", "a" and "as" are of both.
+_ENGLISH = frozenset(
+    "the and of is are was were with from this that it you your to in for on by at because".split()
+)
+_PORTUGUESE = frozenset(
+    "uma um dos das da na nas nos que para por com é são foi não ao à às os em de se quando".split()
+)
+
+
+def _language(text: str) -> str:
+    """ "en", "pt", "other" for enough words of neither, or "" when they are too few to tell."""
+    words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", text).casefold())
+    english, portuguese = (sum(w in some for w in words) for some in (_ENGLISH, _PORTUGUESE))
+    if english == portuguese:
+        return "other" if not english and len(words) >= 5 else ""
+    return "en" if english > portuguese else "pt"
+
+
+def is_in_another_language(answer: str, passage: str) -> bool:
+    """Whether a line of the passage is in another language than the answer, or no language at all
+    (the numbers of a run), so that sharing no words says nothing."""
+    language = _language(answer)
+    parts = [passage, *passage.splitlines()]
+    return any(_language(part) not in ("", language) for part in parts)
 
 
 def better_passage(statement: str, cited: Sequence[int], passages: Sequence[str]) -> int | None:
