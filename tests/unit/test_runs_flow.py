@@ -297,27 +297,25 @@ def answer(question: str, runs: Runs, **reply: object) -> str:
     ("question", "left_out"),
     [
         ("What is the second best run by score?", "second best"),
-        ("Average score of my 3 best runs?", "3 best"),
-        ("What are my top 3 runs by score?", "top 3"),
+        ("Average score of my 3 best runs?", "3 best runs"),
+        ("What are my top 3 runs by score?", "top 3 runs"),
         ("Mean score, excluding the worst run?", "excluding the worst run"),
-        ("Is Falcon better than the average score?", "than the average"),
         ("What is the median score of my runs?", "median"),
-        ("Average score of runs 1 to 5?", "runs 1 to 5"),
-        ("Runs with a score between 0.8 and 0.9?", "between 0.8 and 0.9"),
+        ("Average score of runs 1 to 5?", "1 to 5"),
         ("How many runs did I do yesterday?", "yesterday"),
         ("Best score of this month?", "this month"),
         ("Average score per seed of my runs?", "per seed"),
         ("Best score not on training mugs?", "not on training mugs"),
         ("Average score of my runs with over 12 widgets?", "over 12 widgets"),
         ("Qual é a segunda melhor experiência em score?", "segunda melhor"),
-        ("Qual é a segunda run mais alta em score?", "segunda run mais"),
+        ("Qual é a segunda run mais alta em score?", "segunda run"),
     ],
 )
 def test_what_a_filter_cannot_hold_is_said_and_no_run_is_the_answer(
     question: str, left_out: str, field: Runs
 ) -> None:
     text = answer(question, field)
-    assert text.startswith(f"RCA cannot work out “{left_out}”"), text
+    assert text.startswith(f"RCA could not use “{left_out}”"), text
     assert "has the highest" not in text and "The average" not in text
     assert text.index("Kite") < text.index("Swift")  # in order all the same
 
@@ -358,7 +356,7 @@ def test_either_of_two_values(field: Runs) -> None:
     text = answer("Runs with seed 1 or 2, by score?", field, where=where)
     assert text.startswith("3 runs with seed 1 or 2, highest score first")
     text = answer("Runs with seed 1 or 2, by score?", field, where=where[:1])
-    assert text.startswith("RCA cannot work out “1 or 2”")
+    assert text.startswith("RCA could not use “1 or 2”")
 
 
 @pytest.mark.parametrize(
@@ -487,3 +485,214 @@ def test_a_value_the_question_names_is_shown_whatever_the_model_lists() -> None:
     where = [one("batch_size", "=", "8")]
     of_one = read_filter(said(measure="score", where=where), "Score with batch size 8?", runs)
     assert of_one.show == []  # the same for all of them
+
+
+def layers(name: str, score: float, split: str, count: int, *, augment: bool, model: str) -> dict:
+    config = {"layers": count, "augment": augment, "model": model}
+    return run(name, score, split=split, config=config)
+
+
+@pytest.fixture
+def nets() -> Runs:
+    return make_runs(
+        layers("Aa1", 0.95, "test", 4, augment=False, model="small"),
+        layers("Bb2", 0.9, "val", 2, augment=True, model="large"),
+        layers("Cc3", 0.7, "val", 2, augment=True, model="large"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "where", "best"),
+    [
+        ("Which run has the best score on the validation set?", one("split", "=", "val"), "Bb2"),
+        ("Best score with two layers?", one("layers", "=", "2"), "Bb2"),
+        ("Best score with data augmentation?", one("augment", "=", "true"), None),  # says "data"
+        ("Best score with augmentation?", one("augment", "=", "true"), "Bb2"),
+        ("Best score without augmentation?", one("augment", "=", "true"), "Aa1"),
+        ("Qual a melhor run em score com o modelo grande?", one("model", "=", "large"), None),
+        ("Best score on the validation set?", None, None),
+        ("Best score outside the val split?", one("split", "=", "val"), None),
+        ("Best score excluding the test split?", one("split", "=", "test"), "Bb2"),
+    ],
+)
+def test_no_word_of_the_question_is_dropped_in_silence(
+    question: str, where: dict | None, best: str | None, nets: Runs
+) -> None:
+    reply = said(measure="score", order="highest", where=[where] if where else [])
+    asked = read_filter(reply, question, nets)
+    found = nets.compare(asked)
+    if best:
+        assert ([one.name for one in found.best], asked.left_out) == ([best], [])
+    else:
+        assert not found.best and asked.left_out
+
+
+@pytest.fixture
+def dated() -> Runs:
+    def of(name: str, score: float, ms: int, steps: int, optimizer: str, date: str, **more) -> dict:
+        return run(name, score, latency_ms=ms, steps=steps, optimizer=optimizer, date=date, **more)
+
+    return make_runs(
+        of("Falcon", 0.86, 120, 10000, "adam", "2026-03-09", epochs=10),
+        of("Swift", 0.79, 90, 25000, "adam", "2026-03-12", epochs=10),
+        of("Kite", 0.94, 300, 30000, "adam", "2026-04-01", epochs=20),
+        of("Wren", 0.60, 60, 10000, "sgd", "2026-04-10", epochs=30),
+        of("Heron", 0.97, 80, 10000, "adam", "2026-04-02", epochs=10, status="FAILED: OOM"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "where", "expected"),
+    [
+        ("What was the score of my last run?", [], "Wren"),
+        ("What score did my latest run get?", [], "Wren"),
+        ("What score did my first run get?", [], "Falcon"),
+        ("Qual foi o score da minha última run?", [], "Wren"),
+        ("Which run has a score between 0.8 and 0.9?", [], "Falcon"),
+        ("Which run has a score not higher than 0.7?", [one("score", "<=", "0.7")], "Wren"),
+        ("Which run never got a score above 0.7?", [], "Wren"),
+        ("Which run has a score below 0.7 and under 200 ms?", [], "Wren"),
+        ("Which runs have over 25 epochs?", [], "Wren"),
+        ("Which run took 0.07 s or less?", [], "Wren"),
+        ("Which runs have latency under 0.07 s?", [], "Wren"),
+        ("Runs with score 90% or more?", [], "Kite"),
+        ("Runs com mais de 25.000 steps?", [], "Kite"),
+        ("Runs over 25 000 steps?", [], "Kite"),
+        ("Which runs beat Falcon and Swift?", [], "Kite"),
+        ("Runs with a score below Swift?", [], "Wren"),
+        ("What is the highest score after Kite?", [], "Falcon"),
+        ("Best score, ignoring Kite?", [], "Falcon"),
+        ("Best score aside from Kite?", [], "Falcon"),
+        ("Best score, Kite excluded?", [], "Falcon"),
+        ("Melhor score fora a Kite?", [], "Falcon"),
+        ("Melhor score para além da Kite?", [], "Falcon"),
+        ("Best score without adam?", [one("optimizer", "=", "adam")], "Wren"),
+        ("Which run finished without errors with the best score?",
+         [one("status", "=", "complete")], "Kite"),
+        ("I can't remember which run had the best score", [], "Kite"),
+        ("I don't know which of my runs has the best score so far", [], "Kite"),
+    ],
+)  # fmt: skip
+def test_what_can_be_held_is(question: str, where: list, expected: str, dated: Runs) -> None:
+    asked = read_filter(said(measure="score", order="highest", where=where), question, dated)
+    found = dated.compare(asked)
+    assert asked.left_out == []
+    assert [run.name for run in (found.best or found.rows)][:1] == [expected], asked
+    assert found.best or len(found.rows) == 1, asked
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which run has the best score but the lowest latency?",
+        "Which run with the smallest number of steps has the best score?",
+        "Difference in score between my best and worst run?",
+        "Average score by optimizer?",
+        "Average score grouped by optimizer?",
+        "Média do score por optimizer?",
+        "Which optimizer gives the best average score?",
+        "Which two runs have the best score?",
+        "What are the three runs with the highest score?",
+        "Best score since April?",
+        "Best score in May?",
+        "Best score since Monday?",
+        "Best score with 10 to 20 epochs?",
+        "Best score with a learning rate below 2e-4?",
+        "Which run has a higher score than Falcon but lower latency?",
+        "Best score on the kitchen scene?",
+    ],
+)
+def test_what_is_left_over_is_said_and_all_runs_are_in_order(question: str, dated: Runs) -> None:
+    asked = read_filter(said(measure="score", order="highest"), question, dated)
+    text = write_answer(dated.compare(asked), dated, question)[0]
+    assert text.startswith("RCA could not use “"), text
+    assert asked.kind == "list" and asked.order == "highest", text
+
+
+def test_what_is_asked_of_a_named_run_is_answered_with_its_value(dated: Runs) -> None:
+    text = answer("Is the score of Falcon higher than 0.9?", dated)
+    assert text == "**Falcon** [[chk:experiment/r0:0000]]: score **0.86**."
+
+
+def test_runs_that_did_not_finish(dated: Runs) -> None:
+    for state in ("complete", "failed", "running"):
+        where = [one("status", "=", state)]
+        for question in ("How many of my runs did not finish?", "Which runs never finished?"):
+            asked = read_filter(said(where=where), question, dated)
+            assert [run.name for run in dated.compare(asked).rows] == ["Heron"]
+            assert asked.left_out == []
+
+
+def test_an_average_without_the_failed_runs(dated: Runs) -> None:
+    where = [one("status", "!=", "failed")]
+    text = answer("Average score excluding failed runs?", dated, where=where)
+    assert text.startswith("The average score of 4 runs"), text
+
+
+def test_a_measure_written_out_and_a_run_called_like_a_word() -> None:
+    fps = make_runs({"name": "A1", "fps": 10}, {"name": "B2", "fps": 90})
+    asked = read_filter(said(measure="fps", order="highest"), "Best frames per second?", fps)
+    assert (asked.kind, asked.left_out) == ("best", [])
+    runs = make_runs(run("Average", 0.5), run("Last", 0.7), run("Kite", 0.9))
+    asked = read_filter(said(measure="score"), "Average score of my runs?", runs)
+    assert (asked.kind, asked.runs) == ("average", [])
+
+
+def test_a_question_that_nothing_in_the_files_answers_is_left_to_the_search(dated: Runs) -> None:
+    question = "What did my supervisor say about the experiments?"
+    assert read_filter(said(kind="list"), question, dated) is None
+    # Though a run is named, or a value: the rest is said.
+    asked = read_filter(said(measure="score"), "Why was the score of Falcon low?", dated)
+    assert asked.left_out
+
+
+def test_runs_without_the_value_of_a_condition_are_named() -> None:
+    runs = make_runs(run("Aa1", 0.95), run("Bb2", 0.8, epochs=50), run("Cc3", 0.7, epochs=60))
+    text = answer("Best score with more than 20 epochs?", runs)
+    assert (
+        text.startswith("**Bb2**") and "Not looked at, as epochs is not in the file: Aa1." in text
+    )
+
+
+def test_one_date_does_not_stand_for_a_month(dated: Runs) -> None:
+    where = [one("date", "=", "2026-04-01")]
+    for question in ("Which runs did I do in April 2026?", "Which runs did I do in 2026?"):
+        asked = read_filter(said(measure="date", where=where), question, dated)
+        assert asked.where == [] and asked.left_out
+    since = [one("date", ">=", "2026-04-01")]
+    asked = read_filter(said(measure="score", where=since), "Best score since April 2026?", dated)
+    assert [run.name for run in dated.compare(asked).best] == ["Kite"] and not asked.left_out
+
+
+def test_a_run_beside_the_best_one_is_seen_in_the_order_of_all(dated: Runs) -> None:
+    question = "How does the score of Falcon compare to my best run?"
+    asked = read_filter(said(measure="score", order="highest"), question, dated)
+    assert (asked.kind, asked.runs, asked.left_out) == ("list", [], [])
+
+
+def test_another_value_asked_of_a_named_run_is_shown(dated: Runs) -> None:
+    text = answer("What is the score of Falcon and its latency?", dated)
+    assert text.endswith("score **0.86**; latency_ms **120**.") and "RCA" not in text
+
+
+def test_a_limit_with_its_unit_before_or_less(dated: Runs) -> None:
+    asked = read_filter(said(measure="score"), "Runs of 15 or more epochs?", dated)
+    assert [(c.field, c.op, c.value) for c in asked.where] == [("epochs", ">=", "15")]
+
+
+def test_a_text_pasted_into_the_question_is_not_read_for_runs(runs: Runs) -> None:
+    question = "Which of my runs has the best score?"
+    assert may_be_about_runs(question, runs)
+    assert not may_be_about_runs(question + " word" * 300, runs)
+
+
+def test_what_is_asked_of_the_best_or_last_run_stands_in_the_sentence(dated: Runs) -> None:
+    text = answer("What was the score of my last run?", dated)
+    assert "**2026-04-10** [[chk:experiment/r3:0000]]. It has score **0.6**." in text
+
+
+def test_a_value_and_what_another_one_is_are_about_runs(nets: Runs) -> None:
+    runs = make_runs({"name": "A1", "grasp_success": 0.8, "split": "unseen_mugs"})
+    assert may_be_about_runs("Best grasp success on unseen mugs?", runs)
+    assert not may_be_about_runs("Best grasp success on new cups?", runs)
+    assert not may_be_about_runs("How do robots hold unseen mugs?", runs)

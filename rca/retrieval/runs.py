@@ -33,9 +33,10 @@ _STATES: tuple[tuple[State, re.Pattern[str]], ...] = tuple(
     (state, re.compile(rf"(?<![^\W_])(?:{words})", re.IGNORECASE))
     for state, words in (
         ("complete", r"early[\s_-]*stop|stopped[\s_-]+early"),
-        ("running", r"not[\s_-]+(?:yet[\s_-]+)?(?:finish|complet|done|start)|incomplet|unfinish"
+        ("running", r"(?:not|never|n[ãa]o)[\s_-]+(?:yet[\s_-]+)?(?:finish|complet|done|start|conclu|termin|acab)"
+                    r"|incomplet|unfinish"
                     r"|in[\s_-]*progress|em[\s_-]+curso|a[\s_-]+correr"),
-        ("failed", r"fail|crash|err(?:or)?|kill|abort|cancel|time[\s_-]*d?[\s_-]*out"
+        ("failed", r"unsucc|(?:not|n[ãa]o)[\s_-]+succ|fail|crash|err(?:or)?|kill|abort|cancel|time[\s_-]*d?[\s_-]*out"
                    r"|out[\s_-]*of[\s_-]*mem|oom|preempt|interrupt|diverge|stopped|terminated|node_fail"
                    r"|falh|cancelad"),
         ("complete", r"complet|finish|done|succe|ok(?![^\W_])|passed|conclu|terminad|acabad"),
@@ -43,7 +44,7 @@ _STATES: tuple[tuple[State, re.Pattern[str]], ...] = tuple(
     )
 )  # fmt: skip
 STATE_NAMES = ("status", "state")
-_DATE_NAMES = ("date", "started", "started_at", "start_time", "created", "created_at", "timestamp")
+DATE_NAMES = ("date", "started", "started_at", "start_time", "created", "created_at", "timestamp")
 # What a file puts its values under. Left out of their names when that leaves them different.
 _CHOSEN = frozenset(
     "config configuration params parameters hyperparameters hparams settings args".split()
@@ -118,11 +119,15 @@ class Comparison(BaseModel):
     unfinished: list[Run] = Field(default_factory=list)  # left out: failed or still going
     without: list[Run] = Field(default_factory=list)  # left out: no such value
     differ: list[Difference] = Field(default_factory=list)
+    unknown: list[Run] = Field(default_factory=list)  # left out: no value for a condition
 
 
 def state_of(value: Any) -> State:
     """ "FAILED: OOM" and "timeout" are failed too; "0 errors" says nothing of it."""
-    text = re.sub(r"\b(?:no|0|without|sem)\s+\w+", " ", str(value)[:200])
+    text = str(value)[:200]
+    text = re.sub(r"\([^)]*\)", " ", text).strip() or text  # "complete (failed twice before)"
+    text = re.sub(r"\b(?:no|0|without|sem)\s+\w+", " ", text)
+    text = re.sub(r"\berr\w*\s*[:=]\s*(?:0|no|none|null|false|n/a)\b", " ", text, flags=re.I)
     return next((state for state, words in _STATES if words.search(text)), "unknown")
 
 
@@ -271,7 +276,7 @@ class Runs:
         names = self._names([flat for *_, flat in read])
         for source_id, title, data, flat in read:
             state = state_of(_first(data, STATE_NAMES))
-            date = _first(data, _DATE_NAMES)
+            date = _first(data, DATE_NAMES)
             self.runs.append(
                 Run(
                     id=source_id,
@@ -399,14 +404,19 @@ class Runs:
             for run in chosen
             if all(any(self._meets(run, c) for c in some) for some in either.values())
         ]
+        asked = {c.field for c in query.where if c.field != "name"}
+        unknown = [run for run in self.runs if not asked <= run.values.keys()] if asked else []
         measure = query.measure
-        asks_state = any(says_state(c.field) for c in query.where)
+        # "Did not fail" does not ask for those that are still going.
+        asks_state = any(says_state(c.field) and c.op == "=" for c in query.where) or any(
+            says_state(c.field) and state_of(c.value) == "complete" for c in query.where
+        )
         is_date = measure is not None and any(as_date(run.values.get(measure)) for run in chosen)
         unfinished = []
         if measure and not (is_date or query.unfinished or query.runs or asks_state):
             unfinished = [run for run in chosen if run.state in ("failed", "running")]
             chosen = [run for run in chosen if run not in unfinished]
-        found = Comparison(query=query, rows=chosen, unfinished=unfinished)
+        found = Comparison(query=query, rows=chosen, unfinished=unfinished, unknown=unknown)
         if not measure:
             return found
 
@@ -473,9 +483,13 @@ def runs_of(store: Any, overlap: int, source_ids: Collection[str] | None = None)
 
 def better(measure: str) -> Literal["highest", "lowest"] | None:
     """Which end of a measure is the good one, by its name; None when that does not say it."""
+    # "tokens_per_sec" is a rate, and more of what it counts; "sec_per_token" is a time.
+    measure, rate = re.subn(
+        r"(?:_|\b)(?:per_?|/)(?:s|secs?|seconds?|min|minute|h|hour)$", "", measure
+    )
     words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", measure).casefold()
     names = f"{measure.casefold()} {words}"
     is_less, is_more = _LESS_IS_BETTER.search(names), _MORE_IS_BETTER.search(names)
     if bool(is_less) == bool(is_more):
-        return None
+        return "highest" if rate and not is_less else None
     return "lowest" if is_less else "highest"

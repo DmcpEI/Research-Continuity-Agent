@@ -223,6 +223,12 @@ def test_one_measure_has_one_name_whatever_group_or_case_each_run_uses() -> None
         ("early stopped", "complete"),
         ("completed, no errors", "complete"),
         ("0 errors", "unknown"),
+        ("not successful", "failed"),
+        ("never finished", "running"),
+        ("não concluído", "running"),
+        ("done; errors=0", "complete"),
+        ("done, error: none", "complete"),
+        ("complete (previously failed)", "complete"),
         ("cluster", "unknown"),
     ],
 )
@@ -295,7 +301,17 @@ def test_less_is_better_for(name: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["accuracy", "f1", "grasp_success", "terms", "items", "error_free_rate", "memory_accuracy"],
+    [
+        "accuracy",
+        "f1",
+        "grasp_success",
+        "terms",
+        "items",
+        "error_free_rate",
+        "memory_accuracy",
+        "tokens_per_sec",
+        "images/s",
+    ],
 )
 def test_more_is_better_for(name: str) -> None:
     assert better(name) != "lowest"
