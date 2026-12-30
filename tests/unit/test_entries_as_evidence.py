@@ -1,0 +1,227 @@
+"""The user's decisions, ideas and questions as passages and as a list (step 72b-3)."""
+
+from time import perf_counter
+
+import pytest
+
+from rca.flows.retrieve_flow import RetrievalHit, own_first, related_entries
+from rca.retrieval.entries import (
+    MOST_LISTED,
+    asked_list,
+    entry_of,
+    entry_passages,
+    how_they_stand,
+    kinds_asked,
+    write_list,
+)
+
+
+def entry(kind="decision", status="done", title="Use 512 px", text="", number=1, **more) -> dict:
+    return {
+        "id": f"entry:{number:032x}",
+        "kind": kind,
+        "status": status,
+        "title": title,
+        "text": text,
+        "at": "2026-10-03T12:00:00+00:00",
+        "rests_on": [],
+        "used_in": [],
+    } | more
+
+
+def linked(kind: str, text: str = "", title: str = "BoxBot", **more) -> dict:
+    return {"id": "x", "kind": kind, "text": text, "sources": ["s"], "titles": [title], **more}
+
+
+@pytest.mark.parametrize(
+    ("question", "kinds", "status"),
+    [
+        ("What are my open questions?", ["question"], "open"),
+        ("How many open questions do I have?", ["question"], "open"),
+        ("Which of my questions have no answer?", ["question"], "open"),
+        ("What questions have I answered?", ["question"], "done"),
+        ("What did I decide?", ["decision"], "done"),
+        ("What have we decided so far?", ["decision"], "done"),
+        ("What do I still need to decide?", ["decision"], "open"),
+        ("What decisions haven’t I made yet?", ["decision"], "open"),
+        ("Which decisions did I take back?", ["decision"], "dropped"),
+        ("List my decisions", ["decision"], None),
+        ("Which ideas haven't I tried yet?", ["idea"], "open"),
+        ("What do I still have to try?", ["idea"], "open"),
+        ("Which ideas worked?", ["idea"], "done"),
+        ("Which idea did I give up on?", ["idea"], "dropped"),
+        ("What are my questions and ideas?", ["idea", "question"], None),
+        ("O que decidi?", ["decision"], "done"),
+        ("O que ainda não decidi?", ["decision"], "open"),
+        ("Que decisões abandonei?", ["decision"], "dropped"),
+        ("Tenho perguntas em aberto?", ["question"], "open"),
+        ("Quais são as minhas ideias?", ["idea"], None),
+    ],
+)
+def test_a_question_for_a_list(question, kinds, status) -> None:
+    assert asked_list(question) == (kinds, status)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "",
+        "What did I decide about the dataset?",
+        "What did I decide last week?",
+        "What did I decide to drop?",
+        "What did I decide not to do?",
+        "O que decidi deixar?",
+        "What is my latest decision?",
+        "Which of my decisions are no longer valid?",
+        "What decisions did I not take back?",
+        "Which ideas didn't work?",
+        "Que ideias não funcionaram?",
+        "Which ideas have I tried?",
+        "What are my open questions about grippers?",
+        "What are my open questions and decisions?",
+        "What are the open questions?",
+        "What are the open questions in robot grasping?",
+        "What did my supervisor decide?",
+        "What questions did the reviewers ask?",
+        "Why did I decide?",
+        "What should I try?",
+        "How does BoxBot decide?",
+    ],
+)
+def test_a_question_for_more_than_a_list(question) -> None:
+    assert asked_list(question) is None
+
+
+def test_the_kinds_a_question_names() -> None:
+    assert kinds_asked("What did I decide about boxes?") == {"decision"}
+    assert kinds_asked("Que decisões tomei, e que ideias tive?") == {"decision", "idea"}
+    assert kinds_asked("How is the robot placed beside the box?") == set()
+
+
+def test_a_passage_says_what_it_is_how_it_stands_and_what_it_rests_on() -> None:
+    rests_on = [
+        linked("highlight", "fails on wet boxes", said="We saw it too."),
+        linked("answer", "Does it slip?", said="It does, on wet boxes."),
+        linked("experiment", title="Kite"),
+        linked("note", title="week.md"),
+        linked("decision", "Use 256 px", title="", status="dropped"),
+        linked("paper", title="Lost", gone=True),
+    ]
+    used_in = [linked("idea", "Dry them first", status="open")]
+    one = entry(status="dropped", text="It was slow.", rests_on=rests_on, used_in=used_in)
+    [passage] = entry_passages([one], with_open=False)
+    assert passage["id"] == f"chk:entry/{1:032x}:0000"
+    assert entry_of(passage["id"]) == one["id"]
+    assert passage["under"] == "decision, taken back, written down on 3 October 2026"
+    text = passage["text"]
+    assert text.startswith("Use 512 px\nIt was slow.\nIt rests on:\n")
+    for words in (
+        "paper “BoxBot”: “fails on wet boxes” The user's note on them: We saw it too.",
+        "saved answer to “Does it slip?”: It does, on wet boxes.",
+        "experiment “Kite”",
+        "note “week.md”",
+        "decision, taken back: Use 256 px",
+        "paper “Lost” (no longer in the library)",
+        "It is used in:\n- idea, still to try: Dry them first",
+    ):
+        assert words in text
+    # What other things say is not what the user changes in it.
+    assert "BoxBot" not in passage["own"]
+
+
+def test_an_open_question_is_no_evidence_for_itself() -> None:
+    bare = entry("question", "open", "Does it slip?")
+    assert entry_passages([bare], with_open=False) == []
+    assert len(entry_passages([bare], with_open=True)) == 1
+    assert len(entry_passages([bare | {"status": "done"}], with_open=False)) == 1
+    assert len(entry_passages([bare | {"text": "Maybe on wet ones."}], with_open=False)) == 1
+
+
+def test_an_entry_of_an_unknown_day_or_of_great_length() -> None:
+    long = [linked("highlight", "word " * 500)] * 50
+    [passage] = entry_passages([entry(at=None, text="long " * 5000, rests_on=long)], True)
+    assert passage["under"] == "decision, decided"
+    assert len(passage["text"]) < 8000
+
+
+def test_what_does_not_hold_is_said_by_code() -> None:
+    assert how_they_stand([]) == ""
+    assert how_they_stand([entry(), entry("question", "open")]) == ""
+    said = how_they_stand([entry(status="dropped", title="Use [[1]] *px*"), entry("idea", "open")])
+    assert "Use \\[\\[1\\]\\] \\*px\\*” was taken back; “Use 512 px” is still to try." in said
+
+
+def test_the_list_as_an_answer() -> None:
+    entries = [
+        entry(status="open", title="Which gripper", text="Soft\nor hard.", number=1),
+        entry(status="dropped", title="Go in [[May]](x)", number=2),
+        entry("idea", "open", "Blow air", number=3),
+    ]
+    text, shown = write_list(entries, ["decision"], "open")
+    assert text.startswith(
+        "Your Notebook has 1 decision still to make:\n\n- **Which gripper**: Soft"
+    )
+    assert f"[[chk:entry/{1:032x}:0000]]" in text
+    assert shown == entries[:1]
+    text, shown = write_list(entries, ["decision", "idea"], None)
+    assert "3 decisions and ideas:" in text
+    assert "(decision, taken back)" in text
+    assert "Go in \\[\\[May\\]\\](x)" in text
+    text, shown = write_list(entries, ["decision"], "done")
+    assert (text.split(".")[0], shown) == ("Your Notebook has no decisions made", [])
+    many = [entry(number=n) for n in range(MOST_LISTED + 5)]
+    text, shown = write_list(many, ["decision"], "done")
+    assert "35 decisions made:" in text and "And 5 older" in text and len(shown) == MOST_LISTED
+
+
+def hit(one: dict, score: float | None) -> RetrievalHit:
+    [passage] = entry_passages([one], with_open=True)
+    metadata = {k: v for k, v in passage.items() if k not in ("id", "title", "text")}
+    metadata |= {} if score is None else {"rerank_score": score}
+    return RetrievalHit(
+        node_id=passage["id"], score=0, title="", excerpt="", text="", metadata=metadata
+    )
+
+
+def test_entries_about_something_else_are_left_out() -> None:
+    right = hit(entry(title="Report only the unseen mugs", number=1), 5.0)
+    far = hit(entry(title="Keep a gap between the mugs", number=2), -2.0)
+    unrelated = hit(entry(title="Go to the workshop in May", number=3), -9.0)
+    portuguese = hit(entry(title="Treinar com 40 épocas para não parar", number=4), -11.0)
+    note = RetrievalHit(
+        node_id="chk:note/a:0000", score=0, title="", excerpt="", metadata={"rerank_score": -9}
+    )
+    own = [right, far, unrelated, portuguese, note]
+    asked = "What is in the final table?"
+    assert related_entries(asked, own) == [right, note]
+    assert related_entries(asked, [unrelated]) == []
+    # The reranker reads English only: then by the words, or by the kind that is asked for.
+    assert related_entries("Did the 40 épocas help the model?", own) == [right, portuguese, note]
+    assert related_entries("What did I decide for the model?", own)[-2:] == [portuguese, note]
+    assert related_entries("Quando chega a carta que enviei?", own) == [note]
+    assert related_entries("Quando vou ao workshop?", own) == [unrelated, note]
+    assert related_entries("O que decidi sobre a tabela?", own) == own
+    # Without the reranker there is no score to go by.
+    unscored = [hit(entry(title="Go to the workshop in May"), None)]
+    assert related_entries("When is the workshop?", unscored) == unscored
+
+
+def test_the_decisions_come_before_the_notes_when_they_are_asked_for() -> None:
+    notes = [
+        RetrievalHit(node_id=f"chk:note/a:{n:04}", score=0, title="", excerpt="", metadata={})
+        for n in range(9)
+    ]
+    decision, idea = hit(entry(number=1), None), hit(entry("idea", number=2), None)
+    ranked = [*notes, idea, decision]
+    assert own_first(ranked, asked="What did I decide?")[0] == decision
+    assert own_first(ranked, asked="What did I do?") == notes[:7]
+    many = [hit(entry(number=n), None) for n in range(20)]
+    found = own_first([*notes, *many], asked="What did I decide?")
+    assert found == [*many[:7], *notes[:4]]
+
+
+def test_long_questions_are_read_in_no_time() -> None:
+    started = perf_counter()
+    for text in ("what " * 20_000, "to be " * 20_000, "take " * 20_000, "não " * 20_000):
+        asked_list(f"{text} decide my ideas")
+    assert perf_counter() - started < 2

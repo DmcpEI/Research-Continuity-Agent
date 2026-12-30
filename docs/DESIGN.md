@@ -180,7 +180,10 @@ What it finds shows the words around the first match under the name, and opens a
 - "Save" under an answer is a bookmark beside "Copy", filled when saved; pressed again it takes the answer out, and asks first only
   when it has tags or is used somewhere.
 - A question, idea or decision opens in the list: its details, "Rests on" with a line for each thing (a click opens it, the cross takes it
-  off), status, Edit and Remove. What is gone is a line without a button. "Used in" is the way back, wherever the thing is shown.
+  off), status, Edit, Export and Remove. What is gone is a line without a button. "Used in" is the way back, wherever the thing is shown.
+- "Export with what they rest on" stands on the line with the count, only when a filter is on and something listed rests on something: all of
+  the notebook has it already. An entry on its own always takes it along.
+- An answer that cites an entry says "Your decision, taken back, written down on …" beside it, and its button opens it here.
 - "Use in…" opens under the thing itself: one field that finds an entry or names a new one, and a button for each kind.
 - An entry is written in a dialog over the page, so that no search or filter can take the form away. Escape asks when something was written.
   Shown alone (`/notebook?item=`), an entry is open and the filters are away; "Show all" leads back to the list as it was.

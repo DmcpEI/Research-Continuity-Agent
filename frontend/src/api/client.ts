@@ -637,6 +637,8 @@ export type ApiNotebookItem = {
   updated_at?: string;
   rests_on?: ApiLinked[];
   used_in?: ApiLinked[];
+  /** Not asked for itself: something that was asked for rests on it. */
+  is_evidence?: boolean;
 };
 
 export type NotebookFilters = { q: string; kind: NotebookKind | ''; status: EntryStatus | 'offered' | ''; source_id: string; tag: string };
@@ -650,7 +652,7 @@ export type ApiNotebook = {
   tags: { name: string; count: number }[];
 };
 
-export async function getNotebook(filters: Partial<NotebookFilters> & { item?: string }, limit: number): Promise<ApiNotebook> {
+export async function getNotebook(filters: Partial<NotebookFilters> & { item?: string; evidence?: 'true' }, limit: number): Promise<ApiNotebook> {
   const asked = Object.entries({ ...filters, limit: String(limit) }).filter(([, value]) => value);
   return parseJson<ApiNotebook>(await fetch(`/api/notebook?${new URLSearchParams(asked)}`));
 }

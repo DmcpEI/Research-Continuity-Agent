@@ -279,4 +279,22 @@ describe('Passages beside an answer (step 59)', () => {
     show('Fact.', { citations: [] });
     expect(screen.queryByRole('complementary', { name: 'Passages cited' })).not.toBeInTheDocument();
   });
+
+  it('says what an entry of the notebook is, how it stood, and that it changed since', async () => {
+    const id = 'chk:entry/abc:0000';
+    const under = 'decision, taken back, written down on 3 October 2026';
+    respond([{ node_id: id, status: 'changed' }]);
+    show(`Not any more, by the paper on boxes [[${id}]].`, {
+      citations: [{ source_id: 'src:entry/abc', title: 'Use foam', excerpt: '', passages: [{ ...passage(id, 'Use foam\nIt tore on box 9.\nIt rests on:\n- paper “Boxes”', null), under }] }],
+    });
+    const user = userEvent.setup();
+    await user.click(marker(1));
+    expect(note(1)).toHaveTextContent(`Your ${under}`);
+    expect(note(1).querySelector('blockquote')?.textContent).toBe('Use foam\nIt tore on box 9.');
+    await user.click(within(note(1)).getByRole('button', { name: 'Whole passage' }));
+    expect(note(1).querySelector('blockquote')).toHaveTextContent('It rests on: - paper “Boxes”');
+    expect(await within(note(1)).findByText('You changed this entry since this answer. Open it to see how it stands now.')).toBeInTheDocument();
+    await user.click(within(note(1)).getByRole('button', { name: 'Open Use foam' }));
+    expect(onOpen.mock.lastCall?.[0]).toBe('src:entry/abc');
+  });
 });

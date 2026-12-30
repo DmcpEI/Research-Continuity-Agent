@@ -3,7 +3,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiNotebookItem } from '../../api/client';
 import { toDay } from '../paper/paperWork';
-import { closed, toMarkdown } from './markdown';
+import { closed, experimentsOf, toMarkdown } from './markdown';
 
 const highlight = (text: string, extra: Partial<ApiNotebookItem> = {}): ApiNotebookItem => ({
   id: `highlight:${text}`,
@@ -159,5 +159,21 @@ describe('The notebook as a Markdown file', () => {
     ]);
     expect(page.textContent).toContain(`Decided, written down on ${toDay('2026-12-27T10:00:00+00:00')}. Tags: Chapter 3`);
     expect(quotes(page)).toEqual(['quoted']);
+  });
+
+  it('holds an experiment that a decision rests on in full, once, whatever is in the file', () => {
+    const run = { id: 'source:src:experiment/k', kind: 'experiment' as const, text: '', sources: ['src:experiment/k'], titles: ['Kite'] };
+    const gone = { ...run, id: 'source:src:experiment/x', sources: ['src:experiment/x'], titles: ['Lost'], gone: true };
+    const own = { at: '2026-12-27T10:00:00+00:00', sources: [], titles: [], tags: [], kind: 'decision' as const, status: 'done' as const, text: '' };
+    const items: ApiNotebookItem[] = [
+      { ...own, id: 'entry:a', title: 'One', rests_on: [run, gone] },
+      { ...own, id: 'entry:b', title: 'Two', rests_on: [run] },
+    ];
+    expect(items.flatMap(experimentsOf)).toEqual(['src:experiment/k', 'src:experiment/k']);
+    const file = 'success: 0.9\n```\n# not a heading';
+    const page = read(toMarkdown(items, { 'src:experiment/k': file }, 'About.'));
+    expect([...page.querySelectorAll('pre')].map((block) => block.textContent?.trim())).toEqual([file]);
+    expect([...page.querySelectorAll('h2, h3')].map((heading) => heading.textContent)).toEqual(['Decisions', 'One', 'Two', 'Experiments', 'Kite']);
+    expect(read(toMarkdown(items, {}, 'About.')).querySelector('pre')).toBeNull();
   });
 });

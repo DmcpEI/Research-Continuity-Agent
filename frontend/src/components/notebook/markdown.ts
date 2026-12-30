@@ -119,8 +119,20 @@ const ENTRY_PARTS: [EntryKind, string][] = [
   ['question', 'Questions'],
 ];
 
+/** The experiments an entry rests on that are still in the library. */
+export const experimentsOf = ({ rests_on: restsOn = [] }: ApiNotebookItem) =>
+  restsOn.filter(({ kind, gone }) => kind === 'experiment' && !gone).map(({ sources: [id] }) => id);
+
+/** A file as it is, whatever marks are in it. */
+function asFile(text: string): string {
+  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+  return `${fence}
+${text.trim()}
+${fence}`;
+}
+
 /** Everything given, as one Markdown file: what was decided and asked, by paper, then the answers. `texts`: of notes that were
- * added as files, by their source; the list has only a part of each. */
+ * added as files, by their source, because the list has only a part of each; and of experiments to give in full. */
 export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string): string {
   const parts = ['# Research notebook', about];
   const papers = new Map<string, ApiNotebookItem[]>();
@@ -140,6 +152,11 @@ export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, strin
     const highlights = ofPaper.filter(({ kind }) => kind === 'highlight');
     highlights.sort((a, b) => (a.page ?? 0) - (b.page ?? 0));
     parts.push(...highlights.flatMap(highlightText));
+  }
+  const experiments = new Map(items.flatMap(({ rests_on: restsOn = [] }) => restsOn).map(({ sources: [id], titles: [title] }) => [id, title]));
+  const inFull = [...experiments].filter(([id]) => id?.startsWith('src:experiment/') && texts[id]);
+  if (inFull.length > 0) {
+    parts.push('## Experiments', ...inFull.flatMap(([id, title]) => [`### ${asWords(displayTitle(title))}`, asFile(texts[id])]));
   }
   const answers = items.filter(({ kind }) => kind === 'answer');
   if (answers.length > 0) {

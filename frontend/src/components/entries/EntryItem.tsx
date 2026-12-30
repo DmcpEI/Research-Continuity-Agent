@@ -17,13 +17,14 @@ type EntryItemProps = {
   isWhole: boolean;
   onToggle: () => void;
   onEdit: () => void;
+  onExport: () => void;
   onOpenLinked: (linked: ApiLinked) => void;
   /** Something new that may answer it. */
   offer?: ApiOffer;
 };
 
 /** A question, an idea or a decision; opened, with what it rests on. */
-export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onOpenLinked, offer }: EntryItemProps) {
+export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onExport, onOpenLinked, offer }: EntryItemProps) {
   const { kind, status, title, text, titles, at } = entry;
   const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
   return (
@@ -47,7 +48,7 @@ export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onOpenLinke
         ) : null}
       </button>
       {offer ? <Offered offer={offer} onOpenLinked={onOpenLinked} /> : null}
-      {isWhole ? <Opened entry={entry} onEdit={onEdit} onOpenLinked={onOpenLinked} /> : null}
+      {isWhole ? <Opened entry={entry} onEdit={onEdit} onExport={onExport} onOpenLinked={onOpenLinked} /> : null}
     </>
   );
 }
@@ -95,7 +96,7 @@ function Offered({ offer: { id, question, sources }, onOpenLinked }: { offer: Ap
   );
 }
 
-function Opened({ entry, onEdit, onOpenLinked }: Pick<EntryItemProps, 'entry' | 'onEdit' | 'onOpenLinked'>) {
+function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 'entry' | 'onEdit' | 'onExport' | 'onOpenLinked'>) {
   const { id, kind, status, rests_on: restsOn = [] } = entry;
   const queryClient = useQueryClient();
   const onSettled = refreshAfter(queryClient);
@@ -163,6 +164,9 @@ function Opened({ entry, onEdit, onOpenLinked }: Pick<EntryItemProps, 'entry' | 
         </label>
         <button className="chip-button" onClick={onEdit} type="button">
           Edit
+        </button>
+        <button className="chip-button" onClick={onExport} title="As one Markdown file, with all it rests on" type="button">
+          Export
         </button>
         <button
           className="chip-button"

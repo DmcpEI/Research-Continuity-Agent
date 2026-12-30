@@ -18,6 +18,8 @@ from rca.contracts.nodes import Edge, EdgeKind, Node
 from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
 from rca.extractors.marks import paper_words, place_now
 from rca.extractors.pdf_extractor import UnreadablePDFError
+from rca.flows.citation_check import language_of, telling_words
+from rca.retrieval.entries import entry_passages, is_entry, kinds_asked
 from rca.retrieval.own_notes import (
     Scope,
     asks_about_me,
@@ -33,6 +35,7 @@ from rca.retrieval.reranker import CrossEncoderReranker
 from rca.retrieval.table_rows import with_column_names
 from rca.retrieval.terms import name_terms, query_terms, term_in_text
 from rca.store.graph_store import GraphStore
+from rca.store.notebook import NotebookStore
 from rca.store.vector_store import VectorQueryResult, VectorStore
 
 # For a question about the user: passages of their notes, which are short, and of papers that rank
@@ -40,6 +43,12 @@ from rca.store.vector_store import VectorQueryResult, VectorStore
 OWN_PASSAGES = 7
 PAPERS_BESIDE = 2
 OWN_POOL = 10
+# Of the kind a question names, before the notes; they are short, so the notes lose only three
+# places to them.
+ENTRIES_FIRST = 7
+_PLACES_OF_ENTRIES = 3
+# By the reranker: related entries had 0 to 9, others under -4 or far below the best one.
+_UNRELATED, _FAR_BELOW = -3.5, 6.0
 TITLE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
 LEXICAL_BASE_SCORE = 0.45
 LEXICAL_TITLE_WEIGHT = 0.12
@@ -165,19 +174,47 @@ def merged(own: list[RetrievalHit], hits: list[RetrievalHit]) -> list[RetrievalH
     )
 
 
+def related_entries(asked: str, own: list[RetrievalHit]) -> list[RetrievalHit]:
+    """The user's passages without the decisions, ideas and questions that are about something else:
+    a small model tells of every one it is given, and takes the state of one for that of another.
+    The reranker reads English only: where the question or the entry is in another language, one
+    stays that shares a word with the question, or is of the kind it asks for."""
+    is_english = language_of(asked) in ("en", "")
+    kinds, words = kinds_asked(asked), telling_words(asked)
+
+    def score(hit: RetrievalHit) -> float | None:
+        is_read = is_english and language_of(hit.metadata["said"]) == "en"
+        return hit.metadata.get("rerank_score") if is_read else None
+
+    def may_be_meant(hit: RetrievalHit) -> bool:
+        if (found := score(hit)) is not None:
+            return found >= least
+        return hit.metadata["kind"] in kinds or bool(words & telling_words(hit.metadata["said"]))
+
+    scores = [found for hit in own if is_entry(hit.node_id) and (found := score(hit)) is not None]
+    least = max(max(scores, default=0.0) - _FAR_BELOW, _UNRELATED)
+    return [hit for hit in own if not is_entry(hit.node_id) or may_be_meant(hit)]
+
+
 def own_first(
     ranked: list[RetrievalHit], named: Sequence[RetrievalHit] = (), asked: str = ""
 ) -> list[RetrievalHit]:
     """For a question about the user: their passages, those of a week it names before the others;
     then those of a paper it names, or else the papers that rank above all of the user's. Not a
-    note as a source, whose text is its opening again."""
+    note as a source, whose text is its opening again. "What did I decide" is answered by the
+    decisions before the notes: the best of them come first (step 72b-3)."""
     weeks = weeks_of(asked)
+    kinds = kinds_asked(asked)
     own = [hit for hit in ranked if is_own(hit.node_id) and not is_source_id(hit.node_id)]
     own.sort(key=lambda hit: not weeks & weeks_of(hit.title))  # keeps the order within each
+    meant = [h for h in own if is_entry(h.node_id) and h.metadata.get("kind") in kinds]
+    first = {hit.node_id for hit in meant[:ENTRIES_FIRST]}
+    own.sort(key=lambda hit: hit.node_id not in first)
+    places = OWN_PASSAGES + max(0, len(first) - _PLACES_OF_ENTRIES)
     papers = [hit for hit in named if not is_own(hit.node_id)] or [
         *takewhile(lambda hit: not is_own(hit.node_id), ranked)
     ]
-    return [*own[:OWN_PASSAGES], *papers[:PAPERS_BESIDE]]
+    return [*own[:places], *papers[:PAPERS_BESIDE]]
 
 
 # "the VLM survey", "the freight packing review": 1 to 5 words (no "the") before a document kind.
@@ -898,7 +935,9 @@ class RetrieveFlow:
             try:
                 # Rerank the whole pool so the reserved slot can come from below the cut.
                 ranked = reranker.rerank(query, final_hits, top_k=None)
-                own = reranker.rerank(asked, own, top_k=None) if own else own
+                own = (
+                    related_entries(asked, reranker.rerank(asked, own, top_k=None)) if own else own
+                )
                 rerank_max = max(
                     (
                         h.metadata["rerank_score"]
@@ -1019,6 +1058,11 @@ class RetrieveFlow:
                 if result.id not in nodes and (node := self.graph_store.get_node(result.id)):
                     nodes[node.id] = node
         kept = kept_passages(*self.graph_store.kept_about_papers(within), with_plain=about_me)
+        near = nearest_by_words(kept, asked, STOPWORDS)
+        if within is None:  # chosen sources are a promise about where an answer is from
+            asks_questions = about_me and "question" in kinds_asked(asked)
+            entries = entry_passages(self.entries(), with_open=asks_questions)
+            near = [*nearest_by_words(entries, asked, STOPWORDS), *near]
         words = self._tokenize(asked)
         return [
             RetrievalHit(
@@ -1042,8 +1086,13 @@ class RetrieveFlow:
                 text=passage["text"],
                 metadata={k: v for k, v in passage.items() if k not in ("id", "title", "text")},
             )
-            for passage in nearest_by_words(kept, asked, STOPWORDS)
+            for passage in near
         ]
+
+    def entries(self) -> list[dict[str, Any]]:
+        """The questions, ideas and decisions in the user's Notebook."""
+        connect = getattr(self.graph_store, "connect", None)
+        return NotebookStore(connect).entries() if connect is not None else []
 
     def _where_now(self, hit: RetrievalHit) -> RetrievalHit:
         """A highlight with the page its words are on now: the PDF may have been replaced since

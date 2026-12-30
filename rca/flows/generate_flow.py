@@ -61,6 +61,14 @@ from rca.llm.client import (
     stopped_at_length,
 )
 from rca.llm.factory import get_llm_client
+from rca.retrieval.entries import (
+    HOLDS,
+    asked_list,
+    entry_passages,
+    how_they_stand,
+    is_entry,
+    write_list,
+)
 from rca.retrieval.own_notes import (
     Scope,
     asks_about_me,
@@ -207,6 +215,14 @@ Rules:
         "name the paper for what a paper gives: words the user highlighted in it are the paper's. "
         "The headings after the title say when a note was written; where two of them differ, the "
         "later one holds.\n"
+    )
+    # Step 72b-3: only when one of them is among the blocks.
+    OWN_ENTRIES = (
+        'Blocks marked "The user\'s own decision", "idea" or "question" are from their Notebook, '
+        "each with how it stands. Begin with that when it does not hold (any more): something "
+        "taken back is not what the user does now, so never answer it with yes. For what the user "
+        "decided, a decision that holds comes before a note. Tell only of the blocks that are "
+        "about what is asked.\n"
     )
     # Step 34: one more line after the reminder (the last thing the model reads) for a short or a
     # thorough answer; "balanced" adds nothing, so it is the prompt as it was. Detailed has a word
@@ -370,6 +386,10 @@ Rules:
             about_runs = self._answer_from_runs(query, clear, runs, trace)
             if about_runs is not None:
                 return about_runs
+        if selection is None and source_ids is None and scope != "papers":
+            listed = self._list_entries(query, clear, trace)
+            if listed is not None:
+                return listed
         # The keywords a model adds are those of papers: they lead away from the user's own words.
         about_me = scope == "notes" or (scope is None and asks_about_me(search))
         is_scoped = scope is not None
@@ -528,6 +548,8 @@ Rules:
             checked = f'{clear}\n(asked about these words of a paper: "{quoted}")'
         if any(is_own(hit.node_id) for hit in context_hits):
             asked_of += self.OWN_NOTES
+            if any(is_entry(hit.node_id) for hit in context_hits):
+                asked_of += self.OWN_ENTRIES
             # Else the notes of another week are given as those of the one asked for.
             weeks = weeks_of(search) if about_me else set()
             if weeks and not any(weeks & weeks_of(f"{h.title}\n{h.text}") for h in context_hits):
@@ -573,7 +595,16 @@ Rules:
             self._extract_citations(answer_text, bundle), answer_text, context_hits
         )
         grounding = self._verify_grounding(answer_text, citations, bundle)
-        hedged = is_hedged(answer_text)
+        # "You have not chosen a gripper yet", of a decision still to make, is no gap but the answer.
+        first = self._CITATION_PATTERN.search(answer_text)
+        is_about_open = any(
+            is_entry(hit.node_id)
+            and hit.metadata["kind"] != "question"
+            and hit.metadata["status"] != "done"
+            for hit in context_hits
+            if first and hit.node_id == first.group(1)
+        )
+        hedged = is_hedged(answer_text) and not is_about_open
         check_facts = hedged and self.settings.facts_check_enabled
         if check_facts:
             stage("checking")
@@ -638,6 +669,16 @@ Rules:
                     "Please try rephrasing your question."
                 )
 
+        # By code, because the model can give one that was taken back as if it held (step 72b-3).
+        cited_ids = {passage.node_id for citation in citations for passage in citation.passages}
+        stand = how_they_stand(
+            {"title": hit.title, **hit.metadata}
+            for hit in context_hits
+            if is_entry(hit.node_id) and hit.node_id in cited_ids
+        )
+        if stand:
+            answer_text = f"{answer_text.rstrip()}\n\n{stand}"
+
         return GeneratedAnswer(
             query=query,
             answer=answer_text,
@@ -651,6 +692,44 @@ Rules:
             cut_off=cut_off,
             named_paper=bundle.named_paper,
             missing_papers=bundle.missing_papers,
+        )
+
+    def _list_entries(self, query: str, clear: str, trace: QueryTrace) -> GeneratedAnswer | None:
+        """Code's answer when the question asks for the user's decisions, ideas or questions as a
+        list; None when it asks for anything else, or there are none of that kind."""
+        started = perf_counter()
+        asked = asked_list(clear)
+        read = getattr(self.retrieve_flow, "entries", None)
+        entries = read() if asked and read is not None else []
+        if asked is None or not any(entry["kind"] in asked[0] for entry in entries):
+            return None
+        text, shown = write_list(entries, *asked)
+        passages = entry_passages(shown, with_open=True)
+        duration = (perf_counter() - started) * 1000.0
+        trace.stages.append(StageTrace(name="notebook", duration_ms=duration, hit_count=len(shown)))
+        trace.total_latency_ms = sum(stage.duration_ms for stage in trace.stages)
+        trace.context_node_ids = [passage["id"] for passage in passages]
+        return GeneratedAnswer(
+            query=query,
+            answer=text,
+            outcome=AnswerOutcome.answered if shown else AnswerOutcome.not_found,
+            citations=[
+                Citation(
+                    source_id=source_of(passage["id"]),
+                    title=passage["title"],
+                    excerpt=passage["text"][:150],
+                    passages=[
+                        CitedPassage(
+                            node_id=passage["id"],
+                            text=passage["text"],
+                            text_sha256=text_sha256(passage["own"]),
+                            under=passage["under"],
+                        )
+                    ],
+                )
+                for passage in passages
+            ],
+            trace=trace,
         )
 
     def _answer_from_runs(
@@ -722,7 +801,10 @@ Rules:
         store = getattr(self.retrieve_flow, "graph_store", None)
         if store is None:
             return False
-        return any(map(is_own, store.list_source_titles())) or any(store.kept_about_papers(None))
+        if any(map(is_own, store.list_source_titles())) or any(store.kept_about_papers(None)):
+            return True
+        read = getattr(self.retrieve_flow, "entries", None)
+        return bool(read and read())
 
     def _scored_too_low(self, bundle: RetrievalBundle, about_me: bool) -> bool:
         """Whether nothing found is related to the question, by the reranker."""
@@ -807,6 +889,9 @@ Rules:
         """The title of a block when papers and the user's own notes can stand side by side."""
         if not is_own(hit.node_id):
             return f"Paper: {hit.title}"
+        if is_entry(hit.node_id):
+            holds = HOLDS.get(hit.metadata["status"], "")
+            return f"The user's own {hit.metadata['under']}{holds}: {hit.title}"
         if paper_of(hit.node_id) == hit.node_id:
             return f"The user's own note: {hit.title}"
         if "words" in hit.metadata:
@@ -1034,7 +1119,9 @@ Rules:
             if hit:
                 citations.append(
                     Citation(
-                        source_id=paper_of(hit.node_id),
+                        source_id=source_of(hit.node_id)
+                        if is_entry(hit.node_id)
+                        else paper_of(hit.node_id),
                         title=hit.title,
                         excerpt=hit.excerpt[:150],
                     )
@@ -1069,7 +1156,7 @@ Rules:
                 CitedPassage(
                     node_id=cited_id,
                     text=metadata.get("words") or text,
-                    text_sha256=text_sha256(text),
+                    text_sha256=text_sha256(metadata.get("own") or text),
                     under=metadata.get("under"),
                     note=metadata.get("note"),
                     page_start=metadata.get("page_start"),

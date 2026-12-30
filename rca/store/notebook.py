@@ -89,7 +89,8 @@ def _sources_of(citations: object) -> list[dict[str, str]]:
     found = {}
     for citation in citations if isinstance(citations, list) else []:
         source_id = citation.get("source_id") if isinstance(citation, dict) else None
-        if isinstance(source_id, str) and re.match(r"(?:src|chk):.", source_id):
+        # An entry it cites is no source: it is in the notebook itself.
+        if isinstance(source_id, str) and re.match(r"(?:src|chk):(?!entry/).", source_id):
             source = source_of(source_id)
             found[source] = str(citation.get("title") or source)
     return [{"id": source_id, "title": title} for source_id, title in found.items()]
@@ -295,8 +296,10 @@ class NotebookStore:
         item_id: str | None = None,
         start: int = 0,
         limit: int = 50,
+        with_evidence: bool = False,
     ) -> dict[str, Any]:
-        """The entries that hold every word, and what there is to choose from."""
+        """The entries that hold every word, and what there is to choose from. `with_evidence`:
+        after them also all that they rest on, through other entries too."""
         wanted = folded(words).split()
         offered = {offer["id"] for offer in self.offers()} if status == "offered" else set()
         with self._connect() as connection:
@@ -320,6 +323,8 @@ class NotebookStore:
                 and self._holds(item, wanted)
             ]
             shown = found[start : start + limit]
+            if with_evidence:
+                shown = [*shown, *self._evidence(connection, shown, items)]
             self._add_links(connection, shown, items)
             for item in shown:
                 if item["kind"] == "answer":
@@ -344,6 +349,50 @@ class NotebookStore:
                 key=lambda one: folded(one["name"]),
             ),
         }
+
+    @staticmethod
+    def _evidence(
+        connection: sqlite3.Connection,
+        shown: Sequence[dict[str, Any]],
+        items: Sequence[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """What these rest on that is not among them, each once."""
+        rests_on: dict[str, list[str]] = {}
+        for entry, item_id in connection.execute("SELECT entry, item FROM links ORDER BY rowid"):
+            rests_on.setdefault(f"entry:{entry}", []).append(item_id)
+        by_id = {item["id"]: item for item in items}
+        seen = {item["id"] for item in shown}
+        to_read, found = [item["id"] for item in shown], []
+        while to_read:
+            for item_id in rests_on.get(to_read.pop(0), []):
+                if item_id in by_id and item_id not in seen:
+                    seen.add(item_id)
+                    to_read.append(item_id)
+                    by_id[item_id]["is_evidence"] = True
+                    found.append(by_id[item_id])
+        return found
+
+    def entries(self) -> list[dict[str, Any]]:
+        """The questions, ideas and decisions, newest first, as evidence for an answer: with what
+        they rest on, and what the user or a saved answer said there."""
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            if not self.has_entries(connection):
+                return []  # nothing else is read for a library without any
+            items = self._all(connection)
+            found = [item for item in items if item["id"].startswith("entry:")]
+            self._add_links(connection, found, items)
+        by_id = {item["id"]: item for item in items}
+        for item in found:
+            for linked in item["rests_on"]:
+                whole = by_id.get(linked["id"], {})
+                linked["said"] = whole.get("text" if linked["kind"] == "answer" else "note")
+        return found
+
+    @staticmethod
+    def has_entries(connection: sqlite3.Connection) -> bool:
+        query = "SELECT 1 FROM entries WHERE kind <> 'answer' LIMIT 1"
+        return connection.execute(query).fetchone() is not None
 
     @staticmethod
     def _kinds(item: dict[str, Any]) -> tuple[str | None, ...]:
@@ -437,7 +486,7 @@ class NotebookStore:
         the message that did not answer it; kept again from there, it is the one there is.
         `asked_at`: what was added after it may answer it. `own`: an id chosen by who sends it;
         sent again, it is the same entry, with the words of the last time."""
-        own = own or uuid4().hex
+        own = (own or uuid4().hex).lower()  # as in the ID an answer cites it by
         now = datetime.now(UTC)
         at = min(asked_at.astimezone(UTC), now) if asked_at else now
         where = json.dumps(["question", *origin]) if origin else None

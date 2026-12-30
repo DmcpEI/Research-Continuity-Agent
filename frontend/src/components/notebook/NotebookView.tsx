@@ -6,7 +6,7 @@ import { useChatLinks } from '../../hooks/useChatLinks';
 import { useOffers } from '../../hooks/useOffers';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
-import { type Entry, isEntry, useShowInNotebook } from '../entries/entries';
+import { type Entry, isEntry, toEntryId, useShowInNotebook } from '../entries/entries';
 import { EntryDialog } from '../entries/EntryDialog';
 import { Icon } from '../Icon';
 import { toDay } from '../paper/paperWork';
@@ -14,7 +14,7 @@ import { highlightsKey } from '../viewer/highlights';
 import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { NotebookItem } from './NotebookItem';
-import { toMarkdown } from './markdown';
+import { experimentsOf, toMarkdown } from './markdown';
 
 const KIND_OPTIONS: Record<NotebookKind, string> = {
   entry: 'Questions, ideas, decisions',
@@ -103,6 +103,11 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
 
   const openSource = (itemId: string, sourceId: string, passage?: OpenPassage) => {
     press.current += 1;
+    const entryId = toEntryId(sourceId);
+    if (entryId) {
+      show(entryId);
+      return;
+    }
     const source = sources?.find(({ id }) => id === sourceId);
     if (sources && !source) {
       setProblem({ itemId, text: 'This source is no longer in your library.' });
@@ -173,22 +178,30 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
     }
   };
 
+  const [withEvidence, setWithEvidence] = useState(false);
   const exportAll = useMutation({
-    mutationFn: async () => {
-      const { items } = await getNotebook(itemId ? { item: itemId } : filters, ALL);
-      const files = items.filter(({ id }) => id.startsWith('file:')).map(({ sources: [id] }) => id);
+    /** `only`: this one entry. One alone always comes with what it rests on. */
+    mutationFn: async (only?: string) => {
+      const alone = only ?? itemId;
+      const evidence = alone || (withEvidence && isFiltered) ? { evidence: 'true' as const } : {};
+      const { items } = await getNotebook({ ...(alone ? { item: alone } : filters), ...evidence }, ALL);
+      const files = [
+        ...items.filter(({ id }) => id.startsWith('file:')).map(({ sources: [id] }) => id),
+        ...(evidence.evidence ? new Set(items.flatMap(experimentsOf)) : []),
+      ];
       const texts: Record<string, string> = {};
       for (const id of files) {
         texts[id] = (await getSourceText(id)).text;
       }
-      const chosen = (itemId ? [] : [
+      const asked = items.filter(({ is_evidence }) => !is_evidence).length;
+      const chosen = (alone ? [] : [
         filters.q.trim() && `with “${filters.q.trim()}”`,
         filters.kind && KIND_OPTIONS[filters.kind].toLowerCase(),
         STATUS_OPTIONS.find(([status]) => status === filters.status)?.[1].toLowerCase(),
         filters.source_id && `from “${displayTitle(papers.find(({ id }) => id === filters.source_id)?.title ?? '')}”`,
         filters.tag && `tagged “${filters.tag}”`,
       ]).filter(Boolean);
-      const about = `Exported from RCA on ${toDay(new Date())}: ${count(items.length)}${chosen.length > 0 ? `, only ${chosen.join(', ')}` : ''}.`;
+      const about = `Exported from RCA on ${toDay(new Date())}: ${count(asked)}${chosen.length > 0 ? `, only ${chosen.join(', ')}` : ''}${evidence.evidence && items.some(({ rests_on: restsOn }) => restsOn?.length) ? `, with what ${asked === 1 ? 'it rests' : 'they rest'} on` : ''}.`;
       const now = new Date();
       const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
       download(new Blob([toMarkdown(items, texts, about)], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
@@ -207,7 +220,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
             <button
               className="plain-button"
               disabled={!data || data.total === 0 || exportAll.isPending}
-              onClick={() => exportAll.mutate()}
+              onClick={() => exportAll.mutate(undefined)}
               title="Everything listed below, as one file"
               type="button"
             >
@@ -294,6 +307,12 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
                   Show all
                 </button>
               ) : null}
+              {isFiltered && !isAlone && data.items.some(({ rests_on: restsOn }) => restsOn?.length) ? (
+                <label className="notebook-evidence">
+                  <input checked={withEvidence} onChange={(event) => setWithEvidence(event.target.checked)} type="checkbox" />
+                  Export with what they rest on
+                </label>
+              ) : null}
             </p>
           ) : null}
           {data && data.items.length > 0 ? (
@@ -305,6 +324,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
                   key={isAlone ? `only ${item.id}` : item.id}
                   knownTags={tags.map(({ name }) => name)}
                   offer={offers.find(({ id }) => id === item.id)}
+                  onExport={() => exportAll.mutate(item.id)}
                   onEdit={() => isEntry(item) && setWritten({ entry: item })}
                   onOpen={() => open(item)}
                   onOpenLinked={(linked) => openLinked(item.id, linked)}

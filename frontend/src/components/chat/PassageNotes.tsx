@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCitedPassage, checkPassages, type PassageStatus } from '../../api/client';
+import { toEntryId } from '../entries/entries';
 import { Icon } from '../Icon';
 import type { OpenPassage, OpenSource } from '../viewer/openPassage';
 import { closestPart, type Marker, type Note, ownLabel, pagesLabel } from './citations';
@@ -18,6 +19,11 @@ const STATUS_TEXT: Partial<Record<PassageStatus, string>> = {
   removed: 'This passage is no longer in your library.',
 };
 
+const ENTRY_STATUS_TEXT: typeof STATUS_TEXT = {
+  changed: 'You changed this entry since this answer. Open it to see how it stands now.',
+  removed: 'This entry is no longer in your notebook.',
+};
+
 // The presses that have had the focus: the notes are drawn again on a resize or another
 // conversation, and an old press must not take the focus from what is being typed then.
 const focused = new WeakSet<object>();
@@ -34,12 +40,15 @@ const opening = (text: string) => `…${asLine(text)}`;
 const cut = (text: string) => (text.length > SHORT ? `${text.slice(0, text.lastIndexOf(' ', SHORT))} …` : text);
 
 const isHighlight = (id: string) => id.includes('#highlight-');
+const isEntry = (id: string) => id.startsWith('chk:entry/');
+/** An entry's own title and details, without the lines on what it rests on and where it is used. */
+const ownWords = (text: string) => text.split(/\n(?=It (?:rests on|is used in):\n)/)[0];
 
 /** A passage split at the sentence closest to a statement; that is empty when none is close, and for
- * a highlight, whose words are all meant. */
+ * a highlight or an entry, whose words are all meant. */
 function splitAtClosest({ node_id, text: stored }: ApiCitedPassage, claim: string): [string, string, string] {
   const text = joinLines(stored);
-  const [start, end] = (isHighlight(node_id) ? null : closestPart(claim, text)) ?? [text.length, text.length];
+  const [start, end] = (isHighlight(node_id) || isEntry(node_id) ? null : closestPart(claim, text)) ?? [text.length, text.length];
   return [text.slice(0, start), text.slice(start, end), text.slice(end)];
 }
 
@@ -57,6 +66,9 @@ function Quote({ passage, claim, whole }: QuoteProps) {
   const [before, closest, after] = useMemo(() => splitAtClosest(passage, claim), [claim, passage]);
   // The first passage of a source, or one that is the source itself, starts where the source does.
   const start = /^src:|:0+$/.test(node_id) ? asLine : opening;
+  if (isEntry(node_id)) {
+    return <blockquote className="note-quote is-whole">{whole ? passage.text : cut(ownWords(passage.text))}</blockquote>;
+  }
   const mark = closest ? (
     <mark title="The sentence of this passage closest to the statement">
       {whole ? closest : cut(before.trim() ? asLine(closest) : start(closest))}
@@ -146,7 +158,7 @@ export function PassageNotes({ notes, markers, shown, markerId, onOpenSource }: 
           const isLit = number === lit;
           const marker = isLit && shown && markers[shown.marker] ? shown.marker : markers.findIndex(({ note }) => note.number === number);
           const isWhole = whole.includes(number);
-          const status = passage ? STATUS_TEXT[statuses[passage.node_id]] : undefined;
+          const status = passage ? (toEntryId(sourceId) ? ENTRY_STATUS_TEXT : STATUS_TEXT)[statuses[passage.node_id]] : undefined;
           const place = [labels.get(sourceId), pagesLabel(passage)].filter(Boolean).join(', ');
           const own = passage ? ownLabel(passage) : '';
           const placeShown = place.replace(/ (?=[\d–]+$)/, '\u00a0'); // "p. 6" stays on one line

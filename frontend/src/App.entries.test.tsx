@@ -358,4 +358,82 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     await user.click(book().getByRole('button', { name: 'Show all' }));
     expect(await book().findByRole('button', { name: /Use 512 px/ })).toBeInTheDocument();
   });
+
+  /** The next file that is saved, as text. */
+  const savedFile = () => {
+    let file: Blob | undefined;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (made: Blob) => ((file = made), 'blob:x'), revokeObjectURL: vi.fn() }));
+    return async () => {
+      await waitFor(() => expect(file).toBeDefined());
+      return new Promise<string>((done) => {
+        const reader = new FileReader();
+        reader.onload = () => done(String(reader.result));
+        reader.readAsText(file!);
+        file = undefined;
+      });
+    };
+  };
+  const run = linked({ id: `source:${RUN}`, kind: 'experiment', sources: [RUN], titles: ['Run 1'] });
+
+  it('exports one with all it rests on', async () => {
+    const file = savedFile();
+    const { calls, server, user } = openApp([entry('d1', { rests_on: [run] })]);
+    server.on['GET /api/notebook?item=entry%3Ad1&evidence=true&limit=100000'] = () =>
+      json({ items: [...server.items, { ...HIGHLIGHT, is_evidence: true }], total: 1, kept: 2, papers: [], tags: [] });
+    await user.click(await book().findByRole('button', { name: /Use 512 px/ }));
+    await user.click(book().getByRole('button', { name: 'Export' }));
+    const text = await file();
+    expect(text).toContain(': 1 entry, with what it rests on.');
+    expect(text).toContain('> It opened 16 of 30 bags.');
+    expect(text).toContain('### Run 1\n\n```\nseed: 1\n```');
+    expect(calls.filter(({ url }) => url.startsWith('/api/source-text/'))).toHaveLength(1);
+  });
+
+  it('exports a list with what it rests on only when asked to', async () => {
+    const file = savedFile();
+    const { calls, user } = openApp([entry('d1', { rests_on: [run] })]);
+    await book().findByRole('button', { name: /Use 512 px/ });
+    // All of the notebook has all of it already.
+    expect(book().queryByRole('checkbox', { name: 'Export with what they rest on' })).not.toBeInTheDocument();
+    await user.type(book().getByRole('searchbox', { name: 'Find' }), '512');
+    const tick = await book().findByRole('checkbox', { name: 'Export with what they rest on' });
+    await user.click(book().getByRole('button', { name: 'Export as Markdown' }));
+    expect(await file()).not.toContain('seed: 1');
+    await user.click(tick);
+    await user.click(book().getByRole('button', { name: 'Export as Markdown' }));
+    expect(await file()).toContain('seed: 1');
+    expect(calls.map(({ url }) => url)).toContain('/api/notebook?q=512&evidence=true&limit=100000');
+  });
+
+  it('opens one from the answer that cites it, in Ask and in the notebook', async () => {
+    const id = 'chk:entry/d1:0000';
+    const cites = [{ source_id: 'src:entry/d1', title: 'Use 512 px', passages: [{ node_id: id, text: 'Use 512 px', text_sha256: 'a'.repeat(64), under: 'decision, decided' }] }];
+    const messages = [
+      { id: 'q', role: 'user', content: 'Which size?', timestamp: '2026-12-27T10:00:00Z' },
+      { id: 'a', role: 'assistant', content: `512 px [[${id}]].`, citations: cites, outcome: 'answered', grounded: true, timestamp: '2026-12-27T10:00:00Z' },
+    ];
+    window.localStorage.setItem(
+      'rca-conversations',
+      JSON.stringify({
+        conversations: [{ id: 'c1', title: 'Which size?', timestamp: '2026-12-27T10:00:00Z', messageCount: 2 }],
+        messagesByConversation: { c1: messages },
+        activeConversationId: 'c1',
+      }),
+    );
+    const saved: ApiNotebookItem = {
+      ...HIGHLIGHT, id: 'answer:s', kind: 'answer', sources: [], titles: [], text: '512 px.', highlight_kind: undefined, question: 'Which size?', conversation_id: 'c1',
+      saved: { question: messages[0], answer: messages[1] },
+    };
+    const { user } = openApp([entry('d1', { status: 'done' }), saved], '/');
+    await user.click(await screen.findByRole('button', { name: 'Show passage 1' }));
+    await user.click(screen.getByRole('button', { name: 'Open Use 512 px' }));
+    await screen.findByRole('region', { name: 'Notebook' });
+    expect(await book().findByRole('button', { name: /Decision Decided.*Use 512 px/, expanded: true })).toBeInTheDocument();
+
+    await user.click(book().getByRole('button', { name: 'Show all' }));
+    await user.click(await book().findByRole('button', { name: /Saved answer.*Which size/ }));
+    await user.click(book().getByRole('button', { name: 'Show passage 1' }));
+    await user.click(book().getByRole('button', { name: 'Open Use 512 px' }));
+    expect(await book().findByText('1 of 2 entries')).toBeInTheDocument();
+  });
 });

@@ -84,6 +84,9 @@ export function ownLabel({ node_id: id, under }: ApiCitedPassage): string {
   if (/^(?:src|chk):pdf\//.test(id)) {
     return '';
   }
+  if (/^(?:src|chk):entry\//.test(id)) {
+    return `Your ${under || 'notebook entry'}`; // "decision, taken back, written down on 3 October 2026"
+  }
   const what = /^(?:src|chk):experiment\//.test(id) ? 'Your experiment' : 'Your note';
   return under ? `${what}, ${under}` : what;
 }

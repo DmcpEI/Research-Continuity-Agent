@@ -30,6 +30,7 @@ type NotebookItemProps = {
   onOpen: () => void;
   onOpenLinked: (linked: ApiLinked) => void;
   onEdit: () => void;
+  onExport: () => void;
   offer?: ApiOffer;
   onOpenSource: OpenSource;
   onTag: (tag: string) => void;
@@ -37,7 +38,7 @@ type NotebookItemProps = {
   problem: string;
 };
 
-export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLinked, onEdit, offer, onOpenSource, onTag, problem }: NotebookItemProps) {
+export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLinked, onEdit, onExport, offer, onOpenSource, onTag, problem }: NotebookItemProps) {
   const [isWhole, setWhole] = useState(isAlone);
   const { kind, highlight_kind, titles, page, at, question, about, note, text } = item;
   const isAnswer = kind === 'answer';
@@ -62,7 +63,7 @@ export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLi
   if (isEntry(item)) {
     return (
       <li className="notebook-item">
-        <EntryItem entry={item} isWhole={isWhole} offer={offer} onEdit={onEdit} onOpenLinked={onOpenLinked} onToggle={() => setWhole(!isWhole)} words={words} />
+        <EntryItem entry={item} isWhole={isWhole} offer={offer} onEdit={onEdit} onExport={onExport} onOpenLinked={onOpenLinked} onToggle={() => setWhole(!isWhole)} words={words} />
         {foot}
       </li>
     );

@@ -14,7 +14,7 @@ A paper opens on its own page, with its reading status, your notes, the question
 
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
-Your own questions, ideas and decisions are written down there too, each with a status and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. A question RCA could not answer can be kept as open: when you add a paper, note or experiment that may answer it, RCA says so and you can ask again.
+Your own questions, ideas and decisions are written down there too, each with a status and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. A question RCA could not answer can be kept as open: when you add a paper, note or experiment that may answer it, RCA says so and you can ask again. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds; a decision can be exported with all of its evidence in one file.
 
 Ask about your experiment runs, "which run was best on the unseen mugs?", and RCA compares the numbers in their files itself. Above the answer it says what it looked for, and "Change" corrects it when that is not what you meant.
 

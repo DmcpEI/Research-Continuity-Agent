@@ -46,7 +46,7 @@ _NAMES_A_PLACE = re.compile(
 )
 
 
-def _words(text: str) -> set[str]:
+def telling_words(text: str) -> set[str]:
     """Its telling words by their first letters, so that "grasping" is found in "grasps"."""
     found = set()
     text = unicodedata.normalize("NFC", text)  # "ã" as one letter or two
@@ -75,7 +75,9 @@ def statement_before(before: str, after: str) -> str:
 
 
 def holds_its_numbers(statement: str, passage: str) -> bool:
-    return {word for word in _words(statement) if word[0].isdigit()} <= _words(passage)
+    return {word for word in telling_words(statement) if word[0].isdigit()} <= telling_words(
+        passage
+    )
 
 
 # Words that are of one of the two languages only: "no", "do", "a" and "as" are of both.
@@ -87,7 +89,7 @@ _PORTUGUESE = frozenset(
 )
 
 
-def _language(text: str) -> str:
+def language_of(text: str) -> str:
     """ "en", "pt", "other" for enough words of neither, or "" when they are too few to tell."""
     words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", text).casefold())
     english, portuguese = (sum(w in some for w in words) for some in (_ENGLISH, _PORTUGUESE))
@@ -99,9 +101,9 @@ def _language(text: str) -> str:
 def is_in_another_language(answer: str, passage: str) -> bool:
     """Whether a line of the passage is in another language than the answer, or no language at all
     (the numbers of a run), so that sharing no words says nothing."""
-    language = _language(answer)
+    language = language_of(answer)
     parts = [passage, *passage.splitlines()]
-    return any(_language(part) not in ("", language) for part in parts)
+    return any(language_of(part) not in ("", language) for part in parts)
 
 
 def better_passage(statement: str, cited: Sequence[int], passages: Sequence[str]) -> int | None:
@@ -111,8 +113,8 @@ def better_passage(statement: str, cited: Sequence[int], passages: Sequence[str]
     statement = _SENTENCE_START.split(statement.strip())[-1]
     if _NAMES_A_PLACE.search(statement):
         return None
-    words = _words(statement)
-    held = [words & _words(passage) for passage in passages]
+    words = telling_words(statement)
+    held = [words & telling_words(passage) for passage in passages]
     # A word that is in few of the passages tells more, and a number twice as much.
     seen = Counter(word for some in held for word in some)
     weight = {

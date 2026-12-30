@@ -65,6 +65,7 @@ from rca.llm.models import (
     tool_capability,
     tool_refusal_reason,
 )
+from rca.retrieval.entries import entry_passages, is_entry
 from rca.retrieval.own_notes import Scope, kept_passages, paper_of, source_of
 from rca.retrieval.runs import RunQuery, joined, shown
 from rca.store.backup import write_backup
@@ -1396,8 +1397,10 @@ def create_app(
         item: str | None = None,
         start: int = Query(default=0, ge=0),
         limit: int = Query(default=50, ge=1, le=100_000),
+        evidence: bool = False,
     ) -> dict[str, Any]:
-        """All that is kept and holds every word of `q`, newest first; `item`: only that one."""
+        """All that is kept and holds every word of `q`, newest first; `item`: only that one;
+        `evidence`: after these, what they rest on."""
         return notebook.find(
             q,
             kind=kind,
@@ -1407,6 +1410,7 @@ def create_app(
             item_id=item,
             start=start,
             limit=limit,
+            with_evidence=evidence,
         )
 
     @contextmanager
@@ -1555,6 +1559,9 @@ def create_app(
         papers = {paper_of(p.node_id) for p in payload.passages if p.node_id != paper_of(p.node_id)}
         kept = kept_passages(*store.kept_about_papers(papers), with_plain=True) if papers else []
         texts = {passage["id"]: passage["text"] for passage in kept}
+        if any(is_entry(ref.node_id) for ref in payload.passages):
+            entries = entry_passages(notebook.entries(), with_open=True)
+            texts |= {passage["id"]: passage["own"] for passage in entries}
         results = []
         for ref in payload.passages:
             text = texts.get(ref.node_id)

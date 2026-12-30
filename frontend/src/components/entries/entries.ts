@@ -16,6 +16,9 @@ export type Entry = ApiNotebookItem & { kind: EntryKind; title: string; status: 
 
 export const isEntry = (item: ApiNotebookItem): item is Entry => item.id.startsWith('entry:');
 
+/** The notebook's ID of an entry that an answer cites as a source; null for a source. */
+export const toEntryId = (sourceId: string) => (sourceId.startsWith('src:entry/') ? `entry:${sourceId.slice('src:entry/'.length)}` : null);
+
 const LINK_KINDS = { highlight: 'Highlight', note: 'Note', answer: 'Saved answer', paper: 'Paper', experiment: 'Experiment', ...ENTRY_KINDS };
 
 /** What the other end of a link is, in words. */

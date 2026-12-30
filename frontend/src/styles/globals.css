@@ -732,7 +732,8 @@ input {
   font: inherit;
 }
 
-.runs-filter-tick {
+.runs-filter-tick,
+.notebook-evidence {
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
@@ -2445,6 +2446,10 @@ button.note-number {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-sm);
+}
+
+.notebook-evidence {
+  margin-left: auto;
 }
 
 .notebook-items {

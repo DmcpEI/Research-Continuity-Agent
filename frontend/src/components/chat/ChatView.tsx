@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { citeText } from './citations';
 import { MessageThread } from './MessageThread';
 import { toOpenPassage } from './PassageNotes';
 import { PassagesPanel } from './PassagesPanel';
 import type { Choice } from './SourceChoice';
+import { toEntryId, useShowInNotebook } from '../entries/entries';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { useChat } from '../../hooks/useChat';
 import type { Conversations } from '../../hooks/useConversations';
@@ -34,8 +35,16 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
 
   // Which passage each conversation has open. Not saved: after a reload the paper opens as a whole.
   const [passages, setPassages] = useState<Record<string, { sourceId: string; passage?: OpenPassage }>>({});
+  const show = useShowInNotebook();
+  const showInNotebook = useRef(show); // passed on as it is, it would draw every answer again
+  showInNotebook.current = show;
   const openCited = useCallback<OpenSource>(
     (sourceId, passage) => {
+      const entryId = toEntryId(sourceId);
+      if (entryId) {
+        showInNotebook.current(entryId);
+        return;
+      }
       openSource(sourceId);
       setPassages((previous) => ({ ...previous, [active.id]: { sourceId, passage } }));
     },
@@ -96,6 +105,9 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
       // With a paper open the reader is comparing: go to this passage's page.
       const message = openSourceId && marker !== undefined ? messages?.find(({ id }) => id === answerId) : undefined;
       const cite = message && citeText(message.content, message.citations ?? []).markers[marker ?? -1];
+      if (cite && toEntryId(cite.note.sourceId)) {
+        return; // it is not beside the paper that is open, but on a page of its own
+      }
       if (cite) {
         openCited(cite.note.sourceId, toOpenPassage(cite.note.passage, cite.claim));
       } else {
