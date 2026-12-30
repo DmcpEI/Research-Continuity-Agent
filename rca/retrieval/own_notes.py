@@ -71,6 +71,14 @@ def source_of(node_id: str) -> str:
     return re.sub(r"^chk:(.*?)(?::\d+)?$", r"src:\1", paper_of(node_id))
 
 
+def written_in(node_id: str) -> str:
+    """What a passage is of and who wrote it: a highlight, and the user's notes on a paper, are not
+    the paper, though they have its ID (step 68a)."""
+    if _OF_PAPER in node_id:
+        return re.sub(rf"({_OF_PAPER}notes)-\d+$", r"\1", node_id)
+    return source_of(node_id)
+
+
 def asks_about_me(question: str) -> bool:
     """Whether a question is about what the user did, thought or wrote down."""
     return bool(

@@ -192,6 +192,41 @@ def test_a_citation_stays_in_its_source(library, files, reply, cited) -> None:  
     assert cited in citation["passages"][0]["text"]
 
 
+OWN = "Escolhi a garra de espuma porque as ventosas perdem o vacuo nas caixas porosas."
+
+
+@pytest.mark.parametrize(("paper", "note"), [(BOXES, OWN), (OWN, BOXES)])
+@pytest.mark.parametrize("kind", ["notes", "highlight", "paper"])
+def test_a_citation_stays_with_who_wrote_it(library, paper, note, kind) -> None:  # noqa: F811
+    """What the user kept about a paper has the paper as its source, and was taken for it."""
+    source = library.add("boxes.pdf", paper)
+    if kind == "highlight":
+        place = {"first_page": 1, "first_word": 0, "last_page": 1, "last_word": 0}
+        new = {"source_id": source, "kind": "result", "place": place, "text": paper.split()[0]}
+        reply = library.client.post("/highlights", json=new)
+        assert reply.status_code == 200, reply.text
+        library.client.patch(f"/highlight/{reply.json()['id']}", json={"note": note})
+    else:
+        library.client.patch(f"/paper-work/{source}", json={"notes": note})
+    cited, read = paper if kind == "paper" else note, []
+
+    def chat(messages, **_):
+        blocks = re.findall(r"^\[(\d+)\](.*?)^\(end of block", messages[-1].content, re.M | re.S)
+        read[:] = blocks
+        number = next((number for number, text in blocks if cited[:30] in text), 0)
+        reply = "You chose the foam gripper because suction cups lose vacuum on porous boxes"
+        return ChatResponse(text=f"{reply} [[{number}]].", raw={})
+
+    library.model.chat = chat
+    query = "Why is a foam gripper, garra de espuma, better on porous boxes, caixas porosas?"
+    answer = library.client.post("/chat", json={"query": query}).json()
+    assert len(read) == 2, "both must have been read"
+    [citation] = answer["citations"]
+    [passage] = citation["passages"]
+    assert ("#" in passage["node_id"]) is (kind != "paper")
+    assert cited[:30] in passage["text"] + (passage.get("note") or "")
+
+
 @pytest.mark.parametrize(
     ("file", "reply"),
     [

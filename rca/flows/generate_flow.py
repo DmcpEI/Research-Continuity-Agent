@@ -80,6 +80,7 @@ from rca.retrieval.own_notes import (
     paper_of,
     source_of,
     weeks_of,
+    written_in,
 )
 from rca.retrieval.query_classifier import QueryType, classify_query
 from rca.retrieval.runs import RunQuery, Runs, runs_of
@@ -948,7 +949,8 @@ Rules:
     def _cite_right_passages(cls, answer_text: str, context_hits: list, trace: QueryTrace) -> str:
         """The reply with each citation that holds next to nothing of its statement moved to the
         passage of the same source that holds most of it (step 66c, rca/flows/citation_check.py).
-        Never to another source: that would credit a paper with what another one says."""
+        Never to another source, nor from the user's note on a paper to the paper: that would
+        credit one with what the other says."""
         ids = [hit.node_id for hit in context_hits]
         texts = [f"{hit.title}\n{hit.shown_text()}" for hit in context_hits]
         parts, end = [], 0
@@ -967,9 +969,9 @@ Rules:
                 statement = statement_before(before, answer_text[run.end() :])
                 better = better_passage(statement, sorted(cited), texts)
             if better is not None:
-                sources = {source_of(ids[place]) for place in cited}
+                sources = {written_in(ids[place]) for place in cited}
                 if (
-                    source_of(ids[better]) not in sources
+                    written_in(ids[better]) not in sources
                     if cited
                     else not holds_its_numbers(statement, texts[better])
                 ):
