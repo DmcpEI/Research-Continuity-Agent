@@ -19,7 +19,7 @@ from rca.contracts.trace import HitProvenance, QueryTrace, StageTrace
 from rca.extractors.marks import paper_words, place_now
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.flows.citation_check import language_of, telling_words
-from rca.retrieval.entries import entry_passages, is_entry, kinds_asked
+from rca.retrieval.entries import entry_passages, is_asked_again, is_entry, kinds_asked
 from rca.retrieval.own_notes import (
     Scope,
     asks_about_me,
@@ -49,6 +49,16 @@ ENTRIES_FIRST = 7
 _PLACES_OF_ENTRIES = 3
 # By the reranker: related entries had 0 to 9, others under -4 or far below the best one.
 _UNRELATED, _FAR_BELOW = -3.5, 6.0
+# Read by the reranker for one question, which takes 0.2 s for 60 entries. With very many of them,
+# looking through them takes as long, so fewer are read.
+# ponytail: beyond this, one that shares no word with the question is missed; an index by meaning
+# would find it.
+_MOST_ENTRIES, _MOST_OF_MANY, _MANY_ENTRIES = 60, 30, 500
+# Words of the two languages' questions that only English has; language_of knows few of them.
+_ASKS_IN_ENGLISH = re.compile(
+    r"\b(?:what|which|who|how|when|where|why|did|does|have|has|was|were|should|can|my|we)\b",
+    re.IGNORECASE,
+)
 TITLE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
 LEXICAL_BASE_SCORE = 0.45
 LEXICAL_TITLE_WEIGHT = 0.12
@@ -177,22 +187,28 @@ def merged(own: list[RetrievalHit], hits: list[RetrievalHit]) -> list[RetrievalH
 def related_entries(asked: str, own: list[RetrievalHit]) -> list[RetrievalHit]:
     """The user's passages without the decisions, ideas and questions that are about something else:
     a small model tells of every one it is given, and takes the state of one for that of another.
-    The reranker reads English only: where the question or the entry is in another language, one
-    stays that shares a word with the question, or is of the kind it asks for."""
-    is_english = language_of(asked) in ("en", "")
+    The reranker reads English only, so a low score says nothing where the question or the entry is
+    in another language: then one stays that shares a word with the question, or is of the kind it
+    asks for. A few words ("Use 512 px") can be of any language; those stay in that way only when
+    nothing else was found."""
+    language = language_of(asked)
+    is_english = language == "en" or bool(_ASKS_IN_ENGLISH.search(asked))
+    is_english = is_english or (language == "" and asked.isascii())
     kinds, words = kinds_asked(asked), telling_words(asked)
 
-    def score(hit: RetrievalHit) -> float | None:
-        is_read = is_english and language_of(hit.metadata["said"]) == "en"
-        return hit.metadata.get("rerank_score") if is_read else None
-
     def may_be_meant(hit: RetrievalHit) -> bool:
-        if (found := score(hit)) is not None:
-            return found >= least
-        return hit.metadata["kind"] in kinds or bool(words & telling_words(hit.metadata["said"]))
+        score, said = hit.metadata.get("rerank_score"), hit.metadata["said"]
+        if is_english and score is not None:
+            if score >= least:
+                return True
+            written_in = language_of(said)
+            if written_in == "en" or (written_in != "pt" and said.isascii() and best >= 0):
+                return False
+        return hit.metadata["kind"] in kinds or bool(words & telling_words(said))
 
-    scores = [found for hit in own if is_entry(hit.node_id) and (found := score(hit)) is not None]
-    least = max(max(scores, default=0.0) - _FAR_BELOW, _UNRELATED)
+    entries = [hit for hit in own if is_entry(hit.node_id)]
+    best = max((h.metadata.get("rerank_score", _UNRELATED) for h in entries), default=_UNRELATED)
+    least = max(best - _FAR_BELOW, _UNRELATED)
     return [hit for hit in own if not is_entry(hit.node_id) or may_be_meant(hit)]
 
 
@@ -967,7 +983,7 @@ class RetrieveFlow:
         else:
             ranked = merged(own, final_hits) if own else final_hits
             final_hits = truncate(ranked, limit)
-        if own_come_first:
+        if own_come_first and own:  # not when all were about something else
             ids = {source_id for source_id, *_ in named}
             placed = [hit for hit in final_hits if _source_of(hit.node_id) in ids]
             final_hits = own_first(ranked, placed, asked)
@@ -1061,8 +1077,15 @@ class RetrieveFlow:
         near = nearest_by_words(kept, asked, STOPWORDS)
         if within is None:  # chosen sources are a promise about where an answer is from
             asks_questions = about_me and "question" in kinds_asked(asked)
-            entries = entry_passages(self.entries(), with_open=asks_questions)
-            near = [*nearest_by_words(entries, asked, STOPWORDS), *near]
+            entries = [
+                passage
+                for passage in entry_passages(self.entries(), with_open=asks_questions)
+                if not is_asked_again(passage, asked)
+            ]
+            kinds = kinds_asked(asked)
+            entries.sort(key=lambda passage: passage["kind"] not in kinds)  # of equal ones, these
+            most = _MOST_OF_MANY if len(entries) > _MANY_ENTRIES else _MOST_ENTRIES
+            near = [*nearest_by_words(entries, asked, STOPWORDS, most), *near]
         words = self._tokenize(asked)
         return [
             RetrievalHit(

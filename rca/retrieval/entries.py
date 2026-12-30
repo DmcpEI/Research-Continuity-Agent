@@ -9,6 +9,8 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
+from rca.flows.citation_check import telling_words
+
 # How each stands, in words that say whether it holds.
 STANDS = {
     "decision": {"open": "still to decide", "done": "decided", "dropped": "taken back"},
@@ -24,6 +26,7 @@ _IN_LIST = {  # "2 decisions still to decide" would say it twice
 }
 MOST_LISTED = 30
 _DETAILS = 2000  # characters of one's details in a passage
+_ENDING = 700  # of them from the end, where people add what changed
 _WORDS = 300  # and of each thing it rests on
 _LINKS = 12
 _ID = re.compile(r"(?:src|chk):entry/([a-z0-9-]+)(?::\d+)?")
@@ -42,6 +45,14 @@ def entry_of(node_id: str) -> str | None:
 def _cut(text: str, length: int) -> str:
     line = " ".join(text.split())
     return line if len(line) <= length else f"{line[:length].rstrip()}…"
+
+
+def _shortened(details: str) -> str:
+    """Long details without their middle, which says so."""
+    if len(details) <= _DETAILS:
+        return details
+    start, end = details[: _DETAILS - _ENDING].rstrip(), details[-_ENDING:].lstrip()
+    return f"{start}\n[… part of these details is left out here …]\n{end}"
 
 
 def _linked(linked: dict[str, Any]) -> str:
@@ -82,8 +93,8 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
         if kind == "question" and status == "open" and not details and not with_open:
             continue
         under = f"{kind}, {STANDS[kind][status]}{_day(entry['at'])}"
-        own = "\n".join(filter(None, [entry["title"], details[:_DETAILS]]))
-        parts = [own]
+        said = "\n".join(filter(None, [entry["title"], details]))
+        parts = ["\n".join(filter(None, [entry["title"], _shortened(details)]))]
         for heading, links in (
             ("It rests on:", entry["rests_on"]),
             ("It is used in:", entry["used_in"]),
@@ -96,9 +107,10 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
                 "title": entry["title"],
                 "under": under,
                 "text": "\n".join(parts),
-                # What the user changes in the entry itself: the rest is of other things.
-                "own": f"{under}\n{own}",
-                "said": own,
+                # What the user changes in the entry itself: the rest is of other things, and the
+                # day is another one in another time zone.
+                "own": f"{kind}, {STANDS[kind][status]}\n{said}",
+                "said": said,
                 "kind": kind,
                 "status": status,
             }
@@ -106,18 +118,51 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
     return found
 
 
+def is_asked_again(passage: dict[str, Any], question: str) -> bool:
+    """Whether it is an open question with nothing but the words that are asked now."""
+    if (passage["kind"], passage["status"]) != ("question", "open"):
+        return False
+    title, asked = (re.findall(r"\w+", _folded(text)) for text in (passage["said"], question))
+    return title == asked
+
+
 def escaped(text: str) -> str:
     """The user's words inside an answer: no Markdown, and no citation of their own."""
-    return re.sub(r"([\\`*_~$<>\[\]|#])", r"\\\1", " ".join(text.split()))
+    text = re.sub(r"([\\`*_~$<>\[\]|#])", r"\\\1", " ".join(text.split()))
+    return re.sub(r"\b(src|chk):", r"\1\\:", text)
 
 
-def how_they_stand(cited: Iterable[dict[str, Any]]) -> str:
-    """A sentence on the cited entries that do not hold, or do not hold yet; the model may have
-    given one as if it did. '' when there is none."""
+def is_told_of(entry: dict[str, Any], answer: str) -> bool:
+    """Whether an answer holds most words of a decision or an idea, though it may cite something
+    else for it: an old note, or what rests on it."""
+    words = telling_words(entry["title"]) - _CHOOSING
+    held = len(words & telling_words(answer))
+    return entry["kind"] != "question" and bool(words) and held >= len(words) * 2 / 3
+
+
+# What one does with an open decision or an idea: a question with these words and those of the entry
+# asks how it stands, and any other word asks for something else ("cost").
+_CHOOSING = telling_words(
+    "choose chose chosen choice choices decide decided pick picked select selected settle settled use "
+    "used using try tried plan planned final finally already yet still go going keep kept what which "
+    "escolher escolhi escolhida escolhido decidi decidir decidido usar uso usei tentar tentei "
+    "experimentar experimentei ainda"
+)
+
+
+def asks_how_it_stands(question: str, entry: dict[str, Any]) -> bool:
+    """Whether "not chosen yet" of this decision or idea answers the question."""
+    rest = telling_words(question) - telling_words(entry["said"]) - _CHOOSING
+    return entry["kind"] != "question" and not rest
+
+
+def how_they_stand(told: Iterable[dict[str, Any]]) -> str:
+    """A sentence on those of the entries an answer tells of that do not hold, or do not hold yet;
+    the model may have given one as if it did. '' when there is none."""
     said = [
         f"“{escaped(_cut(entry['title'], 200))}” {'was' if entry['status'] == 'dropped' else 'is'}"
         f" {STANDS[entry['kind']][entry['status']]}"
-        for entry in cited
+        for entry in told
         if entry["status"] == "dropped"
         or (entry["status"] == "open" and entry["kind"] != "question")
     ]
@@ -130,9 +175,14 @@ def _folded(text: str) -> str:
 
 
 _KIND_WORDS = {
-    "decision": re.compile(r"\b(?:decisions?|deciso?es|decisao)\b"),
+    "decision": re.compile(  # not "decision tree"
+        r"\b(?:decisions|decision(?!\s+(?:tree|transformer|boundar|mak|forest|rule|thresh|func|support))"
+        r"|deciso?es|decisao)\b"
+    ),
     "idea": re.compile(r"\bidei?as?\b"),
-    "question": re.compile(r"\b(?:questions?|perguntas?|duvidas?|questo?es|questao)\b"),
+    "question": re.compile(
+        r"\b(?:questions?(?![\s-]+answer)|perguntas?|duvidas?|questo?es|questao)\b"
+    ),
 }
 _DECIDE = re.compile(r"\b(?:decid(?:e|ed|i|ido|ida|ir|imos)|undecided)\b")
 
@@ -152,10 +202,20 @@ _DROPPED = re.compile(
 )
 _NOT = re.compile(r"\b(?:not|never|nao|nunca)\b|n't\b")
 _OPEN = re.compile(
-    r"\b(?:still|open|undecided|pending|unanswered|unresolved|untried|untested|yet|left|remain(?:s|ing)?"
-    r"|no\s+answers?|sem\s+resposta|ainda|falta(?:m)?|pendentes?|em\s+aberto|abert[ao]s?)\b"
+    r"\b(?:open|undecided|pending|unanswered|unresolved|untried|untested|left|remain(?:s|ing)?"
+    r"|no\s+answers?|sem\s+resposta|falta(?:m)?|pendentes?|em\s+aberto|abert[ao]s?)\b"
     r"|\b(?:to|por)\s+(?:be\s+)?(?:decid(?:e|ed|ir)|make|made|tomar|try|tried|test(?:ed)?|testar"
     r"|experimentar|answer(?:ed)?|responder)\b"
+)
+# Neither says open by itself: "Have I decided anything yet?", "Which ideas still work?".
+_STILL = re.compile(r"\b(?:still|ainda)\b")
+_YET = re.compile(r"\byet\b")
+# Two things are asked, and one status is kept for both.
+_TWO_THINGS = re.compile(r"\b(?:and|or|but|e|ou|mas)\b|[.,;:?!]\s*\w")
+# "I have a question" asks for none.
+_ASKS = re.compile(
+    r"\b(?:what|which|whats|list|show|give|tell|see|many|any|do|did|are|is|have\s+(?:i|we)|que|quais"
+    r"|qual|quantas|quantos|mostra|lista|diz|tenho|temos|ha|existem)\b|^\W*(?:my|our|(?:as\s+)?minhas)\b"
 )
 _DONE = {
     "decision": re.compile(r"\b(?:decid(?:e|ed|i|imos|idas?|ido)|ma[dk]e|tom(?:ei|amos|adas?))\b"),
@@ -170,13 +230,13 @@ _VERBS = re.compile(
     r"|work(?:ed)?|funcion(?:ou|aram|am)|resolved)\b"
 )
 _ME = re.compile(
-    r"\b(?:i|i'(?:ve|m|d)|my|we|our|me|mine|notebook|caderno|eu|meus?|minhas?|noss[ao]s?|tenho|temos"
+    r"\b(?:i|i'(?:ve|m|d)|my|we|our|mine|notebook|caderno|eu|meus?|minhas?|noss[ao]s?|tenho|temos"
     r"|decidi(?:mos)?|tomei|tomamos|deixei|voltei|testei|abandonei|desisti|respondi)\b"
 )
 _FILLERS = frozenset(
     "what which whats what's are is were was be been being the my mine our of all any do does did "
     "have has had need i i've i'm i'd we me us show list give tell see how many far so currently now "
-    "right at moment that those these ones one there in on to and or please notebook a down write "
+    "right at moment that there in on to and or please notebook a down write "
     "wrote written "
     "que quais qual quantas quantos sao estao esta foram foi as os o e ou das dos da do de no na "
     "nas nos minha minhas meu meus nossa nossas nosso nossos eu me se tenho temos ja ate agora "
@@ -197,12 +257,14 @@ def asked_list(question: str) -> tuple[list[str], str | None] | None:
     if not kinds and re.search(r"\b(?:to\s+(?:try|test)|experimentar|testar)\b", text):
         kinds = ["idea"]
     rest = text
-    for words in (*_KIND_WORDS.values(), _DROPPED, _OPEN, _VERBS, _NOT, _DECIDE):
+    for words in (*_KIND_WORDS.values(), _DROPPED, _OPEN, _STILL, _YET, _VERBS, _NOT, _DECIDE):
         rest = words.sub(" ", rest)
+    if not _ASKS.search(text) or re.search(r"\bthat\W*$", text):  # "on that" was said before
+        return None
     if not kinds or set(re.findall(r"[^\W_]+(?:['-][^\W_]+)*", rest)) - _FILLERS:
         return None
     status = _status_asked(text, kinds)
-    if status == "unclear" or (len(kinds) > 1 and status):
+    if status == "unclear" or (status and (len(kinds) > 1 or _TWO_THINGS.search(text))):
         return None
     # "What are the open questions?" is of a field, and papers say it.
     if not _ME.search(text) and (status is None or "question" in kinds):
@@ -222,6 +284,8 @@ def _status_asked(text: str, kinds: Sequence[str]) -> str | None:
         # Nor is what did not work still to try.
         has_failed = is_not and re.search(r"\b(?:work|funcion)", text)
         return "unclear" if is_double or has_failed else "open"
+    if _STILL.search(text):
+        return "unclear"
     if len(kinds) == 1 and _DONE[kinds[0]].search(text):
         return "done"
     return "unclear" if _VERBS.search(text) else None

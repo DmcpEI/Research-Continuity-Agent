@@ -8,9 +8,12 @@ from rca.flows.retrieve_flow import RetrievalHit, own_first, related_entries
 from rca.retrieval.entries import (
     MOST_LISTED,
     asked_list,
+    asks_how_it_stands,
     entry_of,
     entry_passages,
     how_they_stand,
+    is_asked_again,
+    is_told_of,
     kinds_asked,
     write_list,
 )
@@ -51,6 +54,9 @@ def linked(kind: str, text: str = "", title: str = "BoxBot", **more) -> dict:
         ("Which ideas worked?", ["idea"], "done"),
         ("Which idea did I give up on?", ["idea"], "dropped"),
         ("What are my questions and ideas?", ["idea", "question"], None),
+        ("Have I made any decisions yet?", ["decision"], "done"),
+        ("What have I decided yet?", ["decision"], "done"),
+        ("Have any of my ideas worked yet?", ["idea"], "done"),
         ("O que decidi?", ["decision"], "done"),
         ("O que ainda não decidi?", ["decision"], "open"),
         ("Que decisões abandonei?", ["decision"], "dropped"),
@@ -86,6 +92,17 @@ def test_a_question_for_a_list(question, kinds, status) -> None:
         "Why did I decide?",
         "What should I try?",
         "How does BoxBot decide?",
+        "Which of my ideas still work?",
+        "Que ideias ainda funcionam?",
+        "Which decisions do I still have?",
+        "What did I decide, and what is still open?",
+        "Which ideas worked and which do I still have to try?",
+        "Que decisões tomei e quais estão em aberto?",
+        "What do I still have to decide or try?",
+        "Which ideas worked? Which are open?",
+        "I have a question",
+        "Tell me the open questions",
+        "What did I decide on that?",
     ],
 )
 def test_a_question_for_more_than_a_list(question) -> None:
@@ -96,6 +113,7 @@ def test_the_kinds_a_question_names() -> None:
     assert kinds_asked("What did I decide about boxes?") == {"decision"}
     assert kinds_asked("Que decisões tomei, e que ideias tive?") == {"decision", "idea"}
     assert kinds_asked("How is the robot placed beside the box?") == set()
+    assert kinds_asked("What did I note about decision trees and question answering?") == set()
 
 
 def test_a_passage_says_what_it_is_how_it_stands_and_what_it_rests_on() -> None:
@@ -144,6 +162,45 @@ def test_an_entry_of_an_unknown_day_or_of_great_length() -> None:
     assert len(passage["text"]) < 8000
 
 
+def test_long_details_keep_their_end_and_say_what_is_left_out() -> None:
+    [one] = entry_passages([entry(text="word " * 1000 + "UPDATE: only for dry boxes")], False)
+    assert one["text"].endswith("UPDATE: only for dry boxes")
+    assert "part of these details is left out" in one["text"] and len(one["text"]) < 2200
+    [other] = entry_passages([entry(text="word " * 500 + "x " + "word " * 500)], False)
+    [same] = entry_passages([entry(text="word " * 500 + "y " + "word " * 500)], False)
+    assert other["own"] != same["own"]  # changed where it is not shown
+
+
+def test_the_day_is_no_change() -> None:
+    [here] = entry_passages([entry(at="2026-10-03T23:30:00+00:00")], False)
+    [there] = entry_passages([entry(at="2026-10-04T23:30:00+00:00")], False)
+    assert here["under"] != there["under"] and here["own"] == there["own"]
+
+
+def test_one_an_answer_tells_of_without_citing_it() -> None:
+    foam = entry(status="dropped", title="Use the foam gripper")
+    assert is_told_of(foam, "You decided to use the foam gripper for porous boxes [[x]].")
+    assert not is_told_of(foam, "You use a suction gripper [[x]].")
+    assert not is_told_of(foam | {"kind": "question"}, "Use the foam gripper?")
+    assert not is_told_of(foam | {"title": "?"}, "You use a suction gripper.")
+
+
+def test_whether_how_it_stands_is_what_is_asked() -> None:
+    [foam] = entry_passages([entry(status="open", title="Which gripper goes to the demo")], False)
+    assert asks_how_it_stands("Which gripper did I choose for the demo?", foam)
+    assert not asks_how_it_stands("How much did the gripper for the demo cost?", foam)
+    assert not asks_how_it_stands("Which gripper did I choose?", foam | {"kind": "question"})
+
+
+def test_a_question_that_is_asked_again() -> None:
+    title = "Which research question does my thesis answer?"
+    [bare] = entry_passages([entry("question", "open", title)], with_open=True)
+    assert is_asked_again(bare, "which research question does my thesis answer")
+    assert not is_asked_again(bare, "What are my open questions on the thesis?")
+    [more] = entry_passages([entry("question", "open", title, "Maybe the second.")], True)
+    assert not is_asked_again(more, title)
+
+
 def test_what_does_not_hold_is_said_by_code() -> None:
     assert how_they_stand([]) == ""
     assert how_they_stand([entry(), entry("question", "open")]) == ""
@@ -167,6 +224,8 @@ def test_the_list_as_an_answer() -> None:
     assert "3 decisions and ideas:" in text
     assert "(decision, taken back)" in text
     assert "Go in \\[\\[May\\]\\](x)" in text
+    text, _ = write_list([entry(title="Not [src:entry/x] now")], ["decision"], None)
+    assert "src:entry" not in text  # the app would take it for a citation
     text, shown = write_list(entries, ["decision"], "done")
     assert (text.split(".")[0], shown) == ("Your Notebook has no decisions made", [])
     many = [entry(number=n) for n in range(MOST_LISTED + 5)]
@@ -201,6 +260,17 @@ def test_entries_about_something_else_are_left_out() -> None:
     assert related_entries("Quando chega a carta que enviei?", own) == [note]
     assert related_entries("Quando vou ao workshop?", own) == [unrelated, note]
     assert related_entries("O que decidi sobre a tabela?", own) == own
+    # Plain English without "the" or "for", in the question or in the entry, is read as well.
+    short = hit(entry(title="Use 512 px", number=5), 8.0)
+    dropped = hit(entry(title="Use foam gripper", status="dropped", number=6), -11.0)
+    for asked in (
+        "Which resolution do I train with?",
+        "What did I decide about grippers?",
+        "Did we choose foam or suction?",
+    ):
+        assert related_entries(asked, [dropped, short]) == [short]
+    # When nothing is found by the score, a few words may be in a language it cannot read.
+    assert related_entries("What did I decide about grippers?", [dropped]) == [dropped]
     # Without the reranker there is no score to go by.
     unscored = [hit(entry(title="Go to the workshop in May"), None)]
     assert related_entries("When is the workshop?", unscored) == unscored

@@ -179,7 +179,11 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
   };
 
   const [withEvidence, setWithEvidence] = useState(false);
+  const isExporting = useRef(false); // isPending comes too late for a double click
   const exportAll = useMutation({
+    onSettled: () => {
+      isExporting.current = false;
+    },
     /** `only`: this one entry. One alone always comes with what it rests on. */
     mutationFn: async (only?: string) => {
       const alone = only ?? itemId;
@@ -207,6 +211,12 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
       download(new Blob([toMarkdown(items, texts, about)], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
     },
   });
+  const makeExport = (only?: string) => {
+    if (!isExporting.current) {
+      isExporting.current = true;
+      exportAll.mutate(only);
+    }
+  };
 
   return (
     <div className="library-layout">
@@ -220,7 +230,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
             <button
               className="plain-button"
               disabled={!data || data.total === 0 || exportAll.isPending}
-              onClick={() => exportAll.mutate(undefined)}
+              onClick={() => makeExport()}
               title="Everything listed below, as one file"
               type="button"
             >
@@ -307,7 +317,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
                   Show all
                 </button>
               ) : null}
-              {isFiltered && !isAlone && data.items.some(({ rests_on: restsOn }) => restsOn?.length) ? (
+              {isFiltered && !isAlone && (data.items.length < data.total || data.items.some(({ rests_on: restsOn }) => restsOn?.length)) ? (
                 <label className="notebook-evidence">
                   <input checked={withEvidence} onChange={(event) => setWithEvidence(event.target.checked)} type="checkbox" />
                   Export with what they rest on
@@ -324,7 +334,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
                   key={isAlone ? `only ${item.id}` : item.id}
                   knownTags={tags.map(({ name }) => name)}
                   offer={offers.find(({ id }) => id === item.id)}
-                  onExport={() => exportAll.mutate(item.id)}
+                  onExport={() => makeExport(item.id)}
                   onEdit={() => isEntry(item) && setWritten({ entry: item })}
                   onOpen={() => open(item)}
                   onOpenLinked={(linked) => openLinked(item.id, linked)}

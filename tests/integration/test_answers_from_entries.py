@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from time import perf_counter
 
+import pytest
+
 from rca.flows.generate_flow import GenerateFlow
+from rca.flows.retrieve_flow import RetrieveFlow
+from rca.llm.client import ChatResponse
 from rca.store.graph_store import GraphStore
 from rca.store.notebook import NotebookStore
 from tests.integration.test_answers_from_notes import NOTE, asked  # noqa: F401
@@ -65,6 +69,74 @@ def test_not_chosen_yet_is_an_answer(library, asked) -> None:
     assert "“Which gripper” is still to decide." in answer["answer"]
 
 
+def says(library: Library, question: str, reply: str, block: str) -> dict:
+    """The answer when the model says `reply`, citing the block with these words, and the check
+    finds no fact in it."""
+
+    def chat(messages, **_):
+        text = messages[-1].content
+        if "Context:\n" not in text:
+            return ChatResponse(text="gripper", raw={})
+        blocks = text.split("Context:\n", 1)[1].split("\n\n[")
+        number = next(i for i, words in enumerate(blocks, 1) if block in words)
+        return ChatResponse(text=reply.replace("[[]]", f"[[{number}]]"), raw={})
+
+    no_fact = '{"facts": [], "gap_stated": true, "premise_corrected": false}'
+    library.model.chat = chat
+    library.model.chat_json = lambda *_, **__: ChatResponse(text=no_fact, raw={})
+    return library.client.post("/chat", json={"query": question}).json()
+
+
+def test_one_taken_back_is_named_when_something_else_is_cited_for_it(library) -> None:
+    library.add("may.md", "# May\n\nDecided to use the foam gripper for porous boxes.")
+    keep(library, title="Use the foam gripper", status="dropped")
+    reply = "You decided to use the foam gripper for porous boxes [[]]."
+    answer = says(library, "What did I decide about the gripper?", reply, "own note")
+    assert [c["title"] for c in answer["citations"]] == ["May"]
+    assert answer["answer"].endswith("In your Notebook: “Use the foam gripper” was taken back.")
+
+
+@pytest.mark.parametrize("status", ["open", "done", "dropped"])
+def test_what_an_entry_does_not_say_is_still_a_refusal(library, status) -> None:
+    keep(library, title="Use the foam gripper", status=status)
+    reply = "You noted the foam gripper [[]], but the context does not contain its price."
+    answer = says(library, "How much did my foam gripper cost?", reply, "foam gripper")
+    assert answer["outcome"] == "not_found"
+
+
+class _Scores:
+    """A reranker for which only what is about packing is related."""
+
+    def rerank(self, query, hits, top_k=None):
+        scored = [
+            hit.model_copy(
+                update={
+                    "metadata": hit.metadata
+                    | {"rerank_score": 5.0 if "box" in hit.text.lower() else -11.0}
+                }
+            )
+            for hit in hits
+        ]
+        return sorted(scored, key=lambda hit: -hit.metadata["rerank_score"])[:top_k]
+
+
+def test_an_entry_about_something_else_takes_no_place_from_the_papers(library) -> None:
+    for name in ("a", "b", "c", "d"):
+        library.add(f"{name}.pdf", f"{LONGER}\nThe boxes of site {name * 5} are porous.")
+    library.retrieve._reranker = _Scores()
+    question = "Which gripper is the best for my porous boxes?"
+
+    def found() -> list[str]:
+        return [
+            h.node_id for h in library.retrieve.retrieve(question, limit=4, asked=question).hits
+        ]
+
+    before = found()
+    assert len(before) == 4
+    keep(library, title="Go to the workshop in May", status="done")
+    assert found() == before
+
+
 def test_a_changed_entry_is_told_from_one_whose_evidence_changed(library, asked) -> None:
     paper = library.add("boxbot.pdf", LONGER)
     entry = keep(library, title="Use the foam gripper", status="done")
@@ -85,6 +157,9 @@ def test_an_open_question_does_not_answer_itself(library, asked) -> None:
     keep(library, "question", "Does the foam gripper slip on wet boxes?")
     _, prompt = asked("Does the foam gripper slip on wet boxes?")
     assert "own question" not in prompt
+    title = "Which research question does my thesis answer?"
+    keep(library, "question", title)
+    assert title not in asked(title)[1].split("Question: ")[0]
     _, prompt = asked("What questions did I have about the foam gripper?")
     assert "[1] The user's own question, still open" in prompt
 
@@ -198,3 +273,7 @@ def test_many_entries_are_read_in_time(library) -> None:
     started = perf_counter()
     assert len(notebook.entries()) == 2001
     assert perf_counter() - started < 1  # 0.06 s here; much more says it is read once for each
+    # The reranker takes 6 ms for each; the one that is asked for is among those it gets.
+    flow = RetrieveFlow(library.settings, graph_store=store)
+    own = [h.node_id for h in flow._own_hits("What about crate 1234?", 20, None, True)]
+    assert len(own) == 30 and "chk:entry/many-00001234:0000" in own

@@ -378,11 +378,17 @@ describe('Questions, ideas and decisions (step 72b)', () => {
   it('exports one with all it rests on', async () => {
     const file = savedFile();
     const { calls, server, user } = openApp([entry('d1', { rests_on: [run] })]);
-    server.on['GET /api/notebook?item=entry%3Ad1&evidence=true&limit=100000'] = () =>
-      json({ items: [...server.items, { ...HIGHLIGHT, is_evidence: true }], total: 1, kept: 2, papers: [], tags: [] });
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    server.on['GET /api/notebook?item=entry%3Ad1&evidence=true&limit=100000'] = async () => {
+      await slow;
+      return json({ items: [...server.items, { ...HIGHLIGHT, is_evidence: true }], total: 1, kept: 2, papers: [], tags: [] });
+    };
     await user.click(await book().findByRole('button', { name: /Use 512 px/ }));
-    await user.click(book().getByRole('button', { name: 'Export' }));
+    await user.dblClick(book().getByRole('button', { name: 'Export' }));
+    answer();
     const text = await file();
+    expect(calls.filter(({ url }) => url.includes('evidence=true'))).toHaveLength(1);
     expect(text).toContain(': 1 entry, with what it rests on.');
     expect(text).toContain('> It opened 16 of 30 bags.');
     expect(text).toContain('### Run 1\n\n```\nseed: 1\n```');

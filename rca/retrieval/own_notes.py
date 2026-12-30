@@ -166,10 +166,13 @@ def _parts(text: str) -> list[str]:
 
 
 def nearest_by_words(
-    passages: list[dict[str, Any]], question: str, stopwords: Iterable[str]
+    passages: list[dict[str, Any]],
+    question: str,
+    stopwords: Iterable[str],
+    most: int = MOST_KEPT,
 ) -> list[dict[str, Any]]:
-    """All of them, or the MOST_KEPT that share most words with the question."""
-    if len(passages) <= MOST_KEPT:
+    """All of them, or the `most` that share most words with the question."""
+    if len(passages) <= most:
         return passages
     terms = set(query_terms(question, frozenset(stopwords)))
     return sorted(
@@ -177,4 +180,4 @@ def nearest_by_words(
         key=lambda p: (
             -sum(term_in_text(term, f"{p['under']} {p['title']} {p['text']}") for term in terms)
         ),
-    )[:MOST_KEPT]
+    )[:most]

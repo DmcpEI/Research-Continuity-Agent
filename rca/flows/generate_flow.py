@@ -64,9 +64,11 @@ from rca.llm.factory import get_llm_client
 from rca.retrieval.entries import (
     HOLDS,
     asked_list,
+    asks_how_it_stands,
     entry_passages,
     how_they_stand,
     is_entry,
+    is_told_of,
     write_list,
 )
 from rca.retrieval.own_notes import (
@@ -599,8 +601,8 @@ Rules:
         first = self._CITATION_PATTERN.search(answer_text)
         is_about_open = any(
             is_entry(hit.node_id)
-            and hit.metadata["kind"] != "question"
             and hit.metadata["status"] != "done"
+            and asks_how_it_stands(clear, hit.metadata)
             for hit in context_hits
             if first and hit.node_id == first.group(1)
         )
@@ -674,7 +676,11 @@ Rules:
         stand = how_they_stand(
             {"title": hit.title, **hit.metadata}
             for hit in context_hits
-            if is_entry(hit.node_id) and hit.node_id in cited_ids
+            if is_entry(hit.node_id)
+            and (
+                hit.node_id in cited_ids
+                or is_told_of({"title": hit.title, **hit.metadata}, answer_text)
+            )
         )
         if stand:
             answer_text = f"{answer_text.rstrip()}\n\n{stand}"
