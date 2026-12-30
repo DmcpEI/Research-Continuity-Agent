@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -111,6 +111,7 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
                 # day is another one in another time zone.
                 "own": f"{kind}, {STANDS[kind][status]}\n{said}",
                 "said": said,
+                "details": details,
                 "kind": kind,
                 "status": status,
             }
@@ -119,10 +120,10 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
 
 
 def is_asked_again(passage: dict[str, Any], question: str) -> bool:
-    """Whether it is an open question with nothing but the words that are asked now."""
+    """Whether it is an open question with nothing but what is asked now, give or take a "so"."""
     if (passage["kind"], passage["status"]) != ("question", "open"):
         return False
-    title, asked = (re.findall(r"\w+", _folded(text)) for text in (passage["said"], question))
+    title, asked = (telling_words(text) - _CHOOSING for text in (passage["said"], question))
     return title == asked
 
 
@@ -132,28 +133,49 @@ def escaped(text: str) -> str:
     return re.sub(r"\b(src|chk):", r"\1\\:", text)
 
 
-def is_told_of(entry: dict[str, Any], answer: str) -> bool:
-    """Whether an answer holds most words of a decision or an idea, though it may cite something
-    else for it: an old note, or what rests on it."""
-    words = telling_words(entry["title"]) - _CHOOSING
-    held = len(words & telling_words(answer))
-    return entry["kind"] != "question" and bool(words) and held >= len(words) * 2 / 3
-
-
-# What one does with an open decision or an idea: a question with these words and those of the entry
+# What one does with an open decision or an idea: a question with these words and those of its title
 # asks how it stands, and any other word asks for something else ("cost").
 _CHOOSING = telling_words(
-    "choose chose chosen choice choices decide decided pick picked select selected settle settled use "
-    "used using try tried plan planned final finally already yet still go going keep kept what which "
+    "choose chose chosen choice choices decide decided decision decisions make made pick picked "
+    "select selected settle settled use used using try tried plan planned want buy take final finally "
+    "already yet still now then again really go going keep kept what which "
     "escolher escolhi escolhida escolhido decidi decidir decidido usar uso usei tentar tentei "
-    "experimentar experimentei ainda"
+    "experimentar experimentei ainda agora qual que"
+)
+_ASKS_FOR_MORE = re.compile(
+    r"\b(?:why|when|who|where|how|reasons?|porque|porqu|quando|quem|onde|como|quant[oa]s?)\b"
 )
 
 
 def asks_how_it_stands(question: str, entry: dict[str, Any]) -> bool:
     """Whether "not chosen yet" of this decision or idea answers the question."""
-    rest = telling_words(question) - telling_words(entry["said"]) - _CHOOSING
-    return entry["kind"] != "question" and not rest
+    rest = telling_words(question) - telling_words(entry["title"]) - _CHOOSING
+    is_more = _ASKS_FOR_MORE.search(_folded(question))
+    return entry["kind"] != "question" and not rest and not is_more
+
+
+def is_told_of(entry: dict[str, Any], answer: str) -> bool:
+    """Whether an answer holds most words of a decision or an idea; a number alone is chance."""
+    words = telling_words(entry["title"]) - _CHOOSING
+    held = words & telling_words(answer)
+    is_named = any(not word[0].isdigit() for word in held)
+    return entry["kind"] != "question" and is_named and len(held) >= len(words) * 2 / 3
+
+
+def told_of(
+    entries: Sequence[dict[str, Any]], cited: Collection[str], answer: str
+) -> list[dict[str, Any]]:
+    """Those an answer cites, and those it tells of while it cites something else, an old note.
+    Not the latter when it cites a decision that holds: then it is of that one that it tells, and
+    not one that was written down again since."""
+    holding = [e for e in entries if e["id"] in cited and e["status"] == "done"]
+    titles = {_folded(entry["title"]) for entry in holding}
+    return [
+        entry
+        for entry in entries
+        if (entry["id"] in cited and (entry in holding or _folded(entry["title"]) not in titles))
+        or (not holding and is_told_of(entry, answer))
+    ]
 
 
 def how_they_stand(told: Iterable[dict[str, Any]]) -> str:
@@ -167,6 +189,12 @@ def how_they_stand(told: Iterable[dict[str, Any]]) -> str:
         or (entry["status"] == "open" and entry["kind"] != "question")
     ]
     return f"In your Notebook: {'; '.join(said)}." if said else ""
+
+
+def what_was_not_read(cited: Iterable[dict[str, Any]]) -> str:
+    """A sentence on those with details too long to be read whole; '' when there is none."""
+    names = [f"“{escaped(_cut(e['title'], 200))}”" for e in cited if len(e["details"]) > _DETAILS]
+    return f"Only the beginning and the end of {', '.join(names)} were read." if names else ""
 
 
 def _folded(text: str) -> str:
@@ -194,101 +222,151 @@ def kinds_asked(question: str) -> set[str]:
     return kinds | ({"decision"} if _DECIDE.search(text) else set())
 
 
-_DROPPED = re.compile(
-    r"\b(?:take|took|taken|taking)\s+(?:them\s+)?back\b|\b(?:dropped|drop|abandon(?:ed)?"
-    r"|give\s+up(?:\s+on)?|gave\s+up(?:\s+on)?|given\s+up(?:\s+on)?|revers(?:e|ed)"
-    r"|withdr(?:ew|awn|aw)|cancel(?:l?ed)?"
-    r"|volt(?:ei|amos)\s+atras|abandon(?:ei|amos|adas?)|desisti(?:mos)?|retir(?:ei|amos|adas?))\b"
+def _sentences() -> list[tuple[str, str | None, re.Pattern[str]]]:
+    """Whole questions that ask for a list and nothing else: kind, status, pattern. What is not here
+    is searched, which is never wrong; reading a list out of single words was ("Which open questions
+    have I answered?", "Did all my ideas work?")."""
+    me, my = "(?:i|we)", "(?:my|our)"
+    which, of_my = "(?:what|which|how many)", f"(?: of {my})?"
+    lead = "(?:(?:list|show|give|tell)(?: me)?|(?:what|which) are)(?: all)?(?: of)?"
+    is_open = "(?:open|pending|unanswered|unresolved|undecided|untried|untested)"
+    drop = (
+        "(?:taken? back|drop(?:ped)?|abandon(?:ed)?|given? up(?: on)?|reversed?|withdraw(?:n)?"
+        "|cancel(?:l?ed)?)"
+    )
+    lista = "(?:(?:lista|mostra|diz)(?:-me)?|quais sao|que|quais)(?: todas)?(?: as)?"
+    aberto = "(?:em aberto|abertas|pendentes|sem resposta)"
+    deixei = "(?:abandonei|abandonamos|retirei|retiramos|anulei|anulamos|cancelei|cancelamos)"
+    found = []
+    for kind, (noun, to_do, did, works, nome, fazer, fiz, feitas) in {
+        # what one does with it, what was done, and how one says that it came to something
+        "decision": (
+            *("decision", "(?:make|take)", "(?:made?|taken?)", ""),
+            *("decis(?:oes|ao)", "tomar", "(?:tomei|tomamos)", "tomadas"),
+        ),
+        "idea": (
+            *("idea", "(?:try|test)", "(?:tried|tested|try|test)", "work(?:ed)?"),
+            *("ideias?", "(?:experimentar|testar)", "(?:experimentei|testei)", ""),
+        ),
+        "question": (
+            *("question", "answer", "answer(?:ed)?", ""),
+            *("(?:perguntas?|duvidas?|quest(?:oes|ao))", "responder", "respond(?:i|emos)", ""),
+        ),
+    }.items():
+        one, many = f"{noun}s?", f"{noun}s"
+        some = f"any(?: of {my})? {one}"
+        a_open = [
+            f"{lead} {my} (?:still )?{is_open} {one}",
+            f"{my} {is_open} {many}",
+            f"{which} {is_open} {one} do {me} (?:still )?have",
+            f"do {me} (?:still )?have (?:any )?{is_open} {one}",
+            f"{which}{of_my} {one} (?:are|is) (?:still )?(?:{is_open}|to be {did}|not (?:yet )?{did})",
+            f"{which}{of_my} {one} do {me} (?:still )?(?:have|need) to {to_do}",
+            f"{which}{of_my} {one} (?:have|did) (?:not {me}|{me} not)(?: yet)? {did}",
+            f"{lista} (?:minhas |nossas )?{nome} (?:ainda )?(?:{aberto}|por {fazer})",
+            f"(?:as )?(?:minhas|nossas) {nome} (?:ainda )?(?:{aberto}|por {fazer})",
+            f"(?:(?:que|quais|quantas) )?{nome} (?:ainda )?(?:tenho|temos|estao) (?:ainda )?"
+            f"(?:{aberto}|por {fazer})",
+            f"(?:ainda )?(?:tenho|temos) {nome} (?:ainda )?(?:{aberto}|por {fazer})",
+            f"(?:que|quais) {nome} (?:ainda )?(?:me )?faltam? {fazer}",
+            f"(?:a )?(?:que|quais) {nome} (?:e que )?ainda nao {fiz}",
+        ]
+        a_done, a_dropped = (
+            [],
+            [
+                f"{which}{of_my} {one} (?:did|have) {me} {drop}",
+                f"{which}{of_my} {one} (?:are|is|were|was|have been) {drop}",
+                f"(?:did|have) {me} {drop} {some}",
+                f"did {me} take {some} back",
+                f"(?:que|quais|quantas) {nome} (?:e que )?(?:ja )?{deixei}",
+                f"de que {nome} (?:e que )?(?:ja )?(?:desisti|desistimos)",
+                f"em que {nome} (?:e que )?(?:ja )?(?:voltei|voltamos) atras",
+            ],
+        )
+        if works:
+            a_done += [
+                f"{which}{of_my} {one} (?:have )?{works}",
+                f"(?:did|have) any of {my} {many} {works}",
+                f"(?:que|quais|quantas) {nome} (?:ja )?(?:funcionaram|resultaram)",
+            ]
+        else:
+            a_done += [
+                f"{which}{of_my} {one} (?:did|have) {me} (?:already )?{did}",
+                f"{which} of {my} {one} (?:are|were|have been) (?:already )?{did}",
+                f"(?:did|have) {me} (?:already )?{did} {some}",
+                f"(?:a )?(?:que|quais|quantas) {nome} (?:e que )?(?:ja )?{fiz}",
+            ]
+        a_list = [
+            f"{which} {one} do {me} have",
+            f"(?:que|quais|quantas) {nome} (?:e que )?(?:tenho|temos)",
+        ]
+        if kind == "decision":
+            a_done += [
+                f"what (?:did|have) {me} (?:already )?decided?",
+                f"(?:did|have) {me} (?:already )?decided? anything",
+                "o que (?:e que )?(?:ja )?(?:decidi|decidimos)",
+            ]
+            a_open += [
+                f"what do {me} (?:still )?(?:have|need) to decide",
+                f"what have (?:not {me}|{me} not)(?: yet)? decided",
+                "what is (?:still |left )?to (?:decide|be decided)",
+                "what is (?:still )?undecided",
+                "o que (?:e que )?ainda nao (?:decidi|decidimos)",
+                "o que (?:e que )?(?:ainda )?(?:me |nos )?falta decidir",
+                "o que (?:e que )?(?:ainda )?(?:tenho|temos) (?:de|que|por|para) decidir",
+            ]
+        if kind == "idea":
+            a_open += [
+                f"what do {me} (?:still )?(?:have|need) to (?:try|test)",
+                "what is (?:still|left) to (?:try|test|be tried|be tested)",
+                "o que (?:e que )?(?:ainda )?(?:me |nos )?falta (?:experimentar|testar)",
+            ]
+        if kind == "question":
+            a_open.append(f"{which} of {my} {one} have no answers?(?: yet)?")
+        for status, sentences in (
+            ("open", a_open),
+            ("done", a_done),
+            ("dropped", a_dropped),
+            (None, a_list),
+        ):
+            found += [(kind, status, re.compile(sentence)) for sentence in sentences]
+    return found
+
+
+_SENTENCES = _sentences()
+_NOUNS = "(?:decisions|ideas|questions|decisoes|ideias|perguntas|duvidas)"
+_MINE = "(?:my|our|(?:as )?minhas|(?:as )?nossas)"
+_ALL_OF_THEM = re.compile(
+    r"(?:(?:(?:list|show|give|tell|lista|mostra|diz)(?:[ -]me)?|(?:what|which) are|quais sao)"
+    rf"(?: all| todas)?(?: of)? )?{_MINE} {_NOUNS}(?:(?:,| and| e) (?:{_MINE} )?{_NOUNS})*"
 )
-_NOT = re.compile(r"\b(?:not|never|nao|nunca)\b|n't\b")
-_OPEN = re.compile(
-    r"\b(?:open|undecided|pending|unanswered|unresolved|untried|untested|left|remain(?:s|ing)?"
-    r"|no\s+answers?|sem\s+resposta|falta(?:m)?|pendentes?|em\s+aberto|abert[ao]s?)\b"
-    r"|\b(?:to|por)\s+(?:be\s+)?(?:decid(?:e|ed|ir)|make|made|tomar|try|tried|test(?:ed)?|testar"
-    r"|experimentar|answer(?:ed)?|responder)\b"
+_ENDINGS = re.compile(
+    r"(?: (?:so far|(?:up to |until |right )?now|currently|at the moment|yet|please|in my notebook"
+    r"|ate agora|agora|neste momento|por favor|no meu caderno))+$"
 )
-# Neither says open by itself: "Have I decided anything yet?", "Which ideas still work?".
-_STILL = re.compile(r"\b(?:still|ainda)\b")
-_YET = re.compile(r"\byet\b")
-# Two things are asked, and one status is kept for both.
-_TWO_THINGS = re.compile(r"\b(?:and|or|but|e|ou|mas)\b|[.,;:?!]\s*\w")
-# "I have a question" asks for none.
-_ASKS = re.compile(
-    r"\b(?:what|which|whats|list|show|give|tell|see|many|any|do|did|are|is|have\s+(?:i|we)|que|quais"
-    r"|qual|quantas|quantos|mostra|lista|diz|tenho|temos|ha|existem)\b|^\W*(?:my|our|(?:as\s+)?minhas)\b"
-)
-_DONE = {
-    "decision": re.compile(r"\b(?:decid(?:e|ed|i|imos|idas?|ido)|ma[dk]e|tom(?:ei|amos|adas?))\b"),
-    "idea": re.compile(r"\b(?:work(?:ed)?|funcion(?:ou|aram|am))\b"),
-    "question": re.compile(r"\b(?:answer(?:ed)?|respond(?:i|idas?|emos)|resolved)\b"),
-}
-# "What did I decide to drop?" is about what was dropped, not about decisions taken back.
-_DECIDED_TO = re.compile(r"\bdecid(?:e|ed|i|imos)\s+(?:to|not|nao|\w+[aei]r)\b")
-_VERBS = re.compile(
-    r"\b(?:decid(?:e|ed|i|imos|ir|idas?|ido)|ma[dk]e|tom(?:ei|amos|ar|adas?)|try|tried|test(?:ed)?"
-    r"|testar|experimentar|testei|experimentei|answer(?:ed)?|respond(?:er|i|idas?|emos)"
-    r"|work(?:ed)?|funcion(?:ou|aram|am)|resolved)\b"
-)
-_ME = re.compile(
-    r"\b(?:i|i'(?:ve|m|d)|my|we|our|mine|notebook|caderno|eu|meus?|minhas?|noss[ao]s?|tenho|temos"
-    r"|decidi(?:mos)?|tomei|tomamos|deixei|voltei|testei|abandonei|desisti|respondi)\b"
-)
-_FILLERS = frozenset(
-    "what which whats what's are is were was be been being the my mine our of all any do does did "
-    "have has had need i i've i'm i'd we me us show list give tell see how many far so currently now "
-    "right at moment that there in on to and or please notebook a down write "
-    "wrote written "
-    "que quais qual quantas quantos sao estao esta foram foi as os o e ou das dos da do de no na "
-    "nas nos minha minhas meu meus nossa nossas nosso nossos eu me se tenho temos ja ate agora "
-    "momento por para mostra mostra-me lista diz diz-me ha existem caderno escrevi em a".split()
+_LONGEST_LIST_QUESTION = 120
+_OF_THE_USER = re.compile(
+    r"\b(?:i|we|my|our|minhas|nossas|tenho|temos|\w+(?:ei|amos|emos)|respondi|desisti|falta[m]?)\b"
 )
 
 
 def asked_list(question: str) -> tuple[list[str], str | None] | None:
     """The kinds and the status when a question asks for the entries as a list and for nothing
-    more: "Which ideas do I still have to try?". Every word has to be understood; else None, and
-    it is searched like any other."""
-    text = _folded(question)
-    kinds = [kind for kind, words in _KIND_WORDS.items() if words.search(text)]
-    if _DECIDED_TO.search(text) and not _KIND_WORDS["decision"].search(text):
+    more: "Which ideas do I still have to try?". None for every other, which is searched."""
+    if len(question) > _LONGEST_LIST_QUESTION:
         return None
-    if not kinds and _DECIDE.search(text):
-        kinds = ["decision"]
-    if not kinds and re.search(r"\b(?:to\s+(?:try|test)|experimentar|testar)\b", text):
-        kinds = ["idea"]
-    rest = text
-    for words in (*_KIND_WORDS.values(), _DROPPED, _OPEN, _STILL, _YET, _VERBS, _NOT, _DECIDE):
-        rest = words.sub(" ", rest)
-    if not _ASKS.search(text) or re.search(r"\bthat\W*$", text):  # "on that" was said before
-        return None
-    if not kinds or set(re.findall(r"[^\W_]+(?:['-][^\W_]+)*", rest)) - _FILLERS:
-        return None
-    status = _status_asked(text, kinds)
-    if status == "unclear" or (status and (len(kinds) > 1 or _TWO_THINGS.search(text))):
-        return None
-    # "What are the open questions?" is of a field, and papers say it.
-    if not _ME.search(text) and (status is None or "question" in kinds):
-        return None
-    return kinds, status
-
-
-def _status_asked(text: str, kinds: Sequence[str]) -> str | None:
-    is_not = bool(_NOT.search(text))
-    if _DROPPED.search(text):
-        return "unclear" if is_not or _OPEN.search(text) else "dropped"
-    if _OPEN.search(text) or is_not:
-        # "not open", "not still": the others, of which there are two kinds.
-        is_double = is_not and re.search(
-            r"\b(?:open|undecided|pending|un\w+ed|abert[ao]s?)\b", text
-        )
-        # Nor is what did not work still to try.
-        has_failed = is_not and re.search(r"\b(?:work|funcion)", text)
-        return "unclear" if is_double or has_failed else "open"
-    if _STILL.search(text):
-        return "unclear"
-    if len(kinds) == 1 and _DONE[kinds[0]].search(text):
-        return "done"
-    return "unclear" if _VERBS.search(text) else None
+    text = " ".join(_folded(question).split()).strip(" ?!.")
+    text = re.sub(r"n't\b", " not", text)
+    text = re.sub(r"\b(i|we)'ve\b", r"\1 have", text)
+    text = _ENDINGS.sub("", re.sub(r"\bwhat's\b", "what is", text).removeprefix("please "))
+    if _ALL_OF_THEM.fullmatch(text):
+        return [kind for kind, words in _KIND_WORDS.items() if words.search(text)], None
+    for kind, status, sentence in _SENTENCES:
+        if sentence.fullmatch(text):
+            # "Which questions are still open?" is of a field, and papers say it.
+            is_mine = kind != "question" or _OF_THE_USER.search(text)
+            return ([kind], status) if is_mine else None
+    return None
 
 
 def write_list(

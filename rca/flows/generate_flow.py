@@ -68,7 +68,8 @@ from rca.retrieval.entries import (
     entry_passages,
     how_they_stand,
     is_entry,
-    is_told_of,
+    told_of,
+    what_was_not_read,
     write_list,
 )
 from rca.retrieval.own_notes import (
@@ -602,7 +603,7 @@ Rules:
         is_about_open = any(
             is_entry(hit.node_id)
             and hit.metadata["status"] != "done"
-            and asks_how_it_stands(clear, hit.metadata)
+            and asks_how_it_stands(clear, {"title": hit.title, **hit.metadata})
             for hit in context_hits
             if first and hit.node_id == first.group(1)
         )
@@ -673,17 +674,14 @@ Rules:
 
         # By code, because the model can give one that was taken back as if it held (step 72b-3).
         cited_ids = {passage.node_id for citation in citations for passage in citation.passages}
-        stand = how_they_stand(
-            {"title": hit.title, **hit.metadata}
+        entries = [
+            {"id": hit.node_id, "title": hit.title, **hit.metadata}
             for hit in context_hits
             if is_entry(hit.node_id)
-            and (
-                hit.node_id in cited_ids
-                or is_told_of({"title": hit.title, **hit.metadata}, answer_text)
-            )
-        )
-        if stand:
-            answer_text = f"{answer_text.rstrip()}\n\n{stand}"
+        ]
+        stand = how_they_stand(told_of(entries, cited_ids, answer_text))
+        unread = what_was_not_read(entry for entry in entries if entry["id"] in cited_ids)
+        answer_text = "\n\n".join(filter(None, [answer_text.rstrip(), stand, unread]))
 
         return GeneratedAnswer(
             query=query,

@@ -55,6 +55,18 @@ _UNRELATED, _FAR_BELOW = -3.5, 6.0
 # would find it.
 _MOST_ENTRIES, _MOST_OF_MANY, _MANY_ENTRIES = 60, 30, 500
 # Words of the two languages' questions that only English has; language_of knows few of them.
+_IN_PT = re.compile(
+    r"\b(?:decidi|decidimos|escolhi|qual|quais|quant[oa]s?|onde|como|porque|tenho|temos|meus?"
+    r"|minhas?|usei|uso|fiz|vou|devo|ainda)\b",
+    re.IGNORECASE,
+)
+# "Usar", "Manter", "Medir": how a decision begins, unless it is one of the English words.
+_INFINITIVE = re.compile(
+    r"(?!(?:order|enter|clear|consider|offer|answer|deliver|repair|near|gather|filter|water"
+    r"|transfer|remember|discover|prefer|refer|under|over|after|per|never|bear|wear|hear|lower"
+    r"|stir|pair|air|paper|number|other|whether|cover|alter|register|render|layer|cluster)\b)"
+    r"[a-z]{2,}(?:ar|er|ir)\b"
+)
 _ASKS_IN_ENGLISH = re.compile(
     r"\b(?:what|which|who|how|when|where|why|did|does|have|has|was|were|should|can|my|we)\b",
     re.IGNORECASE,
@@ -184,6 +196,16 @@ def merged(own: list[RetrievalHit], hits: list[RetrievalHit]) -> list[RetrievalH
     )
 
 
+def _may_be_portuguese(text: str) -> bool:
+    """Also a few words that language_of cannot tell: "Usar garra mole"."""
+    is_infinitive = _INFINITIVE.match(text.casefold())
+    return (
+        language_of(text) == "pt"
+        or not text.isascii()
+        or bool(is_infinitive or _IN_PT.search(text))
+    )
+
+
 def related_entries(asked: str, own: list[RetrievalHit]) -> list[RetrievalHit]:
     """The user's passages without the decisions, ideas and questions that are about something else:
     a small model tells of every one it is given, and takes the state of one for that of another.
@@ -193,7 +215,7 @@ def related_entries(asked: str, own: list[RetrievalHit]) -> list[RetrievalHit]:
     nothing else was found."""
     language = language_of(asked)
     is_english = language == "en" or bool(_ASKS_IN_ENGLISH.search(asked))
-    is_english = is_english or (language == "" and asked.isascii())
+    is_english = is_english or (language == "" and not _may_be_portuguese(asked))
     kinds, words = kinds_asked(asked), telling_words(asked)
 
     def may_be_meant(hit: RetrievalHit) -> bool:
@@ -201,8 +223,7 @@ def related_entries(asked: str, own: list[RetrievalHit]) -> list[RetrievalHit]:
         if is_english and score is not None:
             if score >= least:
                 return True
-            written_in = language_of(said)
-            if written_in == "en" or (written_in != "pt" and said.isascii() and best >= 0):
+            if language_of(said) == "en" or (best >= 0 and not _may_be_portuguese(said)):
                 return False
         return hit.metadata["kind"] in kinds or bool(words & telling_words(said))
 
