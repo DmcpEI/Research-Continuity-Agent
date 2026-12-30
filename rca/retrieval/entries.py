@@ -235,6 +235,7 @@ def _sentences() -> list[tuple[str, str | None, re.Pattern[str]]]:
         "|cancel(?:l?ed)?)"
     )
     lista = "(?:(?:lista|mostra|diz)(?:-me)?|quais sao|que|quais)(?: todas)?(?: as)?"
+    quais = "(?:que|quais|quantas)(?: das (?:minhas|nossas))?"
     aberto = "(?:em aberto|abertas|pendentes|sem resposta)"
     deixei = "(?:abandonei|abandonamos|retirei|retiramos|anulei|anulamos|cancelei|cancelamos)"
     found = []
@@ -265,11 +266,11 @@ def _sentences() -> list[tuple[str, str | None, re.Pattern[str]]]:
             f"{which}{of_my} {one} (?:have|did) (?:not {me}|{me} not)(?: yet)? {did}",
             f"{lista} (?:minhas |nossas )?{nome} (?:ainda )?(?:{aberto}|por {fazer})",
             f"(?:as )?(?:minhas|nossas) {nome} (?:ainda )?(?:{aberto}|por {fazer})",
-            f"(?:(?:que|quais|quantas) )?{nome} (?:ainda )?(?:tenho|temos|estao) (?:ainda )?"
+            f"(?:{quais} )?{nome} (?:ainda )?(?:tenho|temos|estao) (?:ainda )?"
             f"(?:{aberto}|por {fazer})",
             f"(?:ainda )?(?:tenho|temos) {nome} (?:ainda )?(?:{aberto}|por {fazer})",
-            f"(?:que|quais) {nome} (?:ainda )?(?:me )?faltam? {fazer}",
-            f"(?:a )?(?:que|quais) {nome} (?:e que )?ainda nao {fiz}",
+            f"{quais} {nome} (?:ainda )?(?:me )?faltam? {fazer}",
+            f"(?:a )?{quais} {nome} (?:e que )?ainda nao {fiz}",
         ]
         a_done, a_dropped = (
             [],
@@ -278,27 +279,27 @@ def _sentences() -> list[tuple[str, str | None, re.Pattern[str]]]:
                 f"{which}{of_my} {one} (?:are|is|were|was|have been) {drop}",
                 f"(?:did|have) {me} {drop} {some}",
                 f"did {me} take {some} back",
-                f"(?:que|quais|quantas) {nome} (?:e que )?(?:ja )?{deixei}",
+                f"{quais} {nome} (?:e que )?(?:ja )?{deixei}",
                 f"de que {nome} (?:e que )?(?:ja )?(?:desisti|desistimos)",
-                f"em que {nome} (?:e que )?(?:ja )?(?:voltei|voltamos) atras",
+                f"(?:em )?{quais} {nome} (?:e que )?(?:ja )?(?:voltei|voltamos) atras",
             ],
         )
         if works:
             a_done += [
                 f"{which}{of_my} {one} (?:have )?{works}",
                 f"(?:did|have) any of {my} {many} {works}",
-                f"(?:que|quais|quantas) {nome} (?:ja )?(?:funcionaram|resultaram)",
+                f"{quais} {nome} (?:ja )?(?:funcionaram|resultaram)",
             ]
         else:
             a_done += [
                 f"{which}{of_my} {one} (?:did|have) {me} (?:already )?{did}",
                 f"{which} of {my} {one} (?:are|were|have been) (?:already )?{did}",
                 f"(?:did|have) {me} (?:already )?{did} {some}",
-                f"(?:a )?(?:que|quais|quantas) {nome} (?:e que )?(?:ja )?{fiz}",
+                f"(?:a )?{quais} {nome} (?:e que )?(?:ja )?{fiz}",
             ]
         a_list = [
             f"{which} {one} do {me} have",
-            f"(?:que|quais|quantas) {nome} (?:e que )?(?:tenho|temos)",
+            f"{quais} {nome} (?:e que )?(?:tenho|temos)",
         ]
         if kind == "decision":
             a_done += [

@@ -3056,6 +3056,40 @@ wrote the code.
 
 Reproduce: `uv run python eval/run_runs.py --split dev --library /tmp/runs-lib --papers DIR --output /tmp/runs.json`
 
+## Answers from decisions, ideas and questions (step 72b-3)
+
+Two fictional Notebooks of 15 entries, in English and Portuguese, beside the notes, runs and 4 papers of the sets above; 24
+questions on each, written before the code. An answer is right when it holds the words asked for and none of the wrong ones,
+and cites the right entry; for some, when it is a refusal. "Without a word" is an entry that was taken back or dropped, cited
+by an answer that does not say so. `qwen3.5:4b`.
+
+| | Bar | Before | Dev | Held-out, asked once |
+|---|---|---|---|---|
+| Right | 20 of 24 | 4 of 24 (dev) | 24 of 24 | 22 of 24 |
+| Taken back or dropped, without a word | 0 | 0 | 0 | 0 |
+
+- Before, 7 of the 20 wrong ones were confident: "What did I decide about the final table?" gave a suction cup.
+- Both held-out misses are lists asked for in Portuguese in words that were not known as a list ("Que decisões voltei
+  atrás?"). They went to the model, which also called a decision that holds taken back. The two forms were added afterwards; the
+  22 is from before.
+- **The 48 questions about notes** (step 66c), with 15 entries beside them: dev 23 of 24, as without. Held-out half 21 of 24
+  against 22 without: **the bar of "not fewer" is missed by one**, a right answer that came in English to a Portuguese question. A
+  line in the prompt asking for the question's language did not change it, and was left out. The first version had 21 on dev, too:
+  entries about something else stood in the prompt, which is why they are left out now.
+- **Time**, a library with 10,000 things in the Notebook: 2,000 entries make the search 0.26 and 0.30 s slower (medians of 9 for two
+  questions; bar: under 0.3 s), 400 entries as much.
+- **After two rounds of independent review.** The first broke the feature in ten ways, among them a right decision left
+  out because plain English without "the" counted as another language, and "what did I decide, and what is still open?" answered by half. The
+  second got wrong lists out of the fixes (of 280 phrasings), so a list is now given only for a fixed set of whole
+  sentences. Each case is a test that failed before. No reviewer has seen the fixes for the second round.
+
+**Known limits.** The model can still call a decision that holds taken back; code only adds what is true of those the answer cites
+or names. One that is named in another language than its title is not recognised. Of more than 60 entries, the 60 that share most
+words with the question are ranked (30 of more than 500), so one in other words can be missed. A list in words that are not
+known goes to the model. The questions were written by the one who wrote the code.
+
+Reproduce: `uv run python eval/run_entries.py --split dev --library /tmp/entries-lib --papers DIR --output /tmp/entries.json`
+
 ## Open questions offered again (step 72b)
 
 A new source is offered for an open question when the reranker puts one of its passages above a limit. The limit 0 was chosen on the dev split (59 questions with a known paper), and then tried on `eval/robotics_questions.json`, which was not used for it: 33 questions with a known paper and 4 without, in a library of 225 papers. "Among 10" is the right paper added together with 9 others, "among 61" with 60.
