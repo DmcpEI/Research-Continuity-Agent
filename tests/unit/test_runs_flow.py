@@ -257,6 +257,44 @@ def test_names_in_a_file_cannot_make_links_citations_or_columns() -> None:
     assert "[[src:pdf/a]]" not in text
 
 
+@pytest.mark.parametrize("count", [1, 2, 6])
+@pytest.mark.parametrize("measure", ["score", "date", "seed", None])
+@pytest.mark.parametrize("kind", ["best", "list", "compare", "average", "count"])
+def test_every_answer_about_runs_cites_one(kind: str, measure: str | None, count: int) -> None:
+    """An average of one run was given without its source (step 68a)."""
+    runs = make_runs(*(run(f"R{n}", n, seed=1, date=f"2026-10-0{n + 1}") for n in range(count)))
+    where = [Condition(field="seed", value="1")]
+    found = runs.compare(RunQuery(kind=kind, measure=measure, where=where))
+    text, cited = write_answer(found, runs)
+    assert bool(cited) is is_answered(found) is ("[[" in text)
+
+
+def test_one_run_has_no_average(runs: Runs) -> None:
+    where = [Condition(field="split", value="training")]
+    found = runs.compare(RunQuery(kind="average", measure="score", where=where))
+    assert write_answer(found, runs)[0] == (
+        "Only 1 run with split training has a value for score, so there is no average: "
+        "**Swift 2**, **0.79** [[chk:experiment/r1:0000]]."
+    )
+
+
+@pytest.mark.parametrize("kind", ["best", "average", "list", "compare"])
+def test_two_scales_are_said_before_the_answer(kind: str) -> None:
+    runs = make_runs(run("Old", 82), run("New", 0.89))
+    text, _ = write_answer(runs.compare(RunQuery(kind=kind, measure="score")), runs)
+    assert text.startswith("score seems to be on two scales: New (0.89) against Old (82). ")
+    assert "82** [[" in text or "| 82 |" in text  # as written, not converted
+
+
+def test_what_is_either_is_said_together_and_shown(runs: Runs) -> None:
+    split = [Condition(field="split", value=value) for value in ("unseen_mugs", "training")]
+    where = [split[0], Condition(field="latency_ms", op="<", value="300"), split[1]]
+    found = runs.compare(RunQuery(measure="score", order="highest", where=where))
+    text, _ = write_answer(found, runs)
+    assert text.startswith("2 runs with split unseen_mugs or training and latency_ms below 300,")
+    assert "| Run | score | split |" in text
+
+
 def test_a_long_list_says_how_much_of_it_is_shown() -> None:
     runs = make_runs(*(run(f"Run {number}", number) for number in range(45)))
     text, cited = write_answer(

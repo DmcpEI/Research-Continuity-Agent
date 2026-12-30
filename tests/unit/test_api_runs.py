@@ -163,6 +163,23 @@ def test_a_changed_filter_is_compared_without_the_model(library) -> None:
     assert model.filters == 0
 
 
+def test_a_value_has_one_name_whichever_sources_are_chosen(library) -> None:
+    """The names to choose from are those of the whole library; among chosen sources "loss" had
+    another one, so a changed filter found nothing (step 68a)."""
+    _, store, start = library
+    add_run(store, "Wren", config={"loss": "mse"}, results={"loss": 0.4})
+    client, _, _ = start(BEST | {"measure": "metrics.loss", "order": "lowest"})
+    offered = {field["name"] for field in client.get("/runs").json()["fields"]}
+    chosen = {"source_ids": ["src:experiment/falcon", "src:experiment/kite"]}
+    question = {"query": "Which of my runs has the lowest loss?", **chosen}
+    asked = client.post("/chat", json=question).json()
+    assert asked["runs_query"]["measure"] == "metrics.loss" and "metrics.loss" in offered
+    changed = {"query": asked["runs_query"] | {"order": "highest"}, **chosen}
+    reply = client.post("/runs/compare", json=changed).json()
+    assert reply["answer"].startswith("**Kite** has the highest metrics.loss, of 2 runs: **0.5**")
+    assert "Wren" not in reply["answer"]
+
+
 def test_a_count_and_half_an_emoji(library) -> None:
     client, *_ = library[2]()
     asked = {"kind": "count", "measure": "score"}

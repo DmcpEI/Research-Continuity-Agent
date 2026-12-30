@@ -18,10 +18,11 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cached_property
 from math import isfinite
+from operator import itemgetter
 from typing import Annotated, Any, Literal
 from weakref import WeakKeyDictionary
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Value = str | int | float | bool | None
 State = Literal["complete", "failed", "running", "unknown"]
@@ -66,6 +67,13 @@ _MORE_IS_BETTER = re.compile(
     r"|iou|miou|dice|scores?|success|successes|reward|returns?|bleu|rouge|meteor|cider|psnr|ssim|r"
     r"|throughput|fps|correct|solved|wins?|free|to_failure|coverage|utili[sz]ation)(?:$|[^a-z])"
 )
+# Parts of a whole, which one file writes as 0.89 and another as 89. Not a loss or a time: those can
+# be 0.5 in one run and 12 in another.
+_SHARES = re.compile(
+    r"(?:^|[^a-z])(?:acc|accuracy|precision|recall|sensitivity|specificity|f_?\d|auc|auroc|auprc|ap"
+    r"|map|iou|miou|dice|scores?|success|bleu|rouge|meteor|coverage|utili[sz]ation)(?:$|[^a-z])"
+)
+_ERROR_SHARES = re.compile(r"(?:^|[^a-z])(?:error_rate|wer|cer|eer|ece|fpr|fnr)(?:$|[^a-z])")
 # Runs with other values here were not measured on the same thing.
 _MEASURED_ON = frozenset("split dataset data test_set testset benchmark task scene scenes".split())
 
@@ -90,6 +98,16 @@ class RunQuery(BaseModel):
     # What the question also says and this cannot hold. For the answer, not kept.
     left_out: list[str] = Field(default_factory=list, exclude=True)
 
+    @model_validator(mode="after")
+    def _one_value_in_one_place(self) -> RunQuery:
+        """ "Split test or train, and latency below 150": the two of an "or" stand together, however
+        they were given, or the words of the filter say something else than it does."""
+        place: dict[str | int, int] = {}
+        self.where.sort(
+            key=lambda c: place.setdefault(c.field if c.op == "=" else id(c), len(place))
+        )
+        return self
+
 
 class Run(BaseModel):
     id: str
@@ -110,6 +128,14 @@ class Difference(BaseModel):
     runs: dict[str, list[str]]
 
 
+class Scales(BaseModel):
+    """A share that some runs seem to give as a part of 1 and others as a part of 100."""
+
+    field: str
+    of_one: list[Run]
+    of_hundred: list[Run]
+
+
 class Comparison(BaseModel):
     query: RunQuery
     rows: list[Run]  # in order, the ones the answer is about first
@@ -120,6 +146,7 @@ class Comparison(BaseModel):
     without: list[Run] = Field(default_factory=list)  # left out: no such value
     differ: list[Difference] = Field(default_factory=list)
     unknown: list[Run] = Field(default_factory=list)  # left out: no value for a condition
+    scales: list[Scales] = Field(default_factory=list)
 
 
 def state_of(value: Any) -> State:
@@ -255,9 +282,14 @@ class Runs:
     """The runs of a library, with one name for each value whatever group it stands in."""
 
     def __init__(
-        self, stored: Mapping[str, tuple[str, Sequence[tuple[str, str]]]], overlap: int = 0
+        self,
+        stored: Mapping[str, tuple[str, Sequence[tuple[str, str]]]],
+        overlap: int = 0,
+        only: Collection[str] | None = None,
     ) -> None:
-        """`stored`: title and passages of each experiment (GraphStore.experiment_passages)."""
+        """`stored`: title and passages of each experiment (GraphStore.experiment_passages).
+        `only`: the ones to have. Names are given with all of them in view, so that a value has one
+        name whichever are chosen."""
         self._passages = {source_id: passages for source_id, (_, passages) in stored.items()}
         self.runs: list[Run] = []
         self.unread: list[str] = []
@@ -266,15 +298,19 @@ class Runs:
         titles = Counter(title for title, _ in stored.values())
         for source_id, (title, passages) in stored.items():
             data = _read(passages, overlap)
+            is_chosen = only is None or source_id in only
             if data is None:
-                self.unread.append(title)
+                if is_chosen:
+                    self.unread.append(title)
                 continue
             flat, is_all = _flat(data)
-            if not is_all:
+            if is_chosen and not is_all:
                 self.cut.append(title)
             read.append((source_id, title, data, flat))
         names = self._names([flat for *_, flat in read])
         for source_id, title, data, flat in read:
+            if only is not None and source_id not in only:
+                continue
             state = state_of(_first(data, STATE_NAMES))
             date = _first(data, DATE_NAMES)
             self.runs.append(
@@ -417,6 +453,10 @@ class Runs:
             unfinished = [run for run in chosen if run.state in ("failed", "running")]
             chosen = [run for run in chosen if run not in unfinished]
         found = Comparison(query=query, rows=chosen, unfinished=unfinished, unknown=unknown)
+        looked_at = [run for run in self.runs if not query.runs or run.id in query.runs]
+        fields = {c.field: looked_at for c in query.where if as_number(c.value) is not None}
+        fields |= {measure: chosen} if measure and measure not in fields else {}
+        found.scales = [one for name, some in fields.items() if (one := _scales(name, some))]
         if not measure:
             return found
 
@@ -457,6 +497,24 @@ class Runs:
         return found
 
 
+def _scales(field: str, runs: Sequence[Run]) -> Scales | None:
+    """The runs of each scale when a share seems to be written on two."""
+    is_share = better(field) == "highest" and _SHARES.search(_spelled(field))
+    if not (is_share or _ERROR_SHARES.search(_spelled(field))):
+        return None
+    values = [(number, run) for run in runs if (number := run.number(field)) is not None]
+    of_one = {number for number, _ in values if 0 < number < 1}
+    if not of_one or min(values, key=itemgetter(0))[0] < 0:
+        return None
+    if not 10 * max(of_one) <= max(values, key=itemgetter(0))[0] <= 100:
+        return None  # "0.8 and 1.2" are two low ones of 100
+    return Scales(
+        field=field,
+        of_one=[run for number, run in values if number in of_one],
+        of_hundred=[run for number, run in values if number > 1],
+    )
+
+
 # What each library's runs were last read from, and the runs.
 _kept: WeakKeyDictionary[Any, tuple[object, Runs]] = WeakKeyDictionary()
 
@@ -464,21 +522,26 @@ _kept: WeakKeyDictionary[Any, tuple[object, Runs]] = WeakKeyDictionary()
 def runs_of(store: Any, overlap: int, source_ids: Collection[str] | None = None) -> Runs | None:
     """The runs of a library (GraphStore), or of the chosen sources; None without any. Kept until
     one changes: every question asks for them, and a log can be long."""
-    versions = [
-        version
-        for version in store.experiment_versions()
-        if source_ids is None or version[0] in source_ids
-    ]
-    if not versions:
+    versions = store.experiment_versions()
+    chosen = {
+        source_id for source_id, *_ in versions if source_ids is None or source_id in source_ids
+    }
+    if not chosen:
         return None
-    state = (versions, overlap)
+    state = (versions, overlap, chosen)
     kept = _kept.get(store)
     if kept is None or kept[0] != state:
-        chosen = {source_id for source_id, *_ in versions}
+        known = {source_id for source_id, *_ in versions}
         stored = store.experiment_passages()
-        runs = Runs({name: run for name, run in stored.items() if name in chosen}, overlap)
+        runs = Runs({name: run for name, run in stored.items() if name in known}, overlap, chosen)
         kept = _kept[store] = (state, runs)
     return kept[1]
+
+
+def _spelled(measure: str) -> str:
+    """The name as it is, and in words: "testAccuracy" is "test_accuracy"."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", measure).casefold()
+    return f"{measure.casefold()} {words}"
 
 
 def better(measure: str) -> Literal["highest", "lowest"] | None:
@@ -487,8 +550,7 @@ def better(measure: str) -> Literal["highest", "lowest"] | None:
     measure, rate = re.subn(
         r"(?:_|\b)(?:per_?|/)(?:s|secs?|seconds?|min|minute|h|hour)$", "", measure
     )
-    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", measure).casefold()
-    names = f"{measure.casefold()} {words}"
+    names = _spelled(measure)
     is_less, is_more = _LESS_IS_BETTER.search(names), _MORE_IS_BETTER.search(names)
     if bool(is_less) == bool(is_more):
         return "highest" if rate and not is_less else None

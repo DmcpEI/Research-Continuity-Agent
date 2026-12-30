@@ -208,7 +208,8 @@ def write_answer(
     lines: list[str] = []
     columns = [*([measure] if measure else []), *query.show]
     columns += [difference.field for difference in found.differ]
-    fixed = {c.field for c in query.where if c.op == "="}  # one value, which is said
+    fields = [c.field for c in query.where if c.op == "="]
+    fixed = {name for name in fields if fields.count(name) == 1}  # one value, which is said
     columns = [c for c in dict.fromkeys(columns) if c not in NAMES and c not in fixed]
 
     if query.kind in ("best", "average") and not measure:
@@ -239,7 +240,12 @@ def write_answer(
             names = _listed([name(run) for run in found.best[:_MOST_ROWS]])
             lines.append(f"{names} have the {end} {field}, {of}: **{value(found.best[0])}**.")
     elif query.kind == "average" and measure:
-        if found.average is None:
+        if len(rows) == 1:
+            lines.append(
+                f"Only 1 run{where} has a value for {field}, so there is no average: "
+                f"**{_safe(rows[0].name)}**, **{value(rows[0])}** {cite(rows[0])}."
+            )
+        elif found.average is None:
             lines.append(f"{field} has no average.")
         else:
             of = _count(len(rows)) + where
@@ -313,6 +319,16 @@ def write_answer(
         names = _listed([_safe(run.name) for run in found.unknown])
         of = _listed([_safe(name) for name in dict.fromkeys(c.field for c in query.where)])
         lines.append(f"Not looked at, as {of} is not in the file: {names}.")
+    for scales in reversed(found.scales):  # first: it can make the rest wrong
+        small, large = (
+            _listed([f"{_safe(run.name)} ({value(run, scales.field)})" for run in some])
+            for some in (scales.of_one, scales.of_hundred)
+        )
+        lines.insert(
+            0,
+            f"{_safe(scales.field)} seems to be on two scales: {small} against {large}. RCA takes "
+            "the numbers as they are written, so what follows may be wrong.",
+        )
     if query.left_out:
         said = _listed([f"“{_safe(text)}”" for text in query.left_out])
         lines.insert(0, f"RCA could not use {said} from your question.")

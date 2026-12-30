@@ -258,6 +258,49 @@ def test_two_values_of_one_condition_are_either() -> None:
     assert sorted(names(runs.compare(RunQuery(where=where)).rows)) == ["S1", "S2"]
 
 
+def test_two_values_of_one_condition_stand_together_however_they_are_given() -> None:
+    seed, score = ({"field": name, "value": "1"} for name in ("seed", "score"))
+    query = RunQuery(where=[seed, score | {"op": "<"}, seed | {"value": "2"}, score | {"op": ">"}])
+    assert [(c.field, c.op, c.value) for c in query.where] == [
+        ("seed", "=", "1"), ("seed", "=", "2"), ("score", "<", "1"), ("score", ">", "1"),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("measure", "values", "is_mixed"),
+    [
+        ("score", (0.89, 82), True),
+        ("score", ("0,89", "82"), True),
+        ("testAccuracy", (0.5, 1.5, 60), True),
+        ("error_rate", (0.12, 11), True),
+        ("f1", (0.89, 0.82), False),
+        ("f1", (89, 82), False),
+        ("f1", ("89%", 0.82), False),
+        ("f1", (0, 1, 82), False),  # none that only a part of 1 can be
+        ("accuracy", (0.8, 1.2), False),  # both low, of 100
+        ("loss", (0.5, 12), False),
+        ("latency_ms", (0.5, 82), False),
+        ("time_to_success", (0.5, 12), False),
+        ("score", (0.5, 3000), False),
+        ("score", (-0.5, 0.5, 12), False),
+    ],
+)
+def test_a_share_on_two_scales_is_seen(measure: str, values: tuple, is_mixed: bool) -> None:
+    runs = make_runs(*(run(f"R{at}", **{measure: value}) for at, value in enumerate(values)))
+    found = runs.compare(RunQuery(kind="best", measure=measure, order="highest"))
+    assert bool(found.scales) is is_mixed
+
+
+def test_a_condition_is_checked_for_two_scales_too() -> None:
+    """ "At least 85%" leaves out 0.89 when another run is written of 100."""
+    runs = make_runs(run("Old", 90), run("New", 0.89), run("Low", 20))
+    where = [Condition(field="score", op=">=", value="85%")]
+    found = runs.compare(RunQuery(kind="count", where=where))
+    [scales] = found.scales
+    assert (names(found.rows), names(scales.of_one)) == (["Old"], ["New"])
+    assert sorted(names(scales.of_hundred)) == ["Low", "Old"]
+
+
 def test_a_count_is_of_runs_whatever_they_have() -> None:
     runs = make_runs(run("A", 1), run("B"), run("C", 2, status="failed"))
     found = runs.compare(RunQuery(kind="count", measure="score"))
