@@ -39,6 +39,12 @@ def named(text: str, names: list[str]) -> list[str]:
     return list(dict.fromkeys(known[name] for name in found))
 
 
+def says(text: str, run: str, value: str, names: list[str]) -> bool:
+    """Whether a part of a sentence, or a row of a table, has the run with its value."""
+    parts = re.split(r"\n|[,;]\s|\.\s|\bagainst\b|\bthan\b", text)
+    return any(run in named(p, names) and round(float(value), 6) in _numbers(p) for p in parts)
+
+
 def grade(question: dict, reply: str, names: list[str], cited: list[str]) -> bool:
     text = re.sub(r"\[\[[^\]]*\]\]", "", reply)
     runs = named(text, names)
@@ -53,7 +59,16 @@ def grade(question: dict, reply: str, names: list[str], cited: list[str]) -> boo
         else value.casefold() in text.casefold()
         for value in question["values"]
     )
-    return set(first) == set(question["runs"]) and has_values
+    is_right = (
+        first == question["runs"]
+        if question.get("ranked")
+        else (set(first) == set(question["runs"]))
+    )
+    return (
+        is_right
+        and has_values
+        and all(says(text, run, value, names) for run, value in question.get("of", {}).items())
+    )
 
 
 def main() -> None:

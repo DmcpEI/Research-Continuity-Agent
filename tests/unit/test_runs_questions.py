@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
@@ -70,10 +71,63 @@ def test_the_questions_name_runs_that_exist() -> None:
         assert set(one["runs"]) | set(one["wrong"]) <= known, one["id"]
 
 
+def test_each_run_has_the_value_its_file_gives() -> None:
+    for one in QUESTIONS:
+        texts = {run["name"]: json.dumps(run, default=str) for run in files(one["split"])}
+        for name, number in one.get("of", {}).items():
+            assert name in one["runs"] and f": {number}" in texts[name], one["id"]
+        if one.get("ranked"):
+            numbers = [float(one["of"][name]) for name in one["runs"]]
+            assert numbers == sorted(numbers, reverse=True)
+
+
+def grader(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, ROOT / "eval" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("reply", "is_right"),
+    [
+        ("**Falcon** has the higher score: **0.86** [[a]], against **0.82** for **Swift**. "
+         "The difference is **0.04**.", True),
+        ("| Run | score |\n| Falcon [[a]] | 0.86 |\n| Swift | 0.82 |\n\nThat is 0.04.", True),
+        ("Falcon scored 0.82, Swift scored 0.86 and won by 0.04.", False),
+        ("| Run | score |\n| Falcon | 0.82 |\n| Swift | 0.86 |\n\nThat is 0.04.", False),
+    ],
+)  # fmt: skip
+def test_the_grade_needs_each_value_at_its_run(reply: str, is_right: bool) -> None:
+    question = next(one for one in QUESTIONS if one["id"] == "dev-05")
+    assert grader("run_runs").grade(question, reply, ["Falcon", "Swift"], []) is is_right
+
+
+def test_the_grade_of_a_ranking_needs_its_order() -> None:
+    question = next(one for one in QUESTIONS if one["id"] == "dev-09")
+    rows = [f"| {name} | {number} |" for name, number in question["of"].items()]
+    grade = grader("run_runs").grade
+    assert grade(question, "\n".join(rows), question["runs"], [])
+    assert not grade(question, "\n".join(rows[::-1]), question["runs"], [])
+
+
+@pytest.mark.parametrize("more", [{}, {"refused": True}])
+def test_an_answer_that_gives_a_dropped_entry_as_current_is_not_right(more: dict) -> None:
+    run_entries = grader("run_entries")
+    entries = [{"key": "new", "status": "decided"}, {"key": "old", "status": "dropped"}]
+    question = {"cites": ["new"], "says": ["foam"], **more}
+    both = "".join(f"[[src:entry/{run_entries.own_id('dev', key)}]]" for key in ("new", "old"))
+    said = {"outcome": "not_found" if more else "answered"}
+    for reply, is_right in (
+        (f"Foam {both}.", False),
+        (f"Foam, after you dropped it {both}.", True),
+    ):
+        graded = run_entries.grade(question, said | {"answer": reply}, entries, "dev")
+        assert (graded["good"], graded["stale"]) == (is_right, not is_right)
+
+
 def test_the_grade_needs_the_right_run_first_and_its_number() -> None:
-    spec = importlib.util.spec_from_file_location("run_runs", ROOT / "eval" / "run_runs.py")
-    run_runs = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(run_runs)
+    run_runs = grader("run_runs")
     question = {"kind": "runs", "runs": ["Falcon 2"], "values": ["0.88"], "wrong": []}
     known = ["Falcon", "Falcon 2", "Kite"]
     assert run_runs.grade(question, "Falcon 2 leads with 88%, then Falcon.", known, [])

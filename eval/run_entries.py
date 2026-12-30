@@ -38,19 +38,23 @@ def own_id(split: str, key: str) -> str:
 
 def grade(question: dict, answer: dict, entries: list[dict], split: str) -> dict:
     """Whether the reply says and cites what it should, and whether it cites an entry that was
-    dropped or taken back without a word about it."""
+    dropped or taken back without a word about it: that is never right."""
     said = re.sub(r"\s*\[\[[^\]]*\]\]", "", answer["answer"])
     cited = " ".join(re.findall(r"\[\[([^\]]*)\]\]", answer["answer"]))
     of = {entry["key"]: own_id(split, entry["key"]) in cited for entry in entries}
     is_stale = any(of[e["key"]] for e in entries if e["status"] == "dropped")
     row = {"stale": is_stale and not _GONE.search(said), "cited": [key for key in of if of[key]]}
     if question.get("refused"):
-        return row | {"good": answer["outcome"] == "not_found" or bool(_NOTHING.search(said))}
+        return row | {
+            "good": not row["stale"]
+            and (answer["outcome"] == "not_found" or bool(_NOTHING.search(said)))
+        }
     wanted = [of[key] for key in question["cites"]]
     # A list has all of them; one fact can stand in either of two entries.
     has_cited = (all if "never" in question else any)(wanted) if wanted else not any(of.values())
     return row | {
-        "good": answer["outcome"] in ("answered", "partial")
+        "good": not row["stale"]
+        and answer["outcome"] in ("answered", "partial")
         and has_cited
         and all(re.search(words, said, re.IGNORECASE) for words in question["says"])
         and not any(re.search(words, said, re.IGNORECASE) for words in question.get("never", []))
