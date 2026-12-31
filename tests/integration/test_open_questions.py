@@ -234,6 +234,51 @@ def test_a_name_that_an_older_paper_has_is_not_the_new_one(library, reranker) ->
     assert offers(library) == {}
 
 
+@pytest.mark.parametrize(
+    ("asked", "file"),
+    [
+        ("How many people took part in the user study?", "User_Preferences_for_Cookies.pdf"),
+        ("How good is it on the KITTI benchmark?", "Karate_Is_Terribly_Tough_Indeed.pdf"),
+        ("Which other papers beat the string winding paper?", "String_Winding_by_Robots.pdf"),
+        ("What was the learning rate of the ablation study?", "ablation.yaml"),
+    ],
+)
+def test_what_only_looks_like_its_name_is_not_offered(  # noqa: F811
+    library, reranker, asked: str, file: str
+) -> None:
+    keep(library, "question", asked)
+    library.add(file, "rate: 3" if file.endswith("yaml") else LONGER)
+    assert offers(library) == {}
+
+
+def test_each_paper_of_a_comparison_is_offered(library, reranker) -> None:  # noqa: F811
+    library.add("Clock_Repair_at_Home.pdf", LONGER + "\nClocks.")
+    asked = "Is the clock repair paper slower than the string winding paper?"
+    question = keep(library, "question", asked)
+    named = library.add("String_Winding_by_Robots.pdf", LONGER + "\nIt is faster.")
+    assert offers(library) == {question: [named]}
+
+
+def test_a_note_with_the_name_of_a_paper_is_not_that_paper(library, reranker) -> None:  # noqa: F811
+    library.add("before.md", "# String winding paper\n\nFind that one next week.")
+    question = keep(library, "question", "How fast is the string winding paper?")
+    library.add("after.md", "# String winding\n\nAsk User A.")
+    assert offers(library) == {}
+    named = library.add("String_Winding_by_Robots.pdf", LONGER + "\nIt is faster.")
+    assert offers(library) == {question: [named]}
+
+
+def test_one_with_the_name_of_an_older_paper_does_not_hide_the_others(  # noqa: F811
+    library, reranker
+) -> None:
+    library.add("String_Winding_by_Robots.pdf", LONGER + "\nIt is faster.")
+    question = keep(library, "question", "Which glue moved a crate in the string winding paper?")
+    long = "\n".join(f"{LONGER} Part {part}." for part in range(9))
+    library.add("String_Winding_by_Hand.pdf", long)
+    wood = library.add("Wood.pdf", ON_GLUE)
+    assert offers(library) == {question: [wood]}
+
+
 def test_only_what_is_new_is_searched(library, reranker, monkeypatch) -> None:  # noqa: F811
     library.add("before.pdf", ON_GLUE + "\nBefore.")
     keep(library, "question", QUESTION)

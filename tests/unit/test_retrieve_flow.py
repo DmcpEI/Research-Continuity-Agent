@@ -1150,7 +1150,7 @@ def test_a_named_papers_last_slot_goes_to_the_passage_with_the_questions_names()
     assert _hits_with_words(question, [table], limit=2)[0] == [1, 42]
 
 
-def _hits_with_ranks(question, best, limit=5, word_ids=(), sections=None, fails=False):
+def _hits_with_ranks(question, best, limit=5, word_ids=(), sections=None, fails=0):
     """The survey's hits when the reranker finds these passages the best for the question."""
     survey = f"chk:{SURVEY[4:]}"
     flow = _flow_for_named_paper(
@@ -1164,7 +1164,7 @@ def _hits_with_ranks(question, best, limit=5, word_ids=(), sections=None, fails=
     class Ranks:
         def rerank(self, query, hits, top_k=None):
             asked.append(query)
-            if fails and "survey" not in query:
+            if fails == len(asked):
                 raise RuntimeError("out of memory")
             places = {number: place for place, number in enumerate(best)}
             ordered = sorted(hits, key=lambda h: places.get(int(h.node_id[-4:]), 99))
@@ -1186,6 +1186,8 @@ def test_two_slots_of_a_named_paper_go_to_its_best_passages_by_the_reranker() ->
     assert numbers == [1, 2, 30, 38, 3]  # 2 is there already
     assert "How much faster does say that it is?" in asked  # the name would bring its opening
     assert bundle.top_rerank_score() == 1.0  # refusals go by the whole question
+    unscored = _hits_with_ranks(question, best=[30, 38], fails=3)  # the last time it is asked
+    assert unscored[0] == [1, 2, 30, 38, 3] and unscored[2].top_rerank_score() == 1.0
     # The passage by the names in the question keeps its place.
     named = "How much faster does the VLM survey say that UniMiSS is?"
     assert _hits_with_ranks(named, best=[30, 38], word_ids=[45])[0] == [1, 2, 30, 38, 45]
@@ -1197,8 +1199,12 @@ def test_the_reranker_does_not_choose_references_or_when_it_fails_or_has_few_slo
     assert _hits_with_ranks(question, [30, 38, 39], sections=references)[0] == [1, 2, 38, 39, 3]
     asks = "Which references does the VLM survey list on speed?"
     assert 30 in _hits_with_ranks(asks, [30, 38, 39], sections=references)[0]
-    assert _hits_with_ranks(question, [30, 38], fails=True)[0] == [1, 2, 3, 4, 5]
+    assert _hits_with_ranks(question, [30, 38], fails=2)[0] == [1, 2, 3, 4, 5]
+    assert _hits_with_ranks(question, [30, 38], limit=4)[0] == [1, 30, 38, 2]
     assert _hits_with_ranks(question, [30, 38], limit=3)[0] == [1, 2, 3]
+    # A long reference list does not stand before text that was read too.
+    long = {number: "references" for number in range(2, 21)}
+    assert _hits_with_ranks(question, [30, 38], sections=long)[0] == [1, 21, 30, 38, 22]
 
 
 def test_another_named_paper_is_no_name_to_search_for_in_this_one() -> None:

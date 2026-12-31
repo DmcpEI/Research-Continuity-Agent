@@ -12,8 +12,8 @@ import threading
 from time import monotonic
 
 from rca.api.scheduler import Scheduler
-from rca.flows.retrieve_flow import RetrieveFlow, named_reference
-from rca.retrieval.own_notes import source_of
+from rca.flows.retrieve_flow import RetrieveFlow, named_for_sure
+from rca.retrieval.own_notes import is_own, source_of
 from rca.retrieval.query_classifier import classify_query
 from rca.store.notebook import NotebookStore
 
@@ -93,21 +93,22 @@ class OpenQuestions:
         """The sources that may answer, with their best score. One that says much about it can fill
         the whole result, so the others are searched again without it, until none is found."""
         best: dict[str, float] = {}
-        # Among all titles: a name that an older paper has too is not the new one's.
-        named = named_reference(question, self._retrieve_flow.graph_store.list_source_titles())
-        if named and named[0] in sources:
-            best[named[0]] = _NAMED
-            sources = sources - {named[0]}
+        # Among all papers: a name that an older one has too is not the new one's.
+        titles = self._retrieve_flow.graph_store.list_source_titles()
+        papers = {source: title for source, title in titles.items() if not is_own(source)}
+        best |= {s: _NAMED for s in named_for_sure(question, papers) if s in sources}
+        sources = sources - best.keys()
         while sources:
-            scored = self._search(question, sources)
+            scored, is_about_one = self._search(question, sources)
             found = {source: score for source, score in scored.items() if score > MAY_ANSWER}
-            if not found:
+            # One taken for the paper it names had the whole result: the others were not seen.
+            if not found and not (is_about_one and scored):
                 break
             best |= found
             sources = sources - scored.keys()
         return best
 
-    def _search(self, question: str, sources: set[str]) -> dict[str, float]:
+    def _search(self, question: str, sources: set[str]) -> tuple[dict[str, float], bool]:
         vectors = self._retrieve_flow.vector_store
         was_behind = getattr(vectors, "is_behind", False)
         bundle = self._retrieve_flow.retrieve(
@@ -123,4 +124,4 @@ class OpenQuestions:
             if score is not None:
                 source = source_of(hit.node_id)
                 scores[source] = max(score, scores.get(source, score))
-        return scores
+        return scores, bundle.about_named_paper

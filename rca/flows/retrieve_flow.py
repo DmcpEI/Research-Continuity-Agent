@@ -514,6 +514,29 @@ def _single_words_and_pairs(text: str) -> set[tuple[str, ...]]:
     return {(word,) for word in words if len(word) > 2} | set(zip(words, words[1:], strict=False))
 
 
+def _named_by_a_common_word(query: str, rest: str) -> bool:
+    """Whether the name taken out of query, which left rest, is one word that may name no paper."""
+    return any(
+        _without(query, match) == rest
+        and match.group(2).lower().startswith(("benchmark", "stud", "review"))
+        and len(_naming_words(match)) < 2
+        for match in _descriptions(query)
+    )
+
+
+def named_for_sure(query: str, titles: dict[str, str]) -> list[str]:
+    """The papers a question asks about by name, also when it compares them; none when the name may
+    be an accident, or the question looks for others (step 75)."""
+    named = []
+    while len(named) < 3 and (reference := named_reference(query, titles, initials=False)):
+        source_id, rest = reference
+        if _named_by_a_common_word(query, rest):
+            return []
+        named.append(source_id)
+        query = rest
+    return [] if _SEVERAL_PAPERS.search(query) else named
+
+
 def asks_only_about(
     query: str, reference: tuple[str, str], titles: dict[str, str], hits: list[RetrievalHit]
 ) -> bool:
@@ -525,14 +548,8 @@ def asks_only_about(
     # ("the user study", "the KITTI benchmark").
     if named_reference(query, titles, initials=False) != reference or _SEVERAL_PAPERS.search(rest):
         return False
-    for match in _descriptions(query):
-        kind = match.group(2).lower()
-        if (
-            _without(query, match) == rest
-            and kind.startswith(("benchmark", "stud", "review"))
-            and len(_naming_words(match)) < 2
-        ):
-            return False
+    if _named_by_a_common_word(query, rest):
+        return False
     other = named_reference(rest, titles)
     if other is not None:
         return other[0] == source_id
@@ -1192,7 +1209,7 @@ class RetrieveFlow:
             return top
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
         nearest = self._nearest_of(source_id, search, max(NAMED_PAPER_RANKED, 2 * len(top)))
-        found = demote_back_matter(nearest[: max(NAMED_PAPER_FETCH, 2 * len(top))], query)
+        found = demote_back_matter(nearest, query)[: max(NAMED_PAPER_FETCH, 2 * len(top))]
         slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
         others = [hit for hit in top if _source_of(hit.node_id) != source_id]
         alone = alone and (
