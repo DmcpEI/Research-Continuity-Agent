@@ -4,23 +4,36 @@
 
 RCA answers questions about your own research papers with a small local model, cites the passage it used, and says "not in your papers" when that is the truth. It ingests PDFs into a SQLite graph plus a Chroma vector index, retrieves with BM25, dense search, graph expansion and a cross-encoder, and runs fully local on Ollama (`qwen3.5:4b`, 4 GB). It was built as the research memory for work on structured perception for robotic grocery bagging.
 
-![The question "Does constrained decoding improve accuracy on downstream tasks in JSONSchemaBench?", its answer with three numbered citations, and beside it page 3 of the paper with the sentence behind the first one marked in yellow.](docs/images/ask.png)
+![The question "Does constrained decoding improve accuracy on downstream tasks in JSONSchemaBench?", its answer with three numbered citations, and beside it page 3 of the paper with the sentence behind the first one marked in yellow.](docs/images/ask.webp)
 
-Click a number to read the passage it stands for, on its page, with the words marked. Papers, notes and experiment files are added in the Library:
+Click a number to read the passage it stands for, on its page, with the words marked. Papers, notes and experiment files are added in the Library.
 
-![The Library: five papers with their pages and the date they were added.](docs/images/library.png)
+## From a question to a decision
+
+![Six screens of RCA, one after the other. They show the steps listed below.](docs/images/workflow.webp)
+
+1. The library does not answer a question, and RCA says so. Keep it as an open question.
+2. Later you add a paper, and RCA says that it may answer the question.
+3. Ask again: the answer, and the passage it is from.
+4. Highlight what matters on the page, with a note.
+5. Write down what you decide, with what it rests on: the answer, the highlight, your own run.
+6. Export the decision with all of its evidence, as Markdown.
+
+The first five are the app with the real model, the last is the start of the file it exports. Otter, the run, is made up. `scripts/readme_workflow.py` takes the pictures again.
+
+## What else it does
 
 A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result, limitation or a category of your own, with a note on them; the list on the paper's page opens the paper at each one.
 
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
-Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. A question RCA could not answer can be kept as open: when you add a paper, note or experiment that may answer it, RCA says so and you can ask again. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds; a decision can be exported with all of its evidence in one file.
+Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds.
 
 Ask about your experiment runs, "which run was best on the unseen mugs?", and RCA compares the numbers in their files itself. Above the answer it says what it looked for, and "Change" corrects it when that is not what you meant.
 
 Earlier questions are in the sidebar: "Find" looks through what you asked and what was answered, and each can have a name of your own.
 
-<sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) (CC BY 4.0), one of the demo papers.</sub>
+<sub>Pages shown are from [JSONSchemaBench](https://arxiv.org/abs/2501.10868) and [Automata-based constraints for language model decoding](https://arxiv.org/abs/2407.08103) (both CC BY 4.0), two of the demo papers.</sub>
 
 ## Results at a glance
 

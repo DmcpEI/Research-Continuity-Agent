@@ -4,6 +4,9 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+- The README shows the way from a question RCA cannot answer to an exported decision, in six pictures taken from the real app (step 77). `scripts/readme_workflow.py` takes them again, so that the pictures can follow the app; the ones there were from 1.6.
+
 ## [1.7.0] - 2026-12-31
 
 In short:

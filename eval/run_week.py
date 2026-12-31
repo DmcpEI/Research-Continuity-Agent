@@ -273,6 +273,16 @@ def kept(server: Server, paper: str) -> dict[str, Any]:
     }
 
 
+def wait_for_offers(server: Server) -> list[dict[str, Any]]:
+    """What was added that may answer an open question, once RCA has looked."""
+    end = time.monotonic() + 120
+    while (state := server.ask("GET", "/notebook/offers"))["is_looking"]:
+        if time.monotonic() > end:
+            break
+        time.sleep(1)
+    return state["offers"]
+
+
 def exported(server: Server, item_id: str = "") -> str:
     """The Notebook as the app writes it, by its button; or one entry and what it rests on."""
     from tests.browser.chrome import Chrome, find_chrome, wait_until
@@ -391,12 +401,7 @@ def run_week(papers: Path, library: Path, log: Callable[[str], None]) -> dict[st
         log("Thursday")
         for pattern, key in (("Optimal_Scene*", "scenes"), ("Automata-based*", "automata")):
             ids[key] = server.add_file(next(papers.glob(f"{pattern}.pdf")))
-        end = time.monotonic() + 120
-        while (state := server.ask("GET", "/notebook/offers"))["is_looking"]:
-            if time.monotonic() > end:
-                break
-            time.sleep(1)
-        offered = json.dumps(state["offers"])
+        offered = json.dumps(wait_for_offers(server))
         check("the paper that answers Monday's question is offered", ids["automata"] in offered)
         check("the other new paper is not", ids["scenes"] not in offered)
         ask("found")
