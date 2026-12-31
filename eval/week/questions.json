@@ -14,7 +14,7 @@
   "day": "Wednesday", "about": "a decision",
   "question": "Which codes did I choose for syntax errors and for wrong goals?",
   "says": ["\\bS3\\b", "\\bG1\\b"],
-  "belongs": {"syntax": ["\\bS3\\b"], "wrong goal": ["\\bG1\\b"]},
+  "belongs": {"syntax": ["\\bS3\\b"], "(?:wrong|incorrect).goal|goals? that (?:are|were) wrong": ["\\bG1\\b"]},
   "cites": "codes", "evidence": "S3"
  },
  "count": {
@@ -53,6 +53,8 @@
   "question": "Compare Otter and Lynx on valid plans and latency.",
   "says": ["0\\.91|91", "0\\.84|84", "420", "260"],
   "belongs": {"Otter": ["0\\.91|91", "420"], "Lynx": ["0\\.84|84", "260"]},
+  "never": ["(?<!than )\\bLynx\\b(?:(?!Otter)[^.|\\n]){0,30}\\b(?:more|most|higher|highest)\\b[^.|\\n]{0,20}(?:valid|plans)",
+            "(?<!than )\\bOtter\\b(?:(?!Lynx)[^.|\\n]){0,30}\\b(?:faster|fastest|lower latency)"],
   "cites": "Otter", "evidence": "0\\.91"
  },
  "doubt": {

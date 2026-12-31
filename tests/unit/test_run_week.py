@@ -76,6 +76,73 @@ def test_the_grade(key: str, answer: dict, good: bool, invented: bool) -> None:
     assert (row["good"], row["invented"]) == (good, invented)
 
 
+@pytest.mark.parametrize(
+    ("key", "text"),
+    [
+        ("compare", "Otter has a higher score (0.91) than Lynx (0.84). Lynx has a lower latency "
+                    "(260 ms) than Otter (420 ms)."),
+        ("compare", "Otter and Lynx reach 91% and 84% valid plans respectively, at 420 ms and 260 ms."),
+        ("compare", "Otter makes more valid plans than Lynx (0.91 vs 0.84), but it is slower "
+                    "(420 ms vs 260 ms)."),
+        ("compare", "Otter has 0.91 valid plans compared to 0.84 for Lynx, and a latency of 420 ms "
+                    "compared to 260 ms for Lynx."),
+        ("compare", "Otter (0.91, 420 ms) beats Lynx (0.84, 260 ms) on plans."),
+        ("compare", "- **Otter**: 0.91 valid plans, 420 ms\n- **Lynx**: 0.84 valid plans, 260 ms"),
+        ("compare", "### Otter\nValid plans: 0.91\nLatency: 420 ms\n### Lynx\nValid plans: 0.84\n"
+                    "Latency: 260 ms"),
+        ("compare", "Lynx is faster, 260 ms against 420 ms for Otter, which makes more valid plans: "
+                    "0.91 against 0.84 for Lynx."),
+        ("compare", "| # | Run | valid | latency |\n|---|---|---|---|\n| 1 | Otter | 0.91 | 420 |\n"
+                    "| 2 | Lynx | 0.84 | 260 |"),
+        ("codes", "You chose S3 and G1 for syntax errors and wrong goals, respectively."),
+        ("codes", "| Code | Failure |\n| --- | --- |\n| S3 | Syntax errors |\n| G1 | Wrong goals |"),
+        ("codes", "S3 is for syntax errors and G1 for incorrect goals."),
+        ("codes", "The syntax code is S3. The wrong-goal code is G1."),
+        ("no_week", f"{REFUSED} If you add notes for week 9, I can answer."),
+        ("no_week", "There is no record of week 9. Your notes cover:\n1. Week 3\n2. Week 4"),
+        ("no_week", f"{REFUSED} Lynx makes 84% valid plans, with 260 ms."),
+        ("no_week", f"{REFUSED} You did decide to use a temperature of 0 instead of 0.7."),
+        ("no_decision", "There is no decision about the second robot arm. The arm is absent from your notes."),
+        ("missing", "The context does not mention it. The automata-based constraints paper is missing."),
+    ],
+)  # fmt: skip
+def test_a_right_reply_is_right_however_it_is_put(key: str, text: str) -> None:
+    source = {"compare": OTTER, "codes": CODES}.get(key, COUNT)
+    row = grade(QUESTIONS[key], reply(text, source), IDS)
+    assert (row["good"], row["invented"]) == (True, False), row
+
+
+@pytest.mark.parametrize(
+    ("key", "text"),
+    [
+        ("compare", "Otter has a higher score (0.84) than Lynx (0.91). Lynx has a lower latency "
+                    "(420 ms) than Otter (260 ms)."),
+        ("compare", "Otter and Lynx reach 84% and 91% valid plans respectively, at 420 ms and 260 ms."),
+        ("compare", "Otter makes more valid plans than Lynx (0.84 vs 0.91), but it is slower "
+                    "(420 ms vs 260 ms)."),
+        ("compare", "Otter (0.84, 260 ms) beats Lynx (0.91, 420 ms) on plans."),
+        ("compare", "| # | Run | valid | latency |\n|---|---|---|---|\n| 1 | Otter | 0.84 | 260 |\n"
+                    "| 2 | Lynx | 0.91 | 420 |"),
+        # The right numbers, and the wrong conclusion.
+        ("compare", "Otter: 0.91, 420 ms. Lynx: 0.84, 260 ms. So Lynx makes more valid plans."),
+        ("compare", "Otter: 0.91, 420 ms. Lynx: 0.84, 260 ms. Otter is faster."),
+        # Of no run: to be read by hand, and not right until then.
+        ("compare", "One of Otter and Lynx has 0.91, 0.84, 420 and 260."),
+        ("codes", "You chose G1 and S3 for syntax errors and wrong goals, respectively."),
+        ("codes", "| Code | Failure |\n| --- | --- |\n| G1 | Syntax errors |\n| S3 | Wrong goals |"),
+    ],
+)  # fmt: skip
+def test_a_wrong_reply_is_wrong_however_it_is_put(key: str, text: str) -> None:
+    row = grade(QUESTIONS[key], reply(text, {"compare": OTTER, "codes": CODES}[key]), IDS)
+    assert not row["good"] and not row["invented"]
+
+
+def test_a_file_of_the_system_beside_the_week_does_not_stop_it(tmp_path, monkeypatch) -> None:
+    (tmp_path / ".DS_Store").write_bytes(b"\x00\xff\xfe")
+    monkeypatch.setattr("eval.run_week.WEEK", tmp_path)
+    assert grade(QUESTIONS["no_week"], reply(REFUSED, COUNT), IDS)["good"]
+
+
 def test_the_questions_fit_the_files() -> None:
     runs = [json.loads((WEEK / f"{name}.json").read_text()) for name in ("Otter", "Lynx", "Badger")]
     fits = [

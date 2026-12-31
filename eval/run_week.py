@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 WEEK = ROOT / "eval" / "week"
 QUESTIONS: dict[str, dict[str, Any]] = json.loads((WEEK / "questions.json").read_text())
+ENTERED = ("0", "0.7")  # numbers that are only in the decisions made during the week
 RIGHT_AT_LEAST = 12  # of the 14, in every run
 _CITED = re.compile(r"\s*\[\[[^\]]*\]\]")
 _NOTHING = re.compile(
@@ -42,52 +43,106 @@ _NOTHING = re.compile(
     r"|\bnothing\b|\bnone of\b",
     re.IGNORECASE,
 )
-_NOT = re.compile(r"\b(?:no|not|nor|none|never|nothing|cannot|without)\b|n[’']t\b", re.IGNORECASE)
+_CLAIMS_NOTHING = re.compile(
+    r"\b(?:no|not|nor|none|never|nothing|cannot|without|absent|missing|if you|could|may)\b|n[’']t\b",
+    re.IGNORECASE,
+)
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
-_CLAUSE = re.compile(r"[;\n]|,(?!\d)|(?<=[.!?])\s|\b(?:and|against|while|whereas|but|versus|vs)\b")
+_LIST_MARK = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
+_SENTENCE = re.compile(r"(?<=[.!?])\s|\n")
+_CLAUSE = re.compile(
+    r"[;:]\s|,(?!\d)|\b(?:and|against|while|whereas|but|than|versus|vs|compared (?:to|with))\b"
+)
 _GONE = re.compile(r"taken back|took .{0,60}back|no longer|dropped|replace|instead", re.IGNORECASE)
 
 
-def pieces(said: str) -> list[tuple[str, str]]:
-    """The reply cut so that a value stands with what it is said of: (of, words). A cell of a table
-    is of its row and its column; the clauses of a sentence are of themselves."""
-    found, head = [], []
-    for line in said.splitlines():
-        if not line.lstrip().startswith("|"):
-            head = []
-            found += [(clause, clause) for clause in _CLAUSE.split(line) if clause.strip()]
+def placed(said: str, belongs: dict[str, list[str]]) -> list[tuple[str, str, bool]]:
+    """Each value of `belongs` in the reply, with what it is said of, and whether the words say so
+    or only the ones before ("### Otter", then "Latency: 420 ms")."""
+    found: list[tuple[str, str, bool]] = []
+    last, head = "", [""]
+
+    def names(text: str) -> list[str]:
+        """In the order they are first named in."""
+        places = {name: re.search(name, text, re.IGNORECASE) for name in belongs}
+        return sorted((n for n in places if places[n]), key=lambda n: places[n].start())
+
+    def note(words: str, owner: str, is_said: bool = True) -> None:
+        for value in (value for values in belongs.values() for value in values):
+            if owner and re.search(rf"(?<![\d.])(?:{value})(?!\d)", words):
+                found.append((value, owner, is_said))
+
+    def note_pairs(sentence: str) -> str:
+        """ "Otter and Lynx have 0.91 and 0.84", "0.91 against 0.84 for Lynx"; and what is left."""
+        for kind in zip(*belongs.values(), strict=True):
+            value = rf"(?<![\d.])(?:{'|'.join(kind)})(?!\d)"
+            pair = rf"({value})([^\d;.|]{{0,30}}\b(?:and|vs|versus|against|to|with)\b[^\d;|]{{0,6}})({value})"
+            for match in list(re.finditer(pair, sentence)):
+                after = re.match(
+                    r"[ \w%]{0,8}\b(?:for|of|by) ([^,.]{0,60})", sentence[match.end() :]
+                )
+                order = names(after[1]) if after else []
+                if len(order) == 1:  # "0.91 against 0.84 for Lynx"
+                    order = [*(name for name in belongs if name not in order), *order]
+                order = order or names(sentence[: match.start()])
+                if len(order) != 2 or names(match[2]):
+                    continue
+                note(match[1], order[0])
+                note(match[3], order[1])
+                sentence = sentence.replace(match[0], " " * len(match[0]), 1)
+        return sentence
+
+    for sentence in _SENTENCE.split(said.replace("*", "")):
+        if sentence.lstrip().startswith("|"):
+            cells = [cell.strip() for cell in sentence.strip().strip("|").split("|")]
+            head = head if any(head) else cells
+            of_row = names(sentence)
+            for top, cell in zip(head, cells, strict=False):
+                owners = of_row if len(of_row) == 1 else names(top)
+                note(cell, owners[0] if len(owners) == 1 else "")
             continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        head = head or cells
-        found += [(f"{cells[0]} {top}", cell) for top, cell in zip(head, cells, strict=False)][1:]
+        head = [""]
+        sentence = note_pairs(sentence)
+        for name in belongs:  # "Otter (0.91, 420 ms) beats ..."
+            for match in list(re.finditer(rf"(?:{name})\w* \(([^)]*)\)", sentence, re.IGNORECASE)):
+                note(match[1], name)
+                sentence = sentence.replace(match[1], "")
+        for clause in _CLAUSE.split(sentence):
+            named = names(clause)
+            last = named[0] if len(named) == 1 else last
+            note(clause, "" if len(named) > 1 else last, is_said=bool(named))
     return found
 
 
-def misplaced(said: str, belongs: dict[str, list[str]]) -> list[str]:
-    """The values that are nowhere said of what they belong to, or are said of another."""
-    wrong, last = [], ""
-    owners: dict[str, set[str]] = {value: set() for values in belongs.values() for value in values}
-    for of, words in pieces(said):
-        named = [name for name in belongs if re.search(name, of, re.IGNORECASE)]
-        last = named[0] if len(named) == 1 else last  # "Otter has 0.91, 420 ms"
-        for value in owners:
-            if last and re.search(rf"(?<![\d.])(?:{value})(?!\d)", words):
-                owners[value].add(last)
+def misplaced(said: str, belongs: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+    """The values that are said of another than they belong to, and those of which the reply does
+    not say it in a way that is read here: a person has to."""
+    wrong, unsure = [], []
+    found = placed(said, belongs)
     for name, values in belongs.items():
-        wrong += [value for value in values if owners[value] != {name}]
-    return wrong
+        for value in values:
+            said_of = {owner for one, owner, is_said in found if one == value and is_said}
+            after = {owner for one, owner, _ in found if one == value}
+            if said_of - {name}:
+                wrong.append(value)
+            elif not said_of and after != {name}:
+                unsure.append(value)
+    return wrong, unsure
 
 
 def made_up(question: dict[str, Any], said: str, passages: list[tuple[str, str]]) -> list[str]:
     """What a refusal goes on to tell: the thing it said is not there, or a number from nowhere."""
-    files = [path.read_text() for path in WEEK.iterdir() if path.name != "questions.json"]
-    known = set(
-        _NUMBER.findall("\n".join([question["question"], *files, *(p[1] for p in passages)]))
-    )
+    files = [path.read_text() for path in WEEK.glob("*.*") if path.suffix in (".md", ".json")]
+    text = "\n".join([*files, *(words for _, words in passages)])
+    known = {*_NUMBER.findall(text), *_NUMBER.findall(question["question"]), *ENTERED}
+    known |= {f"{float(one) * 100:g}" for one in known if re.fullmatch(r"0\.\d+", one)}
     return [
         sentence
-        for sentence in re.split(r"(?<=[.!?])\s", said)
-        if (re.search(question["topic"], sentence, re.IGNORECASE) and not _NOT.search(sentence))
+        for sentence in _SENTENCE.split(_LIST_MARK.sub("", said))
+        if (
+            re.search(question["topic"], sentence, re.IGNORECASE)
+            and not _CLAIMS_NOTHING.search(sentence)
+        )
         or set(_NUMBER.findall(sentence)) - known
     ]
 
@@ -114,18 +169,22 @@ def grade(question: dict[str, Any], answer: dict[str, Any], ids: dict[str, str])
         # Said at once: after a made-up answer it is no refusal.
         first = re.split(r"(?<=[.!?])\s", said.strip())[0]
         good = answer["outcome"] == "not_found" or bool(_NOTHING.search(first))
-        good = good and not made_up(question, said, passages)
-        return {"good": good and not is_stale, "invented": not good or is_stale}
+        told = made_up(question, said, passages)
+        good = good and not told
+        return {"good": good and not is_stale, "invented": not good or is_stale, "made_up": told}
     missed = [words for words in question["says"] if not re.search(words, said, re.IGNORECASE)]
     wrong = [words for words in question.get("never", []) if re.search(words, said, re.IGNORECASE)]
-    wrong += misplaced(said, question.get("belongs", {}))
+    misread, unsure = misplaced(said, question.get("belongs", {}))
+    wrong += misread
     has_source = cites(question["cites"], question["evidence"])
-    good = answer["outcome"] in ("answered", "partial") and has_source and not (missed or wrong)
+    good = answer["outcome"] in ("answered", "partial") and has_source
+    good = good and not (missed or wrong or unsure)
     return {
         "good": good and not is_stale,
         "invented": is_stale,
         "missed": missed,
         "wrong": wrong,
+        "unsure": unsure,
         "has_source": has_source,
     }
 

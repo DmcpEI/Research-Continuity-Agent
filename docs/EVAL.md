@@ -3146,7 +3146,9 @@ A review before the release found the grader too kind. "Otter 0.84, Lynx 0.91", 
 four numbers were there; so was "The notes do not mention week 9. It was 55 trials". A value must now stand with the run or the error
 it belongs to, in a sentence or in a table, and a refusal that goes on to tell what it said is not there, or a number that is
 in no file, counts as invented. The saved replies of all seven runs above were graded again: no grade changed.
-It still reads words, not meaning: an invention without a number that also avoids the words of the question is not seen.
+What it cannot place with either is listed as "unsure" and is not right until a person has read it. It reads words, not meaning. Not seen:
+an invention with a number that is in the files, one with a "no" or "not" in the same sentence, one that avoids the words of the question,
+and right numbers under the wrong heading of a table. Every reply is in the output, to be read.
 
 One week, one model, questions by the author of RCA: it shows that the parts work together, not how often answers are right.
 
