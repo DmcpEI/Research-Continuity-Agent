@@ -949,6 +949,7 @@ Rules:
     def _cite_right_passages(cls, answer_text: str, context_hits: list, trace: QueryTrace) -> str:
         """The reply with each citation that holds next to nothing of its statement moved to the
         passage of the same source that holds most of it (step 66c, rca/flows/citation_check.py).
+        Those beside it of another source stay.
         Never to another source, nor from the user's note on a paper to the paper: that would
         credit one with what the other says."""
         ids = [hit.node_id for hit in context_hits]
@@ -980,7 +981,10 @@ Rules:
                 parts.append(before + run.group(0))
             else:
                 space = run.group(0)[: run.group(0).index("[")]
-                parts.append(f"{before}{space}[[{ids[better]}]]")
+                author = written_in(ids[better])
+                kept = [ids[p] for p in sorted(cited) if written_in(ids[p]) != author]
+                moved = "".join(f"[[{node_id}]]" for node_id in [ids[better], *kept])
+                parts.append(f"{before}{space}{moved}")
                 named = ", ".join(ids[place] for place in sorted(cited)) or "no passage"
                 cls._append_warning(trace, f"citation moved: {named} -> {ids[better]}")
             end = run.end()

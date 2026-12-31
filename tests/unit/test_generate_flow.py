@@ -6,6 +6,7 @@ import pytest
 
 from rca.config.settings import Settings
 from rca.contracts.nodes import Node, NodeKind
+from rca.contracts.trace import QueryTrace
 from rca.flows.generate_flow import GenerateFlow, SelectedText
 from rca.flows.retrieve_flow import NamedPaper, RetrievalBundle, RetrievalHit
 from rca.llm.client import ChatResponse, LLMClient
@@ -2062,3 +2063,40 @@ def test_the_rerank_gate_is_lower_for_the_users_own_notes(question, score, is_re
     flow, llm = _note_flow(score)
     assert (flow.generate_answer(question).outcome == "not_found") is is_refused
     assert (llm.calls == 0) is is_refused
+
+
+_SAID = "Suction cups lose vacuum on porous boxes"
+_ELSE = "The camera is mounted above the tray"
+_NOTES = "src:pdf/a#notes"
+
+
+@pytest.mark.parametrize(
+    ("cited", "best", "moved"),
+    [
+        (["chk:pdf/a:0001"], "chk:pdf/a:0002", ["chk:pdf/a:0002"]),
+        ([f"{_NOTES}-0"], f"{_NOTES}-1", [f"{_NOTES}-1"]),  # one text of the user, in two pieces
+        ([f"{_NOTES}-0"], "chk:pdf/a:0002", None),
+        (["chk:pdf/a:0001"], f"{_NOTES}-0", None),
+        (["src:pdf/a#highlight-1"], "chk:pdf/a:0002", None),
+        (["src:pdf/a#highlight-1"], "src:pdf/a#highlight-2", None),
+        (["src:pdf/a#highlight-1"], f"{_NOTES}-0", None),
+        # Of two that are cited together, only the one with that author moves.
+        (["chk:pdf/a:0001", f"{_NOTES}-0"], "chk:pdf/a:0002", ["chk:pdf/a:0002", f"{_NOTES}-0"]),
+        (["chk:pdf/a:0001", f"{_NOTES}-0"], f"{_NOTES}-1", [f"{_NOTES}-1", "chk:pdf/a:0001"]),
+    ],
+)
+def test_a_citation_moves_only_to_the_same_author(
+    cited: list[str], best: str, moved: list[str] | None
+) -> None:
+    hits = [
+        RetrievalHit(node_id=node_id, score=1, title="A", excerpt=text, text=text)
+        for node_id, text in [*((one, _ELSE) for one in cited), (best, _SAID)]
+    ]
+
+    def tagged(ids: list[str]) -> str:
+        return f"{_SAID} " + "".join(f"[[{node_id}]]" for node_id in ids) + "."
+
+    trace = QueryTrace(query="q")
+    said = GenerateFlow._cite_right_passages(tagged(cited), hits, trace)
+    assert said == tagged(moved or cited)
+    assert bool(trace.warnings) is bool(moved)
