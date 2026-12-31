@@ -75,13 +75,15 @@ _SHARES = re.compile(
     r"|iou|miou|dice|scores?|success|bleu|rouge|meteor|coverage|utili[sz]ation)(?:$|[^a-z])"
 )
 _RATES = re.compile(  # whichever end is the good one
-    r"(?:^|[^a-z])(?:(?:error|win|pass|hit|success|failure|collision|completion|detection)_rate"
-    r"|wer|cer|eer|ece|fpr|fnr|top_?\d+|hits?@\d+|exact_match|map(?:_?\d+|@.*))(?:$|[^a-z])"
+    r"(?:^|[^a-z])(?:(?:error|win|pass|hit|solve|success|failure|collision|completion|detection)_rate"
+    r"|wer|cer|eer|ece|fpr|fnr|top_?\d+|hits?@\d+|exact_match)(?:$|[^a-z])"
 )
-_MEAN_AP = re.compile(r"mAP(?![a-z])")  # "map_size" is of a map
+_MEAN_AP = re.compile(  # "map_size" is of a map
+    r"mAP(?![a-z])|(?:^|[^a-zA-Z])map(?:$|[_@]?\d|_(?:small|medium|large)$)"
+)
 _NO_SHARE = re.compile(
     r"(?:^|[^a-z])(?:weights?|coef\w*|threshold|std|stdev|var|variance|reward|bonus|penalty|size"
-    r"|resolution|[mc]m)(?:$|[^a-z])"
+    r"|resolution|margin|radius|[mc]m)(?:$|[^a-z])|_m(?:$| )"
 )
 # Runs with other values here were not measured on the same thing.
 _MEASURED_ON = frozenset("split dataset data test_set testset benchmark task scene scenes".split())
@@ -330,7 +332,16 @@ class Runs:
                 self.cut.append(title)
             read.append((source_id, title, data, flat))
         names = self._names([flat for *_, flat in read])
-        self._known = frozenset(names.values())
+        # Every name in the library, and whether it is of settings, of what was measured, or both.
+        self._kinds: dict[str, set[bool | None]] = {}
+        for path, name in names.items():
+            self._kinds.setdefault(name, set()).add(measured(path))
+        self._ordered = {  # those that can be a measure
+            names[path]
+            for *_, flat in read
+            for path, value in flat.items()
+            if as_number(value) is not None or as_date(value)
+        }
         for source_id, title, data, flat in read:
             if only is not None and source_id not in only:
                 continue
@@ -354,55 +365,73 @@ class Runs:
     @staticmethod
     def _names(files: Sequence[Mapping[tuple[str, ...], Value]]) -> dict[tuple[str, ...], str]:
         """A short name for the value at each path. "Accuracy", `metrics.accuracy` and
-        `results.accuracy` of three runs are one; two of one run are not, nor is a setting what was
-        measured (`config.loss` and `results.loss`); what was measured is still one value then,
-        named as in the first run that has it."""
+        `results.accuracy` of three runs are one; two of one run are not. A setting (`config.loss`)
+        is another value than what was measured (`results.loss`, or `loss` of its own); each then has
+        the full name it has in the first file."""
 
-        spelled: dict[str, str] = {}
-        # By whether it is a setting, was measured, or stands in neither group: its first full name.
-        groups: dict[str, dict[bool | None, str]] = {}
-        apart: set[tuple[str, bool | None]] = set()
+        def key(path: tuple[str, ...]) -> str:
+            return short(path).casefold()
+
+        settings, results, spelled = set(), set(), {}
         for file in files:
-            here: set[tuple[str, bool | None]] = set()
-            for path in file:
-                key, group = short(path).casefold(), measured(path)
-                if (key, group) in here:
-                    apart.add((key, group))
-                here.add((key, group))
-                spelled.setdefault(key, short(path))
-                groups.setdefault(key, {}).setdefault(group, ".".join(path))
-            # A value of neither group is one with either, unless a file has both.
-            apart |= {
-                (key, None) for key, group in here if group is not None and (key, None) in here
+            of_file = {key(path) for path in file if measured(path) is False}
+            settings |= of_file
+            results |= {
+                key(path)
+                for path in file
+                if measured(path) or (measured(path) is None and key(path) in of_file)
             }
+            for path in file:
+                spelled.setdefault(key(path), short(path))
+        both = settings & results
+
+        def value(path: tuple[str, ...]) -> tuple[str, bool]:
+            return key(path), key(path) in both and measured(path) is False
+
+        first: dict[tuple[str, bool], str] = {}
+        apart: set[tuple[str, bool]] = set()
+        for file in files:
+            count = Counter(value(path) for path in file)
+            apart |= {one for one, times in count.items() if times > 1}
+            for path in file:
+                first.setdefault(value(path), ".".join(path))
 
         def name(path: tuple[str, ...]) -> str:
-            key, group = short(path).casefold(), measured(path)
-            if (key, group) in apart:
+            if value(path) in apart:
                 return ".".join(path)
-            is_one = not {True, False} <= groups[key].keys()
-            is_one = is_one and not any((key, other) in apart for other in groups[key])
-            return spelled[key] if is_one else groups[key][group]
+            return first[value(path)] if key(path) in both else spelled[key(path)]
 
         return {path: name(path) for file in files for path in file}
 
     def _as_named_now(self, query: RunQuery) -> RunQuery:
         """A kept query with the names of today: "loss" is "metrics.loss" once some run has a setting
-        of that name, and may be "loss" again when that run is gone."""
+        of that name, and may be "loss" again when that run is gone. A setting is never taken for
+        what was measured, nor one of two for the other: then no run has the value, and that is
+        said."""
 
-        def now(field: str) -> str:
-            if field in self._known or field == "name":
+        def now(field: str, needs_order: bool = False) -> str:
+            if field in self._kinds or field == "name":
                 return field
-            key = short(tuple(field.split("."))).casefold()
-            same = [name for name in self.fields if short(tuple(name.split("."))).casefold() == key]
-            of_runs = [name for name in same if measured(tuple(name.split(".")))]
-            return next((some[0] for some in (same, of_runs) if len(some) == 1), field)
+            path = tuple(field.split("."))
+            same = [
+                name
+                for name, kinds in self._kinds.items()
+                if short(tuple(name.split("."))).casefold() == short(path).casefold()
+                and not (measured(path) and kinds == {False})
+                and not (measured(path) is False and False not in kinds)
+                and (not needs_order or name in self._ordered)
+            ]
+            return same[0] if len(same) == 1 else field
 
+        measure = now(query.measure, True) if query.measure else None
         return query.model_copy(
             update={
-                "measure": now(query.measure) if query.measure else query.measure,
-                "where": [c.model_copy(update={"field": now(c.field)}) for c in query.where],
-                "show": [now(field) for field in query.show],
+                "measure": measure,
+                "where": [
+                    c.model_copy(update={"field": now(c.field, c.op not in ("=", "!="))})
+                    for c in query.where
+                ],
+                "show": [measure if one == query.measure else now(one) for one in query.show],
             }
         )
 
@@ -505,8 +534,12 @@ class Runs:
         found = Comparison(query=query, rows=chosen, unfinished=unfinished, unknown=unknown)
         # What is shown or decides what is: a run that a condition left out for its scale counts too.
         fields = [c.field for c in query.where if as_number(c.value) is not None]
-        fields += [*([measure] if measure else []), *query.show]
-        if not measure and not query.show and query.kind != "count" and len(chosen) <= MOST_BESIDE:
+        fields += [measure] if measure else []
+        fields += query.show if query.kind != "count" else []
+        is_beside = not measure and not query.show and len(chosen) <= MOST_BESIDE
+        if query.kind in ("best", "average") and not measure:
+            fields = []  # nothing is compared or shown
+        elif is_beside and query.kind != "count":
             fields += [
                 name for run in chosen for name in run.values
             ]  # they are shown beside each other, with all they have

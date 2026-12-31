@@ -2100,3 +2100,15 @@ def test_a_citation_moves_only_to_the_same_author(
     said = GenerateFlow._cite_right_passages(tagged(cited), hits, trace)
     assert said == tagged(moved or cited)
     assert bool(trace.warnings) is bool(moved)
+
+
+def test_a_source_cited_beside_one_that_moves_stays_as_it_was_written() -> None:
+    texts = {"chk:pdf/a:0001": _ELSE, "chk:pdf/a:0002": _ELSE, "chk:pdf/b:0001": _ELSE}
+    texts["chk:pdf/b:0002"] = _SAID
+    hits = [
+        RetrievalHit(node_id=node_id, score=1, title="A", excerpt=text, text=text)
+        for node_id, text in texts.items()
+    ]
+    reply = f"{_SAID} [[src:pdf/a]][[chk:pdf/b:0001]]."
+    said = GenerateFlow._cite_right_passages(reply, hits, QueryTrace(query="q"))
+    assert said == f"{_SAID} [[chk:pdf/b:0002]][[src:pdf/a]]."

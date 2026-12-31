@@ -982,8 +982,9 @@ Rules:
             else:
                 space = run.group(0)[: run.group(0).index("[")]
                 author = written_in(ids[better])
-                kept = [ids[p] for p in sorted(cited) if written_in(ids[p]) != author]
-                moved = "".join(f"[[{node_id}]]" for node_id in [ids[better], *kept])
+                known = {name for place in cited for name in (ids[place], source_of(ids[place]))}
+                kept = [one for one in cited_ids if one in known and written_in(one) != author]
+                moved = "".join(f"[[{one}]]" for one in dict.fromkeys([ids[better], *kept]))
                 parts.append(f"{before}{space}{moved}")
                 named = ", ".join(ids[place] for place in sorted(cited)) or "no passage"
                 cls._append_warning(trace, f"citation moved: {named} -> {ids[better]}")

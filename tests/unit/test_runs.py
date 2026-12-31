@@ -318,7 +318,9 @@ def test_two_values_of_one_condition_stand_together_however_they_are_given() -> 
         ("top1", (0.76, 76.1), True),
         ("mAP50", (0.6, 61), True),
         ("mAP", (0.6, 61), True),
+        ("test.map", (0.6, 61), True),
         ("map_size", (0.5, 20), False),
+        ("map_accuracy_m", (0.05, 1.2), False),
         ("position_accuracy_mm", (0.5, 12), False),
         ("success_reward", (0.5, 10), False),
         ("score_threshold", (0.5, 50), False),
@@ -364,6 +366,9 @@ def test_two_scales_are_seen_in_all_that_is_shown() -> None:
     two = ["src:experiment/r0", "src:experiment/r1"]
     for query in (RunQuery(show=["score"]), RunQuery(runs=two), RunQuery(kind="compare", runs=two)):
         assert [scales.field for scales in runs.compare(query).scales] == ["score"]
+    # Nothing is compared or shown: no value to go by, or only a count.
+    for query in (RunQuery(kind="best"), RunQuery(kind="count", show=["score"])):
+        assert not runs.compare(query).scales
     [scales] = runs.compare(RunQuery(kind="best", measure="score")).scales
     assert names(scales.of_hundred) == ["B"]  # the failed one is not compared
 
@@ -382,6 +387,40 @@ def test_a_kept_query_finds_a_value_by_the_name_it_had() -> None:
     assert names(make_runs(*before).compare(found.query).best) == ["B"]
     gone = RunQuery(kind="best", measure="nothing")
     assert make_runs(*before).compare(gone).query.measure == "nothing"
+
+
+def test_a_value_in_no_group_is_what_was_measured() -> None:
+    runs = make_runs(
+        run("Bare") | {"score": 0.99}, run("M", 0.86), run("S", config={"score": "x"}, results={"score": 0.1})
+    )  # fmt: skip
+    found = runs.compare(RunQuery(kind="best", measure="score", order="highest"))
+    assert (names(found.rows), names(found.best)) == (["Bare", "M", "S"], ["Bare"])
+    assert set(runs.fields) - {"name", "status"} == {"score", "config.score"}
+
+
+def test_flat_settings_are_one_value_with_grouped_ones() -> None:
+    runs = make_runs({"name": "A", "epochs": 10}, {"name": "B", "config": {"epochs": 20}})
+    assert len(runs.compare(RunQuery(kind="average", measure="epochs")).rows) == 2
+
+
+@pytest.mark.parametrize(
+    ("kept", "files"),
+    [
+        # A setting that has the only name left is not the loss that was asked for, nor the reverse.
+        ("metrics.loss", [{"config": {"loss": 0.7}}, {"config": {"loss": 0.5}}]),
+        ("config.epochs", [{"results": {"epochs": 12}}, {"results": {"epochs": 10}}]),
+        # It can be either, so it is neither.
+        (
+            "epochs",
+            [{"config": {"epochs": 50}}, {"config": {"epochs": 9}, "results": {"epochs": 7}}],
+        ),
+    ],
+)
+def test_a_kept_name_is_never_read_as_another_value(kept: str, files: list[dict]) -> None:
+    runs = make_runs(*({"name": f"R{at}", **data} for at, data in enumerate(files)))
+    assert runs.compare(RunQuery(kind="average", measure=kept)).rows == []
+    where = [Condition(field=kept, op=">=", value="0")]
+    assert runs.compare(RunQuery(where=where)).rows == []
 
 
 def test_nothing_is_said_of_files_that_were_not_chosen() -> None:
