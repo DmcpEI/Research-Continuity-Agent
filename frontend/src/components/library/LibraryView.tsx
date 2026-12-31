@@ -20,6 +20,8 @@ import { forgetSpot } from '../viewer/readingPlace';
 import { paperWorkKey } from '../paper/paperWork';
 import { UnsavedNotes } from '../paper/UnsavedNotes';
 import { forgetNotes, hasDraft, useUnsavedNotes } from '../paper/useNotes';
+import { LookUpAll } from '../references/LookUpAll';
+import { numberKey } from '../references/reference';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { DEMO_PAPERS } from './demoPapers';
 import { labelOf, useLabels } from '../../hooks/useLabels';
@@ -272,6 +274,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
       forgetSpot(source.id);
       queryClient.removeQueries({ queryKey: paperWorkKey(source.id) });
       queryClient.removeQueries({ queryKey: highlightsKey(source.id) });
+      queryClient.removeQueries({ queryKey: numberKey(source.id) });
       queryClient.removeQueries({ queryKey: noteTextKey(source.id) });
       queryClient.removeQueries({ queryKey: versionsKey(source.id) });
       setMessage(`Removed “${sourceTitle(source)}”.`);
@@ -311,7 +314,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
   const wanted = filter.trim().toLowerCase();
   const byKind = useMemo(() => {
     const matching = sources.filter(
-      (source) => sourceTitle(source).toLowerCase().includes(wanted) || source.id.toLowerCase().includes(wanted),
+      (source) => [sourceTitle(source), source.id, ...(source.reference?.authors ?? []), source.reference?.year ?? ''].some((text) => text.toLowerCase().includes(wanted)),
     );
     return (of: SourceKind) => matching.filter((source) => kindOf(source) === of);
   }, [sources, wanted]);
@@ -490,6 +493,9 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
             <input onChange={(event) => setFilter(event.target.value)} type="search" value={filter} />
           </label>
         </div>
+
+        {/* Always mounted: a look-up goes on while something else is listed. */}
+        <LookUpAll onOpen={handleOpen} papers={kind === 'paper' ? listed : []} />
 
         <div className="library-list" ref={list}>
           <UnsavedNotes notes={unsavedNotes} titleOf={titleOf} />

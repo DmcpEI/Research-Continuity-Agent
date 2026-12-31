@@ -1,4 +1,4 @@
-import type { ApiLinked, ApiNotebookItem, ApiOutline } from '../../api/client';
+import type { ApiLinked, ApiNotebookItem, ApiOutline, ApiReference } from '../../api/client';
 import { DEFAULT_LABELS } from '../../hooks/useLabels';
 import { readMarkdown } from '../notebook/readMarkdown';
 import { fileNameOf, type OutlineTexts, together, toOutlineFile, withoutHeadings } from './outlineFile';
@@ -8,6 +8,7 @@ const HIGHLIGHT = { id: 'highlight:h1', kind: 'highlight', ...BAGS, text: 'It op
 const NOTE = { id: 'file:src:note/w1', kind: 'note', sources: ['src:note/w1'], titles: ['Week 1'], text: 'a part', at: null, tags: [] } as ApiNotebookItem;
 const DECISION = { id: 'entry:d', kind: 'decision', ...BAGS, title: 'Use 512 px', text: 'Why.', status: 'done', at: null, tags: [], rests_on: [] } as unknown as ApiNotebookItem;
 const linked = (item: ApiNotebookItem, extra: Partial<ApiLinked> = {}): ApiLinked => ({ ...(item as unknown as ApiLinked), text: item.title ?? item.text, ...extra });
+const REFERENCE: ApiReference = { type: 'misc', title: '', authors: [], year: '', venue: '', volume: '', number: '', pages: '', publisher: '', doi: '', arxiv: '', url: '', key: '' };
 const RUN = { id: 'source:src:experiment/r', kind: 'experiment', text: '', sources: ['src:experiment/r'], titles: ['Run 1'] } as ApiLinked;
 const PAPER = { id: 'source:src:pdf/arms', kind: 'paper', text: '', sources: ['src:pdf/arms'], titles: ['Arms'] } as ApiLinked;
 
@@ -24,6 +25,7 @@ const texts: OutlineTexts = {
   items: new Map([HIGHLIGHT, NOTE, DECISION].map((item) => [item.id, item])),
   texts: { 'src:note/w1': '# Week 1\n\nIt slipped.\n\n## Next\nRubber[^1].\n\n[^1]: Soft.', 'src:experiment/r': 'seed: 1\n# lr' },
   labels: DEFAULT_LABELS,
+  referenceOf: () => null,
 };
 
 describe('An outline as a file (step 72c)', () => {
@@ -47,6 +49,44 @@ describe('An outline as a file (step 72c)', () => {
     expect(file).toContain('\\begin{quote}\nIt opened 16 of 30 bags.\n\\end{quote}\n\nBags \\& boxes, p. 6');
     expect(file).toContain('Rubber\\footnote{Soft.}.');
     expect(file).toContain('\\mbox{}\\# lr');
+  });
+
+  it('cites by authors and year, and by the key in LaTeX (step 74a)', () => {
+    const bags = { ...REFERENCE, authors: ['Chen, Ann', 'Li, Bo', 'Wu, Cy'], year: '2022', arxiv: '2210.17217', key: 'chen2022_bags' };
+    const known: OutlineTexts = { ...texts, referenceOf: (id) => (id === 'src:pdf/bags' ? bags : null) };
+    const answer = { id: 'answer:a', kind: 'answer', sources: ['src:pdf/bags'], titles: ['Bags & boxes'], question: 'How many?', text: 'Sixteen.', at: null, tags: [], saved: { question: { id: 'q', role: 'user', content: 'How many?' }, answer: { id: 'a', role: 'assistant', content: 'Sixteen [[chk:pdf/bags:0001]].', citations: [{ source_id: 'chk:pdf/bags:0001', title: 'Bags & boxes', passages: [{ node_id: 'chk:pdf/bags:0001', text: 'It opened 16.', text_sha256: 'a'.repeat(64), page_start: 6, page_end: 6 }] }] } } } as unknown as ApiNotebookItem;
+    known.items = new Map([...texts.items, [answer.id, answer]]);
+    const whole = outline(linked(HIGHLIGHT), linked(answer), PAPER, { ...PAPER, ...BAGS, id: 'source:src:pdf/bags' });
+    const markdown = toOutlineFile(whole, known, 'markdown');
+    expect(markdown).toContain('> It opened 16 of 30 bags.\n\nChen et al., 2022, p. 6\n\nMy note:');
+    expect(markdown).toContain('\\[1\\] Chen et al., 2022, p. 6');
+    expect(markdown).toContain('Paper: Bags & boxes (Chen et al., 2022)');
+    expect(markdown).toContain('Paper: Arms\n');
+    expect(markdown).toMatch(/## Sources\n\n- Arms\n- Chen, A\., Li, B\., & Wu, C\. \(2022\)\. Bags & boxes\. arXiv:2210\.17217\. <https:\/\/arxiv\.org\/abs\/2210\.17217>\n$/);
+
+    const latex = toOutlineFile(whole, known, 'latex');
+    expect(latex).toContain('\\end{quote}\n\n\\cite[p.~6]{chen2022_bags}');
+    expect(latex).toContain('[1] \\cite[p.~6]{chen2022_bags}');
+    expect(latex).toContain('Paper: Bags \\& boxes (\\cite{chen2022_bags})');
+    expect(latex).toContain('\\section{Sources}\n\n\\begin{itemize}\n\\item {}Arms\n\\end{itemize}');
+    expect(latex).toMatch(/\\bibitem\{chen2022_bags\} Chen, A\..*\\href\{https:\/\/arxiv\.org\/abs\/2210\.17217\}.*\n\\end\{thebibliography\}/);
+  });
+
+  it('cites what an entry rests on, and lists it (step 74a)', () => {
+    const bags = { ...REFERENCE, authors: ['Chen, Ann'], year: '2022', key: 'chen2022bags' };
+    const decision = { ...DECISION, sources: [], titles: [], rests_on: [linked(HIGHLIGHT)] } as unknown as ApiNotebookItem;
+    const known: OutlineTexts = { ...texts, items: new Map([[decision.id, decision]]), referenceOf: (id) => (id === 'src:pdf/bags' ? bags : null) };
+    const whole = outline({ id: decision.id, kind: 'decision', text: 'Use 512 px', sources: [], titles: [] });
+    expect(toOutlineFile(whole, known, 'markdown')).toContain('“It opened 16 of 30 bags.” (Chen, 2022, p. 6)');
+    const latex = toOutlineFile(whole, known, 'latex');
+    expect(latex).toContain('(\\cite[p.~6]{chen2022bags})');
+    expect(latex).toContain('\\bibitem{chen2022bags}');
+  });
+
+  it('tells two papers of the same authors and year apart', () => {
+    const file = toOutlineFile(outline(linked(HIGHLIGHT), PAPER), { ...texts, referenceOf: (id) => ({ ...REFERENCE, authors: ['Chen, A.'], year: '2022', key: id }) }, 'markdown');
+    expect(file).toContain('Chen, 2022, Bags & boxes, p. 6');
+    expect(file).toContain('Paper: Arms (Chen, 2022, Arms)');
   });
 
   it('keeps the last words of what is gone, and says so', () => {

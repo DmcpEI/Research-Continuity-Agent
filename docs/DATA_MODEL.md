@@ -153,7 +153,8 @@ CREATE TABLE paper_work (                    -- what the user keeps about a pape
     reading_status  TEXT NOT NULL DEFAULT '', -- '' or labels.id (to_read, reading, read, or the user's own)
     notes           TEXT NOT NULL DEFAULT '',
     summary         TEXT,                    -- JSON: fields with their statements and cited passages, model, created_at
-    notes_at        TEXT                     -- when the notes were last saved; empty for those from before step 72a
+    notes_at        TEXT,                    -- when the notes were last saved; empty for those from before step 72a
+    reference       TEXT                     -- JSON: type, title, authors, year, venue, ... and key (step 74a, rca/contracts/reference.py); null when nothing is known
 );
 
 CREATE TABLE highlights (                    -- words the user marked in a paper (step 66a-2)

@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from rca.contracts.nodes import Edge, Node
+from rca.contracts.reference import Reference, new_key
 from rca.contracts.revisions import SourceRevision
 from rca.retrieval.terms import is_identifier, query_terms
 from rca.store import labels
@@ -41,6 +42,14 @@ STOPWORDS = {
     "which",
     "with",
 }
+
+
+class ReferenceChangedError(RuntimeError):
+    """The details of a reference were changed elsewhere since they were shown."""
+
+
+class KeyTakenError(ValueError):
+    """Another paper has this citation key."""
 
 
 class NotesChangedError(RuntimeError):
@@ -91,6 +100,7 @@ class GraphStore:
         ("entries", "updated_at", "TEXT"),
         ("entries", "label", "TEXT NOT NULL DEFAULT ''"),  # step 66a-3
         ("labels", "text", "TEXT NOT NULL DEFAULT ''"),  # step 72d
+        ("paper_work", "reference", "TEXT"),  # step 74a
     )
     _FTS_OBJECTS = ("nodes_fts", "nodes_ai", "nodes_ad", "nodes_au")
 
@@ -470,6 +480,7 @@ class GraphStore:
                         WHERE r.revision_id = json_extract(n.metadata, '$.current_revision_id')
                     ) AS revision_committed,
                     w.reading_status,
+                    w.reference,
                     -- Not the notes: they can be long, and the list only says that there are some.
                     trim(w.notes, char(9, 10, 11, 12, 13, 32)) <> '' AS has_notes,
                     (
@@ -506,6 +517,7 @@ class GraphStore:
                     "reading_status": row["reading_status"] or "",
                     "has_notes": bool(row["has_notes"]),
                     "highlight_count": row["highlight_count"],
+                    "reference": json.loads(row["reference"]) if row["reference"] else None,
                 }
             )
         return summaries
@@ -791,6 +803,61 @@ class GraphStore:
                 (*values.values(), source_id),
             )
         return kept.rowcount > 0
+
+    def reference(self, source_id: str) -> dict[str, Any] | None:
+        """The details that a reference to a paper needs, or None when none are kept."""
+        with self.connect() as connection:
+            return self._reference(connection, source_id)
+
+    @staticmethod
+    def _reference(connection: sqlite3.Connection, source_id: str) -> dict[str, Any] | None:
+        row = connection.execute(
+            "SELECT reference FROM paper_work WHERE source_id = ?", (source_id,)
+        ).fetchone()
+        return json.loads(row["reference"]) if row and row["reference"] else None
+
+    def keep_reference(
+        self, source_id: str, new: Reference, *, before: Reference | None
+    ) -> dict[str, Any] | None:
+        """Keep these details in place of `before`, and give them as they are kept: with a key, which
+        stays when they change. None when they are empty: then nothing is kept. KeyError when the
+        paper is gone, KeyTakenError when the key is that of another one, and ReferenceChangedError
+        when what is kept is neither `before` nor the new ones already."""
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            query = "SELECT title FROM nodes WHERE id = ? AND kind = 'paper'"
+            paper = connection.execute(query, (source_id,)).fetchone()
+            if paper is None:
+                raise KeyError(source_id)
+            now = self._reference(connection, source_id)
+            key = new.key or (now or {}).get("key", "")
+            wanted = new.model_copy(update={"key": key})
+            # As this version writes it, so one more field some day is not a change of the user.
+            if now is not None and Reference(**now).model_dump() not in (
+                wanted.model_dump(),
+                before.model_dump() if before else None,
+            ):
+                raise ReferenceChangedError(source_id)
+            others = {
+                row["key"].lower(): row["title"]
+                for row in connection.execute(
+                    "SELECT json_extract(w.reference, '$.key') AS key, n.title FROM paper_work AS w "
+                    "JOIN nodes AS n ON n.id = w.source_id "
+                    "WHERE w.reference IS NOT NULL AND w.source_id <> ?",
+                    (source_id,),
+                )
+            }
+            if key.lower() in others:
+                raise KeyTakenError(f"“{key}” is the key of “{others[key.lower()]}”.")
+            if not key:
+                wanted.key = new_key(new, paper["title"], others)
+            kept = None if new.is_empty() else wanted.model_dump()
+            connection.execute(
+                "INSERT INTO paper_work (source_id, reference) VALUES (?, ?) "
+                "ON CONFLICT (source_id) DO UPDATE SET reference = excluded.reference",
+                (source_id, json.dumps(kept, ensure_ascii=False) if kept else None),
+            )
+        return kept
 
     def highlights(self, source_id: str) -> list[dict[str, Any]]:
         """The words marked in a paper, as they were kept."""

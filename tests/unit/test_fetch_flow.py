@@ -2,7 +2,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from rca.flows.fetch_flow import FetchError, fetch_paper, parse_identifier
+from rca.flows import fetch_flow
+from rca.flows.fetch_flow import FetchError, fetch_paper, http_get, parse_identifier
 
 NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 PDF = b"%PDF-1.7 paper bytes"
@@ -230,8 +231,39 @@ def test_only_http_links_are_ever_opened(bad_url):
     assert bad_url not in web.asked
 
 
+def test_arxiv_is_left_in_peace_between_two_questions(monkeypatch):
+    clock, waited = [100.0], []
+
+    def sleep(seconds: float) -> None:
+        waited.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(fetch_flow.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(fetch_flow.time, "sleep", sleep)
+    monkeypatch.setattr(fetch_flow, "_read", lambda *_: b"")
+    monkeypatch.setattr(fetch_flow, "_arxiv_asked", 0.0)
+    http_get(API)
+    clock[0] += 1
+    http_get("https://doi.org/10.1234/x")  # waits for nobody
+    http_get(OAI_URL)
+    assert waited == [0.0, 2.0]
+
+
+@pytest.mark.parametrize("encoding", ["utf-7", "hex", "no"])
+def test_a_feed_in_an_unknown_encoding_is_said_to_be_none(encoding):
+    web = _arxiv_web(**{API: f'<?xml version="1.0" encoding="{encoding}"?><feed/>'})
+    with pytest.raises(FetchError, match="not a feed") as error:
+        fetch_paper("2501.10868", get=web, now=NOW)
+    assert error.value.status == 502
+
+
+def test_a_record_too_deep_to_read_is_said_to_be_none():
+    with pytest.raises(FetchError, match="not JSON") as error:
+        fetch_paper("10.1234/x", get=lambda url: b"[" * 200_000, now=NOW)
+    assert error.value.status == 502
+
+
 def test_http_get_refuses_other_schemes(tmp_path):
-    from rca.flows.fetch_flow import http_get
 
     secret = tmp_path / "secret.pdf"
     secret.write_bytes(b"%PDF-1.4 local secret")

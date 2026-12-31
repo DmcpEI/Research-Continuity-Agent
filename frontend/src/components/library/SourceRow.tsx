@@ -2,6 +2,7 @@ import { Icon } from '../Icon';
 import type { ApiSourceSummary } from '../../api/client';
 import { labelOf, useLabels } from '../../hooks/useLabels';
 import { displayTitle } from '../chat/suggestions';
+import { shortCitation } from '../references/reference';
 
 type SourceRowProps = {
   source: ApiSourceSummary;
@@ -36,6 +37,7 @@ export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFil
         >
           {title}
         </button>
+        {shortCitation(source.reference) ? <p className="library-by">{shortCitation(source.reference)}</p> : null}
         {source.file_missing ? (
           <p className="library-warning">
             The PDF is not where RCA read it. Answers still use its text.{' '}

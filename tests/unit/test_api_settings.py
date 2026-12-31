@@ -18,6 +18,7 @@ from rca.agent.tools import ToolRegistry
 from rca.api import main
 from rca.config.saved import SavedSettings
 from rca.config.settings import Settings
+from rca.contracts.reference import Reference
 from rca.flows.fetch_flow import FetchedPaper
 from tests.pdf_fixtures import make_pdf
 
@@ -81,7 +82,12 @@ class App:
         self.tools = ToolRegistry(self.settings, lambda query, limit: "", FakeServers())
         self.agent = AgentLoop(self.settings, registry=self.tools)
         self.client = TestClient(
-            main.create_app(self.settings, agent_loop=self.agent, paper_fetcher=fetched)
+            main.create_app(
+                self.settings,
+                agent_loop=self.agent,
+                paper_fetcher=fetched,
+                reference_finder=lambda _identifier: Reference(),
+            )
         )
 
     def read(self) -> dict:

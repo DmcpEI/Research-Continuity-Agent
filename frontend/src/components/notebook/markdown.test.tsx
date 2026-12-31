@@ -1,10 +1,11 @@
 import { render } from '@testing-library/react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { ApiNotebookItem } from '../../api/client';
+import type { ApiNotebookItem, ApiReference } from '../../api/client';
 import { toDay } from '../paper/paperWork';
 import { closed, experimentsOf, toMarkdown } from './markdown';
 
+const REFERENCE = { type: 'misc', title: '', venue: '', volume: '', number: '', pages: '', publisher: '', doi: '', arxiv: '', url: '', key: 'a' } as const;
 const highlight = (text: string, extra: Partial<ApiNotebookItem> = {}): ApiNotebookItem => ({
   id: `highlight:${text}`,
   kind: 'highlight',
@@ -170,6 +171,9 @@ describe('The notebook as a Markdown file', () => {
       'Result: “We won 9 * 3 of _ten_.” (Bag All You Need, p. 3, no longer in RCA)',
       'Question: Which size?',
     ]);
+    const cited = toMarkdown([decision], {}, 'About.', undefined, (): ApiReference => ({ ...REFERENCE, authors: ['Chen, Ann'], year: '2022' }));
+    expect(cited).toContain('(Chen, 2022, p. 3, no longer in RCA)');
+    expect(cited).toMatch(/## References\n\n- Chen, A\. \(2022\)\. Bag All You Need\./);
     expect(page.textContent).toContain(`Decided, written down on ${toDay('2026-12-27T10:00:00+00:00')}. Tags: Chapter 3`);
     expect(quotes(page)).toEqual(['quoted']);
   });

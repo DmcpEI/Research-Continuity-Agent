@@ -128,8 +128,29 @@ export type ApiSourceSummary = {
   reading_status?: string;
   has_notes?: boolean;
   highlight_count?: number;
+  // What a reference to a paper needs (step 74a); null when nothing is kept, absent from older servers.
+  reference?: ApiReference | null;
   // A note whose file is RCA's own: it can be written in here (step 72d).
   can_be_edited?: boolean;
+};
+
+/** The details of a paper; "" for what is not known. */
+export type ApiReference = {
+  type: 'article' | 'inproceedings' | 'book' | 'incollection' | 'thesis' | 'report' | 'misc';
+  title: string;
+  /** "Family, Given"; without a comma or in braces, the name of an institution. */
+  authors: string[];
+  year: string;
+  venue: string;
+  volume: string;
+  number: string;
+  pages: string;
+  publisher: string;
+  doi: string;
+  arxiv: string;
+  url: string;
+  /** What BibTeX and \cite name it by. */
+  key: string;
 };
 
 export type LabelList = 'highlight' | 'reading' | 'question' | 'idea' | 'decision' | 'template';
@@ -290,6 +311,12 @@ async function parseJson<T>(response: Response): Promise<T> {
       const parsed: unknown = JSON.parse(text);
       if (parsed && typeof parsed === 'object' && typeof (parsed as { detail?: unknown }).detail === 'string') {
         detail = (parsed as { detail: string }).detail;
+      } else {
+        // What the server says of a field that it does not take.
+        const wrong = (parsed as { detail?: { loc?: unknown[]; msg?: unknown }[] } | null)?.detail;
+        if (Array.isArray(wrong) && wrong.every((one) => typeof one?.msg === 'string')) {
+          detail = wrong.map(({ loc = [], msg }) => `${loc.slice(1).filter((part) => typeof part === 'string').pop() ?? 'request'}: ${msg}`).join('. ');
+        }
       }
     } catch {
       // Not JSON: keep the raw text.
@@ -856,6 +883,36 @@ export type ApiFetchResult = ApiIngestResult & {
 };
 
 // Fetches an open-access paper by arXiv ID or DOI and ingests it like an upload.
+/** What is kept, and the arXiv ID or DOI that stands on the paper, or "". */
+export async function getReference(sourceId: string): Promise<{ reference: ApiReference | null; identifier: string }> {
+  return parseJson(await fetch(`/api/references/${sourceId}`));
+}
+
+/** Asks arXiv or doi.org by the number alone. Kept when it `mayKeep` it, the title fits and nothing was kept yet. */
+export async function lookUpReference(
+  sourceId: string,
+  identifier: string,
+  mayKeep = true,
+): Promise<{ found: ApiReference; fits: boolean; is_kept: boolean }> {
+  return parseJson(
+    await fetch('/api/references/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source_id: sourceId, identifier, may_keep: mayKeep }),
+    }),
+  );
+}
+
+/** `before`: what was shown. When something else is kept by now, it stays (409). */
+export async function keepReference(sourceId: string, reference: ApiReference, before: ApiReference | null): Promise<ApiReference | null> {
+  const response = await fetch(`/api/references/${sourceId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reference, before }),
+  });
+  return (await parseJson<{ reference: ApiReference | null }>(response)).reference;
+}
+
 export async function fetchPaper(identifier: string): Promise<ApiFetchResult> {
   const response = await fetch('/api/sources/fetch', {
     method: 'POST',

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from rca.agent.contracts import AgentResult, AgentTrace
 from rca.api.main import create_app
 from rca.config.settings import Settings
+from rca.contracts.reference import Reference
 from rca.flows.fetch_flow import FetchedPaper
 from rca.flows.generate_flow import GeneratedAnswer
 from rca.flows.ingest_flow import IngestResult
@@ -88,6 +89,7 @@ def _client(tmp_path: Path, timeline: _Timeline) -> TestClient:
             agent_loop=timeline,
             ingest_flow=timeline,
             paper_fetcher=lambda _identifier: fetched,
+            reference_finder=lambda _identifier: Reference(),
         )
     )
 

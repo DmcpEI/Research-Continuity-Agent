@@ -12,6 +12,7 @@ import { EntryDialog } from '../entries/EntryDialog';
 import { Icon } from '../Icon';
 import { Outlines } from '../outline/Outlines';
 import { toDay } from '../paper/paperWork';
+import { referencesIn } from '../references/reference';
 import { highlightsKey } from '../viewer/highlights';
 import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
@@ -216,7 +217,7 @@ export function NotebookView({ isOpen, itemId, outlineId = null, onOpenPaper }: 
       const about = `Exported from RCA on ${toDay(new Date())}: ${count(asked)}${narrowed.length > 0 ? `, only ${narrowed.join(', ')}` : ''}${evidence.evidence && items.some(({ rests_on: restsOn }) => restsOn?.length) ? `, with what ${asked === 1 ? 'it rests' : 'they rest'} on` : ''}.`;
       const now = new Date();
       const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
-      download(new Blob([toMarkdown(items, texts, about, labels)], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
+      download(new Blob([toMarkdown(items, texts, about, labels, referencesIn(queryClient))], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
     },
   });
   const makeExport = (only?: string) => {

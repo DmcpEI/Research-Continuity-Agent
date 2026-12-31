@@ -1,4 +1,4 @@
-import type { ApiLabels, ApiLinked, ApiNotebookItem, EntryKind } from '../../api/client';
+import type { ApiLabels, ApiLinked, ApiNotebookItem, ApiReference, EntryKind } from '../../api/client';
 import type { Message } from '../../hooks/useChat';
 import { DEFAULT_LABELS, labelOf } from '../../hooks/useLabels';
 import { toMessages } from '../../hooks/savedConversations';
@@ -6,6 +6,7 @@ import { citeText, MARKER_TOKEN, ownLabel, pagesLabel } from '../chat/citations'
 import { displayTitle } from '../chat/suggestions';
 import { type Entry, isEntry, linkKind, statusName } from '../entries/entries';
 import { toDay } from '../paper/paperWork';
+import { fullText, type ReferenceOf, shortCitation } from '../references/reference';
 import { edited, everyNode, placeOf, readMarkdown } from './readMarkdown';
 
 /** The question and the answer of a saved one; they were kept by some version of this app. */
@@ -75,7 +76,38 @@ function highlightText(item: ApiNotebookItem, labels: ApiLabels): string[] {
   return [asQuote(item.text), `${facts}. ${tagsOf(item)}`.trim(), item.note?.trim() ? `My note:\n\n${closed(item.note)}` : ''];
 }
 
-export function answerText(item: ApiNotebookItem): string[] {
+/** A source of a text in the words of its file, with the page. */
+export type Cite = (sourceId: string, title: string, page?: string | null) => string;
+
+/** The whole reference as Markdown; the title when the details are not known. */
+export const referenceText = (reference: ApiReference | null | undefined, title: string) => asWords(fullText(reference, title));
+
+type Named = { sources: string[]; titles: string[]; rests_on?: ApiLinked[] };
+
+/** The papers of these things, and of what they rest on, each once, by title. */
+export function papersOf(things: Named[]): { id: string; title: string }[] {
+  const papers = new Map<string, string>();
+  for (const { sources, titles } of things.flatMap((thing) => [thing, ...(thing.rests_on ?? [])])) {
+    sources.forEach((id, index) => id.startsWith('src:pdf/') && titles[index] && papers.set(id, displayTitle(titles[index])));
+  }
+  return [...papers].map(([id, title]) => ({ id, title })).sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** Papers as they are named in a file that ends with their list: by authors and year, or by title. */
+export function citeShort(papers: { id: string }[], referenceOf: ReferenceOf): Cite {
+  const names = papers.map(({ id }) => shortCitation(referenceOf(id)));
+  return (id, title, page) => {
+    const name = shortCitation(referenceOf(id));
+    // Two papers of the same authors and year are told apart by their titles.
+    const isClear = name && names.filter((other) => other === name).length === 1;
+    return factsOf([asWords(name), isClear ? '' : asWords(title), page]);
+  };
+}
+
+export const listOf = (papers: { id: string; title: string }[], referenceOf: ReferenceOf) =>
+  [...new Set(papers.map(({ id, title }) => `- ${referenceText(referenceOf(id), title)}`))].sort((a, b) => a.localeCompare(b)).join('\n');
+
+export function answerText(item: ApiNotebookItem, cite: Cite): string[] {
   const { answer } = toSaved(item);
   const cited = citeText(answer?.content ?? item.text, answer?.citations ?? []);
   const facts = factsOf([
@@ -87,10 +119,10 @@ export function answerText(item: ApiNotebookItem): string[] {
     item.about ? `About these words:\n\n${asQuote(item.about)}` : '',
     closed(cited.text.replace(MARKER_TOKEN, (_, index: string) => `\\[${cited.markers[Number(index)].note.number}\\]`)),
     `${facts ? `${facts.replace(', on ', ' on ')}. ` : ''}${tagsOf(item)}`.trim(),
-    ...cited.notes.flatMap(({ number, title, passage }) => {
+    ...cited.notes.flatMap(({ number, sourceId, title, passage }) => {
       const own = passage ? ownLabel(passage) : ''; // not to be read as the paper's words
       return [
-        `\\[${number}\\] ${factsOf([`${own ? `${own}: ` : ''}${asWords(title)}`, pagesLabel(passage)])}`,
+        `\\[${number}\\] ${own ? `${own}: ` : ''}${cite(sourceId, title, pagesLabel(passage))}`,
         passage ? asQuote(passage.text) : '',
         passage?.note?.trim() ? `My note:\n\n${closed(passage.note)}` : '',
       ];
@@ -98,15 +130,17 @@ export function answerText(item: ApiNotebookItem): string[] {
   ];
 }
 
-export function linkText(linked: ApiLinked, labels: ApiLabels): string {
-  const { text, titles, page, gone } = linked;
+export function linkText(linked: ApiLinked, labels: ApiLabels, cite: Cite): string {
+  const { text, sources, titles, page, gone } = linked;
   const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
-  const where = factsOf([text ? from && asWords(from) : '', page ? `p. ${page}` : '', gone && 'no longer in RCA']);
+  const source = titles.length > 1 ? from : from && cite(sources[0] ?? '', from, page ? `p. ${page}` : null);
+  // A paper is named by its title already.
+  const where = factsOf([text || source !== asWords(from) ? source : '', gone && 'no longer in RCA']);
   const words = linked.kind === 'highlight' ? `“${text.trim()}”` : text.trim() || from;
   return `- ${asWords(linkKind(labels, linked))}: ${asWords(words)}${where ? ` (${where})` : ''}`;
 }
 
-export function entryText(item: Entry, labels: ApiLabels): string[] {
+export function entryText(item: Entry, labels: ApiLabels, cite: Cite): string[] {
   const { title, text, at, rests_on: restsOn = [] } = item;
   return [
     `### ${asWords(title)}`,
@@ -114,7 +148,7 @@ export function entryText(item: Entry, labels: ApiLabels): string[] {
     closed(text),
     restsOn.length > 0 ? `Rests on:
 
-${restsOn.map((linked) => linkText(linked, labels)).join('\n')}` : '',
+${restsOn.map((linked) => linkText(linked, labels, cite)).join('\n')}` : '',
   ];
 }
 
@@ -138,12 +172,14 @@ ${fence}`;
 
 /** Everything given, as one Markdown file: what was decided and asked, by paper, then the answers. `texts`: of notes that were
  * added as files, by their source, because the list has only a part of each; and of experiments to give in full. */
-export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string, labels = DEFAULT_LABELS): string {
+export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string, labels = DEFAULT_LABELS, referenceOf: ReferenceOf = () => null): string {
   const parts = ['# Research notebook', asWords(about)];
   const papers = new Map<string, ApiNotebookItem[]>();
+  const named = papersOf(items);
+  const cite = citeShort(named, referenceOf);
   for (const [kind, heading] of ENTRY_PARTS) {
     const own = items.filter(isEntry).filter((item) => item.kind === kind);
-    parts.push(...(own.length > 0 ? [`## ${heading}`, ...own.flatMap((item) => entryText(item, labels))] : []));
+    parts.push(...(own.length > 0 ? [`## ${heading}`, ...own.flatMap((item) => entryText(item, labels, cite))] : []));
   }
   for (const item of items.filter((one) => one.kind !== 'answer' && !isEntry(one))) {
     papers.set(item.sources[0], [...(papers.get(item.sources[0]) ?? []), item]);
@@ -165,7 +201,11 @@ export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, strin
   }
   const answers = items.filter(({ kind }) => kind === 'answer');
   if (answers.length > 0) {
-    parts.push('## Saved answers', ...answers.flatMap(answerText));
+    parts.push('## Saved answers', ...answers.flatMap((item) => answerText(item, cite)));
+  }
+  const known = named.filter(({ id }) => referenceOf(id));
+  if (known.length > 0) {
+    parts.push('## References', listOf(known, referenceOf));
   }
   return `${parts.filter(Boolean).join('\n\n')}\n`;
 }

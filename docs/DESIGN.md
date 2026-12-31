@@ -205,6 +205,8 @@ What it finds shows the words around the first match under the name, and opens a
   it is to say, then its things as on an entry. "Add" and "Write" stand under each section; the rest is behind "More", and the buttons of a
   line show when it is pointed at or reached. What is not there to be pointed at (touch) always shows them.
 - Everything that can be dragged can also be moved by a button, and the focus goes along. A title is a field that looks like the title.
+- The reference of a paper is one paragraph that reads as it will be pasted, with its buttons under it (step 74a). Its form opens in its place, not in a
+  dialog: the paper stays in view to copy from. A record that does not fit is told in words above the filled form, and only Save keeps it.
 - An entry is written in a dialog over the page, so that no search or filter can take the form away. Escape asks when something was written.
   Shown alone (`/notebook?item=`), an entry is open and the filters are away; "Show all" leads back to the list as it was.
 

@@ -114,6 +114,11 @@ describe('LaTeX from Markdown (step 72c)', () => {
     expect(toLatex('One[^1] two[^1].\n\n[^1]: Note[^1].\n\n[^2]: Not cited.')).toBe('One\\footnote{Note.} two.\n\nNot cited.');
   });
 
+  it('cites by a key, whatever stands beside it (step 74a)', () => {
+    expect(toLatex('a [p. 3](cite:chen_2022:b) [](cite:k) [pp. 3–4 [a]](cite:k)')).toBe('a \\cite[p.~3]{chen_2022:b} \\cite{k} \\cite[{pp.~3\\textendash{}4 [a]}]{k}');
+    expect(toLatex('[a](cite:k}x) [b](cite:)')).toBe('a b');
+  });
+
   it('gives each row of a table the same cells', () => {
     expect(toLatex('| a | b |\n|---|---|\n| 1 |\n| [2] | 3 |')).toBe(
       '\\noindent\\begin{tabular}{*{2}{p{0.450\\linewidth}}}\n\\textbf{a} & \\textbf{b} \\\\ \\hline\n{}1 & {} \\\\\n{}[2] & {}3 \\\\\n\\end{tabular}',

@@ -140,6 +140,11 @@ export function toLatex(markdown: string): string {
   const blocks = ({ children }: Parents, nested: number): string => (children as RootContent[]).map((node) => render(node, nested)).filter(Boolean).join('\n\n');
   const link = (node: Parents, url: string | undefined, nested: number) => {
     const text = inline(node, nested);
+    const key = /^cite:([\w:.+/-]+)$/.exec(url ?? '')?.[1];
+    if (key) {
+      const pages = text.replace(/\. /g, '.~');
+      return `\\cite${pages ? `[${pages.includes(']') ? `{${pages}}` : pages}]` : ''}{${key}}`;
+    }
     if (!url || !/^(?:https?:|mailto:)/i.test(url)) {
       return text;
     }

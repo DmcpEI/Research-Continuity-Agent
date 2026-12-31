@@ -232,7 +232,7 @@ export function SettingsView({ isOpen }: { isOpen: boolean }) {
         )}
       </Row>
       <Row
-        help="Used by “Add by arXiv ID or DOI” in the Library. It sends the number you type, nothing from your library."
+        help="Papers by arXiv ID or DOI, and their authors, year and DOI. RCA sends that number to arXiv, doi.org or OpenAlex, and nothing else of your library."
         label="RCA may download papers"
         note={notes.enable_downloads}
       >

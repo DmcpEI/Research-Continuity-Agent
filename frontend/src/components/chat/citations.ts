@@ -1,4 +1,5 @@
 import type { ApiCitation, ApiCitedPassage } from '../../api/client';
+import { fullText, type ReferenceOf } from '../references/reference';
 import { displayTitle } from './suggestions';
 
 /** One numbered entry beside an answer: a passage it cites, or only the source for older answers. */
@@ -374,14 +375,14 @@ export function pagesLabel(passage: ApiCitedPassage | null): string | null {
 }
 
 /** The answer as text to paste elsewhere: numbers in square brackets, and what they stand for. */
-export function withReferences({ text, markers, notes }: CitedText): string {
+export function withReferences({ text, markers, notes }: CitedText, referenceOf: ReferenceOf = () => null): string {
   const body = text.replace(MARKER_TOKEN, (_, index: string) => `[${markers[Number(index)].note.number}]`);
   if (notes.length === 0) {
     return body;
   }
-  const list = notes.map(({ number, title, passage }) => {
+  const list = notes.map(({ number, sourceId, title, passage }) => {
     const own = passage ? ownLabel(passage) : ''; // not to be read as the paper's words
-    return [`[${number}] ${own ? `${own}: ` : ''}${title}`, pagesLabel(passage)].filter(Boolean).join(', ');
+    return [`[${number}] ${own ? `${own}: ` : ''}${fullText(referenceOf(sourceId), title)}`, pagesLabel(passage)].filter(Boolean).join(', ');
   });
   return `${body}\n\nReferences\n${list.join('\n')}\n`;
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -37,6 +38,9 @@ _DOI = re.compile(
 _INVISIBLE = re.compile("[\u200b-\u200d\ufeff]")
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
 _ATOM = "{http://www.w3.org/2005/Atom}"
+_ARXIV_PAUSE = 3.0  # seconds between two questions, as arXiv asks for
+_arxiv_turn = threading.Lock()
+_arxiv_asked = -_ARXIV_PAUSE
 _FORMS = "an arXiv ID (2501.10868, arXiv:2501.10868v2) or a DOI (10.3390/logistics8030069)"
 
 
@@ -70,13 +74,27 @@ class _HttpOnlyRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_HttpOnlyRedirects)
 
 
-def http_get(url: str) -> bytes:
-    """GET over http(s) with a generic user agent; at most 100 MB and 5 minutes."""
+def http_get(url: str, accept: str | None = None, timeout: float = 60) -> bytes:
+    """GET over http(s) with a generic user agent; at most 100 MB and 5 minutes. `accept`: the form
+    that is asked for. Questions to arXiv wait for their turn."""
+    global _arxiv_asked
     _require_http(url)
+    if urllib.parse.urlsplit(url).hostname != "export.arxiv.org":
+        return _read(url, accept, timeout)
+    with _arxiv_turn:
+        time.sleep(max(0.0, _arxiv_asked + _ARXIV_PAUSE - time.monotonic()))
+        try:
+            return _read(url, accept, timeout)
+        finally:
+            _arxiv_asked = time.monotonic()
+
+
+def _read(url: str, accept: str | None, timeout: float) -> bytes:
     started = time.monotonic()
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    headers = {"User-Agent": USER_AGENT} | ({"Accept": accept} if accept else {})
+    request = urllib.request.Request(url, headers=headers)
     blocks, size = [], 0
-    with _OPENER.open(request, timeout=60) as response:
+    with _OPENER.open(request, timeout=timeout) as response:
         while block := response.read(1024 * 1024):
             size += len(block)
             if size > MAX_PDF_BYTES:
@@ -160,7 +178,7 @@ def _arxiv(identifier: str, get) -> tuple[str, str, list[tuple[str, str | None]]
     feed = _call(get, f"https://export.arxiv.org/api/query?id_list={identifier}")
     try:
         entry = ElementTree.fromstring(feed).find(f"{_ATOM}entry")
-    except ElementTree.ParseError as exc:
+    except (ElementTree.ParseError, LookupError, ValueError) as exc:  # also an unknown encoding
         raise FetchError(502, f"arXiv sent a reply that is not a feed: {exc}") from exc
     entry_id = entry.findtext(f"{_ATOM}id", "") if entry is not None else ""
     if entry is None or "/abs/" not in entry_id:
@@ -195,7 +213,7 @@ def _doi(doi: str, get) -> tuple[str, str, list[tuple[str, str | None]]]:
         raise FetchError(502, f"Could not reach api.openalex.org: {exc}") from exc
     try:
         work = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise FetchError(502, f"OpenAlex sent a reply that is not JSON: {exc}") from exc
     if not isinstance(work, dict):
         raise FetchError(502, "OpenAlex sent a reply that is not a work record.")

@@ -114,6 +114,10 @@ describe('Citations as numbers (step 59)', () => {
     expect(withReferences(citeText('B packs [[chk:pdf/b:0002]].', [paper('b', 2)]))).toBe(
       'B packs[1].\n\nReferences\n[1] Paper b, p. 2\n',
     );
+    const reference = { type: 'misc', title: '', authors: ['Berg, Ann'], year: '2024', venue: '', volume: '', number: '', pages: '', publisher: '', doi: '', arxiv: '2401.00001', url: '', key: 'k' } as const;
+    expect(withReferences(citeText('B packs [[chk:pdf/b:0002]].', [paper('b', 2)]), (id) => (id === 'src:pdf/b' ? { ...reference, authors: [...reference.authors] } : null))).toBe(
+      'B packs[1].\n\nReferences\n[1] Berg, A. (2024). Paper b. arXiv:2401.00001. https://arxiv.org/abs/2401.00001, p. 2\n',
+    );
     expect(withReferences(citeText('No source.', []))).toBe('No source.');
   });
 

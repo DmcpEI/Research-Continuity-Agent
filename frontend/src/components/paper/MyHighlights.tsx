@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiHighlight, errorText, removeHighlight } from '../../api/client';
 import { useEntriesOn, useSectionsOf } from '../entries/entries';
 import { labelOf, useLabels } from '../../hooks/useLabels';
+import { referencesIn, shortCitation } from '../references/reference';
 import { KindDot } from '../viewer/KindDot';
 import { mayRemove, noteOf, showHighlights, useHighlights, withoutHighlight } from '../viewer/highlights';
 import { discardNotes } from './useNotes';
@@ -104,7 +105,7 @@ function Unplaced({ highlight, isLost, sourceId, title }: { highlight: ApiHighli
   });
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText([`“${text}” (${title}, p. ${page})`, note.trim()].filter(Boolean).join('\n\n'));
+      await navigator.clipboard.writeText([`“${text}” (${shortCitation(referencesIn(queryClient)(sourceId)) || title}, p. ${page})`, note.trim()].filter(Boolean).join('\n\n'));
       setResult('Copied');
     } catch {
       setResult('Your browser did not allow copying.');

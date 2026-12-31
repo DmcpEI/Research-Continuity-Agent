@@ -14,6 +14,8 @@ import { useIsWide } from '../../hooks/useIsWide';
 import { Icon } from '../Icon';
 import { labelOf, LABELS_KEY, useLabels } from '../../hooks/useLabels';
 import { sourceTitle } from '../library/SourceRow';
+import { shortCitation } from '../references/reference';
+import { ReferenceSection } from '../references/ReferenceSection';
 import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { PaperSummary } from './PaperSummary';
@@ -95,6 +97,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
   const status = statusChange.isPending ? statusChange.variables : work?.reading_status;
 
   const facts = [
+    shortCitation(paper.reference),
     paper.page_count ? `${paper.page_count} page${paper.page_count === 1 ? '' : 's'}` : '',
     paper.added_at && !Number.isNaN(Date.parse(paper.added_at)) ? `added ${toDay(paper.added_at)}` : '',
   ].filter(Boolean);
@@ -183,6 +186,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
             sourceId={id}
             title={title}
           />
+          <ReferenceSection paper={paper} />
           <Entries sourceId={id} />
           <Questions
             onOpen={({ conversationId, messageId }) => openQuestion(conversationId, messageId)}

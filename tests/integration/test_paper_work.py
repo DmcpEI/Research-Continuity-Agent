@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 
 from rca.api.main import create_app
 from rca.config.settings import Settings
+from rca.contracts.reference import Reference
+from rca.flows.fetch_flow import FetchError
 from rca.flows.generate_flow import GenerateFlow
 from rca.flows.ingest_flow import IngestFlow
 from rca.flows.retrieve_flow import RetrieveFlow
@@ -80,8 +82,17 @@ class Library:
         generate = GenerateFlow(
             settings=self.settings, retrieve_flow=retrieve, llm_client=self.model
         )
-        app = create_app(**parts, retrieve_flow=retrieve, generate_flow=generate)
+        app = create_app(
+            **parts,
+            retrieve_flow=retrieve,
+            generate_flow=generate,
+            reference_finder=lambda identifier: self.find(identifier),
+        )
         self.client = TestClient(app, raise_server_exceptions=False)
+
+    def find(self, identifier: str) -> Reference:
+        """What arXiv or doi.org would say; no test asks them."""
+        raise FetchError(502, "Could not reach arXiv.")
 
     def add(self, name: str, text: str = TEXT) -> str:
         path = self.folder / name

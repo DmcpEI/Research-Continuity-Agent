@@ -4,6 +4,7 @@ import { addHighlight, type ApiHighlight, errorText, type SelectedWords } from '
 import { LABELS_KEY, useLabels } from '../../hooks/useLabels';
 import { MAX_AROUND, MAX_SELECTED } from '../chat/aboutWords';
 import { Icon } from '../Icon';
+import { referencesIn, shortCitation } from '../references/reference';
 import { HighlightCard } from './HighlightCard';
 import { highlightOf, showHighlights, toPlace, withHighlight } from './highlights';
 import type { Arrival } from './useWordSelection';
@@ -98,7 +99,7 @@ export function SelectionBar({ sourceId, highlights, selection, words, title, ar
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(asQuote(text ?? '', title, selection)); // missing on plain http from another machine
+      await navigator.clipboard.writeText(asQuote(text ?? '', shortCitation(referencesIn(queryClient)(sourceId)) || title, selection)); // missing on plain http from another machine
       setResult('copied');
     } catch {
       setResult('refused');
@@ -170,7 +171,7 @@ export function SelectionBar({ sourceId, highlights, selection, words, title, ar
         </>
       )}
       <span className="visually-hidden" role="status">
-        {result === 'copied' ? 'Copied with title and page.' : text === null ? '' : `Selected: ${text.length > 160 ? `${text.slice(0, 80)} … ${text.slice(-80)}` : text}`}
+        {result === 'copied' ? 'Copied with its source and page.' : text === null ? '' : `Selected: ${text.length > 160 ? `${text.slice(0, 80)} … ${text.slice(-80)}` : text}`}
       </span>
     </div>
   );

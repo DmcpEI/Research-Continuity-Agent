@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS paper_work (
     reading_status TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     summary TEXT,
-    notes_at TEXT -- added in step 72a; empty for notes written before
+    notes_at TEXT, -- added in step 72a; empty for notes written before
+    reference TEXT -- added in step 74a: authors, year and the like, as JSON (rca/contracts/reference.py)
 );
 
 -- Words the user marked in a paper (step 66a-2). The place is the one they were marked at, and is

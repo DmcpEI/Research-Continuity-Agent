@@ -3165,13 +3165,12 @@ button.note-number {
   margin-left: calc(-1 * var(--s-2));
 }
 
-.entry-dialog label {
+:is(.entry-dialog, .reference-form) label {
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
 
-.entry-dialog input,
-.entry-dialog textarea {
+:is(.entry-dialog, .reference-form) :is(input, textarea) {
   display: block;
   width: 100%;
   margin-top: var(--s-1);
@@ -3184,14 +3183,14 @@ button.note-number {
   font-size: var(--fs-md);
 }
 
-.entry-dialog textarea {
+:is(.entry-dialog, .reference-form) textarea {
   min-height: 7em;
   max-height: 40vh;
   field-sizing: content; /* as the notes of a paper */
   resize: none;
 }
 
-.entry-dialog .is-problem {
+:is(.entry-dialog, .reference-form) .is-problem {
   color: var(--danger);
   font-size: var(--fs-sm);
 }
@@ -3205,6 +3204,90 @@ button.note-number {
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.reference-text {
+  margin: 0 0 var(--s-3);
+  overflow-wrap: anywhere;
+}
+
+.reference-ask,
+.reference-form,
+.reference-form fieldset {
+  display: grid;
+  gap: var(--s-3) var(--s-4);
+}
+
+.reference-form fieldset {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.reference-form p,
+.reference-ask p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.reference-form > h2 {
+  margin-bottom: 0;
+}
+
+/* Takes no room, but stays there to be announced. */
+.reference-form p:empty {
+  margin-top: calc(-1 * var(--s-3));
+}
+
+.reference-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.reference-row input {
+  flex: 1 1 200px;
+  width: auto;
+  margin-top: 0;
+}
+
+.reference-form .quiet-select {
+  margin-top: var(--s-1);
+}
+
+.library-by {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.look-up-all {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.look-up-all > div:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.look-up-all > div + div {
+  margin-top: var(--s-2);
+}
+
+.look-up-all ul {
+  display: grid;
+  gap: var(--s-2);
+  max-height: 30vh;
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
 }
 
 .entry-dialog-foot {

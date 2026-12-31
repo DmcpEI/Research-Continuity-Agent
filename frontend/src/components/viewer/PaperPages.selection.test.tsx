@@ -83,7 +83,7 @@ describe('Selecting words on a page (step 66a)', () => {
     expect(marks()).toBe(2);
     await user.click(copyQuote());
     expect(written).toEqual(['“open here.” (A paper, p. 1)']);
-    expect(await screen.findByText('Copied with title and page.')).toHaveAttribute('role', 'status');
+    expect(await screen.findByText('Copied with its source and page.')).toHaveAttribute('role', 'status');
     press(400, 600);
     expect(marks()).toBe(0);
     expect(screen.queryByRole('button', { name: 'Copy quote' })).not.toBeInTheDocument();

@@ -1,8 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { Icon } from '../Icon';
 import { type AnswerOutcome, type ApiCitation, errorText, type NamedPaper, type RunsQuery } from '../../api/client';
 import { useShowInNotebook } from '../entries/entries';
 import { UseIn } from '../entries/UseIn';
+import { referencesIn } from '../references/reference';
 import type { OpenSource } from '../viewer/openPassage';
 import { CitedAnswer } from './CitedAnswer';
 import { type CitedText, citeText, type Note, withReferences } from './citations';
@@ -106,6 +108,7 @@ function verdict(outcome: BubbleOutcome, notes: Note[], { sourceIds, scope }: Ch
 }
 
 function CopyButton({ cited }: { cited: CitedText }) {
+  const queryClient = useContext(QueryClientContext); // an answer can be shown without a library
   const [result, setResult] = useState<'copied' | 'refused' | null>(null);
   const label = cited.notes.length > 0 ? 'Copy with references' : 'Copy';
   useEffect(() => {
@@ -116,7 +119,7 @@ function CopyButton({ cited }: { cited: CitedText }) {
   }, [result]);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(withReferences(cited)); // missing on plain http from another machine
+      await navigator.clipboard.writeText(withReferences(cited, referencesIn(queryClient))); // missing on plain http from another machine
       setResult('copied');
     } catch {
       setResult('refused');

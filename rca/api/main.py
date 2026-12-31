@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -44,6 +44,7 @@ from rca.api.note_changes import changes_between
 from rca.api.note_help import HelpKind, HelpStoppedError, HelpUnderWayError, NoteHelpers
 from rca.api.open_questions import OpenQuestions
 from rca.api.outlines import outline_routes
+from rca.api.references import reference_routes
 from rca.api.scheduler import IngestQueueFull, Scheduler
 from rca.api.written_notes import (
     LONGEST,
@@ -55,6 +56,7 @@ from rca.api.written_notes import (
 from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
+from rca.contracts.reference import Reference
 from rca.contracts.revisions import IngestStatus
 from rca.extractors.marks import PaperWords, Place, file_version, letters, paper_words, place_now
 from rca.extractors.pdf_extractor import UnreadablePDFError
@@ -64,6 +66,7 @@ from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, SelectedText, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
 from rca.flows.note_help_flow import NoteHelpError
+from rca.flows.reference_flow import look_up
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.flows.summary_flow import SummaryError, summarise
 from rca.llm.models import (
@@ -85,7 +88,12 @@ from rca.store.conversations import (
     DeletedConversationError,
     UnknownConversationError,
 )
-from rca.store.graph_store import GraphStore, NotesChangedError
+from rca.store.graph_store import (
+    GraphStore,
+    KeyTakenError,
+    NotesChangedError,
+    ReferenceChangedError,
+)
 from rca.store.labels import (
     Colour,
     LabelChangedError,
@@ -461,6 +469,7 @@ def create_app(
     ingest_flow: IngestFlow | None = None,
     agent_loop: AgentLoop | None = None,
     paper_fetcher: Callable[[str], FetchedPaper] | None = None,
+    reference_finder: Callable[[str], Reference] | None = None,
 ) -> FastAPI:
     """Create the RCA FastAPI application."""
 
@@ -481,6 +490,7 @@ def create_app(
         retrieve_flow=retrieve,
     )
     fetcher = paper_fetcher or fetch_paper
+    find_reference = reference_finder or look_up
     ingester = ingest_flow or IngestFlow(
         settings=cfg,
         graph_store=store,
@@ -593,6 +603,7 @@ def create_app(
                 "reading_status": summary["reading_status"],
                 "has_notes": summary["has_notes"],
                 "highlight_count": summary["highlight_count"],
+                "reference": summary["reference"],
                 "can_be_edited": summary["kind"] == "note"
                 and not summary["file_is_anothers"]
                 and notes.file_of(summary["metadata"].get("latest_path")) is not None,
@@ -1370,6 +1381,11 @@ def create_app(
             raise HTTPException(status_code=422, detail=exc.for_file(paper.file_name)) from exc
         # After the ingest, so it is recorded even when the file was already in the library.
         store.set_metadata_field(result.source_id, "origin", paper.origin)
+        if store.reference(result.source_id) is None:
+            # The paper is there without them too, and they can be asked for later.
+            with suppress(FetchError, KeyError, KeyTakenError, ReferenceChangedError):
+                found = find_reference(paper.origin["identifier"])
+                store.keep_reference(result.source_id, found, before=None)
         return {**result.model_dump(mode="json"), "title": paper.title, "origin": paper.origin}
 
     @router.post("/sources/reread")
@@ -1639,6 +1655,9 @@ def create_app(
     notebook = NotebookStore(store.connect)
     open_questions = OpenQuestions(notebook, retrieve, scheduler)
     router.include_router(outline_routes(OutlineStore(notebook)))
+    router.include_router(
+        reference_routes(store, source_pdf, find_reference, lambda: cfg.enable_downloads)
+    )
 
     @router.get("/notebook")
     def get_notebook(

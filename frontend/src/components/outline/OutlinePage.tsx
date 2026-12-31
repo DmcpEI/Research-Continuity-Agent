@@ -27,6 +27,7 @@ import { Icon } from '../Icon';
 import { NotesState } from '../paper/NotesState';
 import { UnsavedNotes } from '../paper/UnsavedNotes';
 import { draftOf, forgetNotes, useNotes, useUnsavedNotes } from '../paper/useNotes';
+import { referencesIn } from '../references/reference';
 import { AddThings } from './AddThings';
 import { fileNameOf, toOutlineFile } from './outlineFile';
 import {
@@ -147,7 +148,7 @@ export function OutlinePage({ id, isOpen, onOpenLinked, problem }: OutlinePagePr
       for (const source of new Set(whole.map(({ sources: [one] }) => one))) {
         texts[source] = (await getSourceText(source)).text;
       }
-      const text = toOutlineFile(outline, { items: new Map(items.map((item) => [item.id, item])), texts, labels }, as);
+      const text = toOutlineFile(outline, { items: new Map(items.map((item) => [item.id, item])), texts, labels, referenceOf: referencesIn(queryClient) }, as);
       const [type, ending] = as === 'latex' ? ['application/x-tex', 'tex'] : ['text/markdown', 'md'];
       download(new Blob([text], { type }), `${fileNameOf(outline.title)}.${ending}`);
     },

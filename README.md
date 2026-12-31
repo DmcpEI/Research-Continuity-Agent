@@ -23,7 +23,7 @@ The first five are the app with the real model, the last is the start of the fil
 
 ## What else it does
 
-A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result, limitation or a category of your own, with a note on them; the list on the paper's page opens the paper at each one.
+A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with its citation and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result, limitation or a category of your own, with a note on them; the list on the paper's page opens the paper at each one.
 
 Notes can be written in RCA: "New note" in the Library opens an empty page, saved as you type, with templates you can change. Earlier versions are kept, and questions use the note as they use a paper. Its "Overview" picks out the results, decisions, to-dos and questions of a note, puts its pieces under topics and shows what changed, always in your own words.
 
@@ -31,7 +31,9 @@ The Notebook has all of that in one place, with the answers you saved: search it
 
 Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds.
 
-For writing there are outlines: the sections of a thesis or a paper, with the quotes, notes, answers, decisions and runs that belong in each. A thing can be in as many sections as you like and stays one thing. An outline, or one section of it, is exported as Markdown or LaTeX, each quote with its title and page.
+For writing there are outlines: the sections of a thesis or a paper, with the quotes, notes, answers, decisions and runs that belong in each. A thing can be in as many sections as you like and stays one thing. An outline, or one section of it, is exported as Markdown or LaTeX, each quote with its source and page.
+
+Papers are cited by authors and year. RCA looks those up by the arXiv ID or DOI on the paper, when you ask it to, or you type them; what is not known stays empty. Those listed in the Library come out as one BibTeX file, and outlines in LaTeX use the same keys.
 
 Ask about your experiment runs, "which run was best on the unseen mugs?", and RCA compares the numbers in their files itself. Above the answer it says what it looked for, and "Change" corrects it when that is not what you meant.
 
@@ -180,7 +182,7 @@ Always run Python through `uv run`: the system Python lacks ChromaDB and silentl
 | `RCA_LLM_KEEP_ALIVE` | `1m` | How long Ollama keeps a model loaded |
 | `RCA_DATA_DIR` | `.rca` | Library location (also set `RCA_GRAPH_DB_PATH`, `RCA_VECTOR_DIR` and `RCA_EXPERIMENT_DB_PATH`) |
 | `RCA_ENABLE_FILESYSTEM_TOOLS` / `RCA_FILESYSTEM_ROOT` | `true` / cwd | Agent file tools and their sandbox root |
-| `RCA_ENABLE_DOWNLOADS` | `true` | Whether papers can be added by arXiv ID or DOI, which looks them up online |
+| `RCA_ENABLE_DOWNLOADS` | `true` | Whether papers can be added, and their details looked up, by arXiv ID or DOI: that number is sent to arXiv, doi.org or OpenAlex |
 
 **Tests and hooks** (the same commands CI runs):
 

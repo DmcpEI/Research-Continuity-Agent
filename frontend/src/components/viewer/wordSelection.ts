@@ -188,9 +188,9 @@ export function stepFrom(place: Place, key: Direction, words: WordsByPage, sizes
   return place;
 }
 
-/** “the words” (Title, p. 3) */
-export function asQuote(text: string, title: string | undefined, selection: WordSelection): string {
+/** “the words” (Chen et al., 2022, p. 3). `source`: that, or the title when no author is known. */
+export function asQuote(text: string, source: string | undefined, selection: WordSelection): string {
   const [first, last] = inOrder(selection);
   const pages = first.page === last.page ? `p. ${first.page}` : `pp. ${first.page}–${last.page}`;
-  return `“${text}” (${title ? `${title}, ` : ''}${pages})`;
+  return `“${text}” (${source ? `${source}, ` : ''}${pages})`;
 }

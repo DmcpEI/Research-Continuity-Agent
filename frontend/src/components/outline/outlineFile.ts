@@ -2,8 +2,9 @@ import type { Heading, Nodes } from 'mdast';
 import type { ApiLabels, ApiLinked, ApiNotebookItem, ApiOutline } from '../../api/client';
 import { displayTitle } from '../chat/suggestions';
 import { isEntry } from '../entries/entries';
-import { answerText, asFile, asQuote, asWords, closed, entryText, linkText } from '../notebook/markdown';
+import { answerText, asFile, asQuote, asWords, type Cite, citeShort, closed, entryText, linkText, listOf, papersOf, referenceText } from '../notebook/markdown';
 import { type Edit, edited, everyNode, placeOf, readMarkdown } from '../notebook/readMarkdown';
+import type { ReferenceOf } from '../references/reference';
 import { heading, latexDocument, toLatex } from './latex';
 
 /** What an outline stands for in a file: a heading, or what stands under it as Markdown. */
@@ -15,6 +16,7 @@ export type OutlineTexts = {
   /** Of notes that were added as files and of experiments, by their source. */
   texts: Record<string, string>;
   labels: ApiLabels;
+  referenceOf: ReferenceOf;
 };
 
 /** Markdown with its headings as bold lines: only the sections of the outline are headings in it. */
@@ -117,20 +119,21 @@ export function together(parts: readonly string[]): string {
     .join('\n\n');
 }
 
-function textOf(linked: ApiLinked, { items, texts, labels }: OutlineTexts): string {
+function textOf(linked: ApiLinked, { items, texts, labels }: OutlineTexts, cite: Cite): string {
   const item = items.get(linked.id);
   const { titles, sources, page, kind } = linked;
-  const title = asWords(displayTitle(titles[0] ?? ''));
+  const name = displayTitle(titles[0] ?? '');
+  const title = asWords(name);
   if (linked.gone || (!item && !linked.id.startsWith('source:'))) {
-    return linkText(linked, labels).slice(2); // its last words, with what it was
+    return linkText(linked, labels, cite).slice(2); // its last words, with what it was
   }
   if (!item) {
     const text = texts[sources[0]];
-    return kind === 'experiment' && text ? `Experiment: ${title}\n\n${asFile(text)}` : linkText(linked, labels).slice(2);
+    return kind === 'experiment' && text ? `Experiment: ${title}\n\n${asFile(text)}` : linkText(linked, labels, cite).slice(2);
   }
   if (item.kind === 'highlight') {
     const note = item.note?.trim() ? `My note:\n\n${closed(item.note)}` : '';
-    return [asQuote(item.text), `${title}${page ? `, p. ${page}` : ''}`, note].filter(Boolean).join('\n\n');
+    return [asQuote(item.text), cite(sources[0], name, page ? `p. ${page}` : null), note].filter(Boolean).join('\n\n');
   }
   if (item.id.startsWith('file:')) {
     return closed(texts[sources[0]] ?? item.text);
@@ -138,34 +141,49 @@ function textOf(linked: ApiLinked, { items, texts, labels }: OutlineTexts): stri
   if (item.kind === 'note') {
     return `My notes on ${title}:\n\n${closed(item.text)}`;
   }
-  return (isEntry(item) ? entryText(item, labels) : answerText(item)).filter(Boolean).join('\n\n');
+  return (isEntry(item) ? entryText(item, labels, cite) : answerText(item, cite)).filter(Boolean).join('\n\n');
 }
 
-function partsOf({ sections }: ApiOutline, texts: OutlineTexts): Part[] {
-  const papers = sections
-    .flatMap(({ items }) => items)
-    .flatMap(({ sources, titles }) => sources.map((id, index) => ({ id, title: displayTitle(titles[index] ?? '') })))
-    .filter(({ id, title }) => id.startsWith('src:pdf/') && title);
-  const named = [...new Set(papers.map(({ title }) => title))].sort((a, b) => a.localeCompare(b));
-  return [
-    ...sections.flatMap(({ title, depth, text, items }): Part[] => [
-      ...(depth > 0 ? [{ title, depth }] : []),
-      ...[closed(text), ...items.map((linked) => textOf(linked, texts))].map((markdown) => ({ markdown: withoutHeadings(markdown) })),
-    ]),
-    ...(named.length > 0 ? [{ title: 'Sources', depth: 1 }, { markdown: named.map((title) => `- ${asWords(title)}`).join('\n') }] : []),
-  ];
+function partsOf({ sections }: ApiOutline, texts: OutlineTexts, cite: Cite): Part[] {
+  return sections.flatMap(({ title, depth, text, items }): Part[] => [
+    ...(depth > 0 ? [{ title, depth }] : []),
+    ...[closed(text), ...items.map((linked) => textOf(linked, texts, cite))].map((markdown) => ({ markdown: withoutHeadings(markdown) })),
+  ]);
 }
 
 /** An outline, or one section of it, as a file for a text editor. */
 export function toOutlineFile(outline: ApiOutline, texts: OutlineTexts, as: 'markdown' | 'latex'): string {
-  const parts = partsOf(outline, texts);
+  const { referenceOf } = texts;
+  const papers = papersOf(outline.sections.flatMap(({ items }) => items.flatMap((linked) => [linked, texts.items.get(linked.id) ?? linked])));
   if (as === 'latex') {
+    const cite: Cite = (id, title, page) => {
+      const key = referenceOf(id)?.key;
+      return key ? `[${page ?? ''}](cite:${key})` : [asWords(title), page].filter(Boolean).join(', ');
+    };
     // Each by itself: a list or a footnote of one goes on in no other.
-    const body = parts.map((part) => ('title' in part ? heading(part.title, part.depth) : toLatex(part.markdown)));
-    return latexDocument(outline.title, body.filter(Boolean).join('\n\n'));
+    const body = partsOf(outline, texts, cite).map((part) => ('title' in part ? heading(part.title, part.depth) : toLatex(part.markdown)));
+    const others = papers.filter(({ id }) => !referenceOf(id));
+    const known = papers.flatMap(({ id, title }) => {
+      const reference = referenceOf(id);
+      return reference ? [`\\bibitem{${reference.key}} ${toLatex(referenceText(reference, title))}`] : [];
+    });
+    return latexDocument(
+      outline.title,
+      [
+        ...body,
+        ...(others.length > 0 ? [heading('Sources', 1), toLatex(listOf(others, referenceOf))] : []),
+        known.length > 0
+          ? `% The .bib file from the Library of RCA has the same keys: with it, \\bibliography takes the place of this list.\n\\begin{thebibliography}{99}\n${known.join('\n')}\n\\end{thebibliography}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    );
   }
+  const cite = citeShort(papers, referenceOf);
+  const parts = partsOf(outline, texts, cite);
   const lines = parts.map((part) => ('title' in part ? `${'#'.repeat(part.depth + 1)} ${asWords(part.title)}` : part.markdown));
-  return `${together([`# ${asWords(outline.title)}`, ...lines].filter((line) => line.trim()))}\n`;
+  return `${together([`# ${asWords(outline.title)}`, ...lines, ...(papers.length > 0 ? ['## Sources', listOf(papers, referenceOf)] : [])].filter((line) => line.trim()))}\n`;
 }
 
 /** The name of the file, for any computer. */

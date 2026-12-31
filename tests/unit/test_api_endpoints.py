@@ -11,6 +11,7 @@ from rca.agent.contracts import AgentResult, AgentTrace
 from rca.api.main import create_app
 from rca.config.settings import Settings
 from rca.contracts.nodes import Edge, EdgeKind, Node, NodeKind
+from rca.contracts.reference import Reference
 from rca.contracts.revisions import IngestStatus, SourceRevision
 from rca.flows.generate_flow import Citation, GeneratedAnswer
 from rca.flows.ingest_flow import IngestResult
@@ -463,7 +464,7 @@ def test_a_failed_move_leaves_no_empty_file(tmp_path: Path, monkeypatch) -> None
     assert sorted(p.name for p in uploads.iterdir() if p.is_file()) == ["paper.pdf"]
 
 
-def _fetch_client(tmp_path: Path, fetcher):
+def _fetch_client(tmp_path: Path, fetcher, finder=lambda _identifier: Reference()):
     from rca.flows.ingest_flow import IngestFlow
 
     settings = _settings_for(tmp_path)
@@ -476,6 +477,7 @@ def _fetch_client(tmp_path: Path, fetcher):
         vector_store=vectors,
         ingest_flow=flow,
         paper_fetcher=fetcher,
+        reference_finder=finder,
     )
     return TestClient(app, raise_server_exceptions=False), tmp_path / ".rca" / "uploads"
 
@@ -519,6 +521,29 @@ def test_fetch_ingests_the_paper_and_records_where_it_came_from(tmp_path: Path) 
     assert sorted(p.name for p in uploads.iterdir()) == ["Fetched_Paper.pdf"]
     detail = client.get("/sources/src:pdf/fetched_paper").json()
     assert detail["metadata"]["origin"]["license"].endswith("/by/4.0/")
+
+
+def test_a_fetched_paper_has_its_details_unless_they_cannot_be_had(tmp_path: Path) -> None:
+    from rca.flows.fetch_flow import FetchError
+
+    asked: list[str] = []
+
+    def finder(identifier: str) -> Reference:
+        asked.append(identifier)
+        if len(asked) == 1:
+            raise FetchError(502, "Could not reach arXiv.")
+        return Reference(title="Fetched Paper", authors=["A, User"], year="2025")
+
+    client, _uploads = _fetch_client(tmp_path, lambda _identifier: _paper(), finder)
+    kept = []
+    for _ in range(3):
+        fetched = client.post("/sources/fetch", json={"identifier": "2501.10868"})
+        assert fetched.status_code == 200
+        kept.append(client.get("/sources").json()[0]["reference"])
+    assert kept[0] is None
+    assert kept[1]["key"] == "a2025fetched"
+    assert kept[2] == kept[1]
+    assert asked == ["2501.10868v3"] * 2  # what is there is not asked for again
 
 
 def test_fetching_a_paper_already_uploaded_reuses_it_and_adds_the_origin(tmp_path: Path) -> None:
@@ -1951,6 +1976,7 @@ def _sources_the_slow_way(store: GraphStore) -> list[dict]:
                 "reading_status": store.paper_work(row["id"])["reading_status"],
                 "has_notes": bool(store.paper_work(row["id"])["notes"]),
                 "highlight_count": len(store.highlights(row["id"])),
+                "reference": store.reference(row["id"]),
                 # The only note here has no file; test_written_notes.py has those that do.
                 "can_be_edited": False,
             }

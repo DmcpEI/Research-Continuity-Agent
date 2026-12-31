@@ -240,6 +240,22 @@ def _one_per_line(boxes: list[dict[str, float]]) -> list[dict[str, float]]:
     return lines
 
 
+def first_page_text(path: Path) -> str:
+    """All that is written on the first page, also along its edge, where arXiv puts its number."""
+    import pypdfium2 as pdfium
+
+    with _open(path) as document:
+        try:
+            page = document[0]
+            text_page = page.get_textpage()
+        except (pdfium.PdfiumError, IndexError):
+            return ""
+        text = str(text_page.get_text_range())
+        text_page.close()
+        page.close()
+    return text
+
+
 def page_words(path: Path, number: int) -> list[dict[str, Any]] | None:
     """The words of page `number` (from 1) in reading order, each with its boxes: two when it is
     cut at a line end. Empty for a page that is only a picture; None when there is no such page."""
