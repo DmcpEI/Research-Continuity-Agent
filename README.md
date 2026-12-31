@@ -38,12 +38,12 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 | Single-paper questions: answered, citing the expected paper | `26/26` (100%) | 87% to 100% |
 | Multi-paper questions: answered, citing every expected paper | `2/2` (100%) | 34% to 100% |
 | Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
-| Answer keyword hit rate (answerable, mean) | `0.774` | |
-| Time per question | mean `8.2 s`, median `7.9 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.787` | |
+| Time per question | mean `8.1 s`, median `7.9 s` | |
 
 Misses. Answerable refused: none. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: none. Cited without an expected keyword: none. Cited answers whose reply says part is missing: `para-001`.
 
-Run `20261225T133406Z`, commit `2d5dae5`, corpus `2bb634275402380a`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261231T130559Z`, commit `c5113c4`, corpus `5d8c67c5fd392955`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 One run, on questions used throughout development, so read 28/28 as "rarely fails here", not as "always right". Harder tests, beyond the scorecard:

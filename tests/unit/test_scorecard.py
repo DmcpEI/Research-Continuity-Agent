@@ -148,7 +148,13 @@ def test_check_run_accepts_a_clean_shipped_default_run(tmp_path: Path) -> None:
         lambda run: run["provenance"]["settings"].update(agent_model="qwen3.5:9b"),
         # normal flow warnings
         lambda run: run["results"][0]["warnings"].extend(
-            ["rerank gate: max rerank score -4.1", "failure:llm_abstained", "empty retrieval"]
+            [
+                "citation moved: chk:pdf/a:0001 -> chk:pdf/a:0002",
+                "nothing scored high enough; reading the user's notes",
+                "rerank gate: max rerank score -4.1",
+                "failure:llm_abstained",
+                "empty retrieval",
+            ]
         ),
     ],
 )

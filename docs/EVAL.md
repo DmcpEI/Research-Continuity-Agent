@@ -69,12 +69,12 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 | Single-paper questions: answered, citing the expected paper | `26/26` (100%) | 87% to 100% |
 | Multi-paper questions: answered, citing every expected paper | `2/2` (100%) | 34% to 100% |
 | Retrieval: expected paper in the top 5 | `28/28` (100%) | 88% to 100% |
-| Answer keyword hit rate (answerable, mean) | `0.774` | |
-| Time per question | mean `8.2 s`, median `7.9 s` | |
+| Answer keyword hit rate (answerable, mean) | `0.787` | |
+| Time per question | mean `8.1 s`, median `7.9 s` | |
 
 Misses. Answerable refused: none. Answered without the expected citation: none. Unanswerable answered: none. Expected paper not in the top 5: none. Cited without an expected keyword: none. Cited answers whose reply says part is missing: `para-001`.
 
-Run `20261225T133406Z`, commit `2d5dae5`, corpus `2bb634275402380a`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
+Run `20261231T130559Z`, commit `c5113c4`, corpus `5d8c67c5fd392955`. Reproduce: `uv run python eval/harness.py --split test`, then `uv run python eval/scorecard.py eval/results/run_<timestamp>.json`.
 <!-- scorecard:end -->
 
 Reading it:
@@ -84,12 +84,9 @@ Reading it:
   outcomes: there `jampacker-001` was refused and `review-002` and `autobag-004` were answered,
   and `pic2-009` was answered instead of `unverified`. So "answerable refused" is 2/28 or 3/28
   depending on the run, and a single-question change between runs is not evidence by itself.
-- **What changed since the previous scorecard** (run `20261216T110021Z`, commit `6196296`,
-  26/28): everything in release 1.6.0, chiefly how PDFs are read, which paper a question is
-  about, and when a hedged reply is kept. The same code on the library as it was read before
-  (corpus `51b6785c3405cb16`, run `20261225T133939Z`) gives 27/28: `moma-002` is refused there.
-  Which of the two runs to publish was decided before either: the library as this version reads
-  the PDFs, since that is what a new user gets.
+- **What changed since the previous scorecard** (run `20261225T133406Z`, commit `2d5dae5`, release 1.6.0, also 28/28 and
+  12/12): everything in release 1.7.0 that touches a question about papers, chiefly which passages of a named paper are
+  read (step 76) and citations moved to the passage a statement is from (step 66c). The same 25 papers and 1,848 passages.
 - **28/28 does not mean it is always right.** It is one run on 28 questions, and this split has been
   run after most steps, so it is no longer unseen. "Correctly" here means that the expected paper
   is cited and an expected keyword is in the reply. Papers and questions from others are harder:

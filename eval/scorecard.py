@@ -49,6 +49,8 @@ NORMAL_WARNINGS = (
     "rerank gate:",
     "empty retrieval",
     "rewritten retrieval produced empty context",
+    "citation moved:",  # to the passage the statement is from (step 66c)
+    "nothing scored high enough; reading the user's notes",
 )
 # Recorded for provenance but unused by grounded chat on the default (Ollama) backend.
 NOT_CHAT_SETTINGS = {"agent_model", "openai_chat_model", "openai_embed_model"}
