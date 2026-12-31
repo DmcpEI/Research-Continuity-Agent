@@ -1,7 +1,8 @@
 """Looks in what was added since for an answer to the questions that are still open (step 72b).
 
 It uses the search alone, no chat model: a new source is offered for a question when the reranker
-puts a passage of it above MAY_ANSWER. It says "may": nothing is asked or answered by itself.
+puts a passage of it above MAY_ANSWER, or when the question names it. It says "may": nothing is
+asked or answered by itself.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import threading
 from time import monotonic
 
 from rca.api.scheduler import Scheduler
-from rca.flows.retrieve_flow import RetrieveFlow
+from rca.flows.retrieve_flow import RetrieveFlow, named_reference
 from rca.retrieval.own_notes import source_of
 from rca.retrieval.query_classifier import classify_query
 from rca.store.notebook import NotebookStore
@@ -21,6 +22,9 @@ LOGGER = logging.getLogger(__name__)
 # Over the limit under which RCA refuses (-3.47): there 1 in 9 papers that say nothing about a
 # question would be offered. Above 0 it is 1 in 14 to 1 in 200, for 95 to 100% of the right ones.
 MAY_ANSWER = 0.0
+# The paper the question names comes first, whatever its passages score: they are chosen by meaning,
+# so the one that answers may not be among them (step 75). No score of the reranker is as high.
+_NAMED = 100.0
 _AFTER_FAILURE_S = 60.0
 _MOST_FAILURES = 3  # at once: it is not the question then
 
@@ -89,6 +93,11 @@ class OpenQuestions:
         """The sources that may answer, with their best score. One that says much about it can fill
         the whole result, so the others are searched again without it, until none is found."""
         best: dict[str, float] = {}
+        # Among all titles: a name that an older paper has too is not the new one's.
+        named = named_reference(question, self._retrieve_flow.graph_store.list_source_titles())
+        if named and named[0] in sources:
+            best[named[0]] = _NAMED
+            sources = sources - {named[0]}
         while sources:
             scored = self._search(question, sources)
             found = {source: score for source, score in scored.items() if score > MAY_ANSWER}

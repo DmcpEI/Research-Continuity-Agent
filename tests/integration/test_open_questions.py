@@ -203,6 +203,37 @@ def test_the_best_is_first_and_a_doubtful_one_is_not_there(library, reranker) ->
     assert offers(library) == {question: [glue, paste]}
 
 
+def test_the_paper_a_question_names_is_offered(library, reranker) -> None:  # noqa: F811
+    """Its passages are chosen by meaning, so the best one may not be among those that are scored
+    (step 75); that the paper is there now is reason enough."""
+    question = keep(library, "question", "How fast is the string winding paper than others?")
+    other = library.add("Paste.pdf", LONGER + "\nThe paste is slow.")
+    named = library.add("String_Winding_by_Robots.pdf", LONGER + "\nIt is 7,000 times faster.")
+    assert offers(library) == {question: [named, other]}  # that one first
+    library.client.patch(
+        "/notebook/offers", json={"entry": question, "sources": [named, other]}
+    ).raise_for_status()
+    library.add("Winding_Clocks.pdf", LONGER + "\nClocks.")
+    assert offers(library) == {}
+
+
+def test_only_the_paper_that_is_named_is_offered_for_its_name(library, reranker) -> None:  # noqa: F811
+    asked = "Is the string winding paper faster than the clocks of others?"
+    question = keep(library, "question", asked)
+    named = library.add("String_Winding_by_Robots.pdf", LONGER + "\nIt is 7,000 times faster.")
+    library.add("Clocks.pdf", LONGER + "\nClocks.")
+    library.add("Zebra.pdf", "Nothing here.")
+    assert offers(library) == {question: [named]}
+
+
+def test_a_name_that_an_older_paper_has_is_not_the_new_one(library, reranker) -> None:  # noqa: F811
+    library.add("String_Winding_by_Robots.pdf", LONGER + "\nIt is 7,000 times faster.")
+    keep(library, "question", "Which crate moved in a trial of the string winding paper?")
+    long = "\n".join(f"{LONGER} Part {part}." for part in range(9))
+    library.add("String_Winding_by_Hand.pdf", long)
+    assert offers(library) == {}
+
+
 def test_only_what_is_new_is_searched(library, reranker, monkeypatch) -> None:  # noqa: F811
     library.add("before.pdf", ON_GLUE + "\nBefore.")
     keep(library, "question", QUESTION)

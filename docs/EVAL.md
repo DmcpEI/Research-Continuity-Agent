@@ -3113,3 +3113,9 @@ A new source is offered for an open question when the reranker puts one of its p
 The table is of one search for each question. RCA searches the others again when some are found, so that one paper cannot hide another; with that, at limit 0, it is 32 of 33 / 1.8% among 10 and 32 of 33 / 0.9% among 61, and takes 0.9 s and 0.6 s for a question (median).
 
 These questions are written with one paper in mind. A vague one ("What limits the planner of the robot?") is offered more papers that only touch on it.
+
+**The paper a question names (step 75).** The research week below asked "How much faster does the automata-based constraints
+paper compile its constraints than earlier work?", and that paper was not offered when it was added: the passages that say
+it score 2.2 and 1.2, but they were not among those the search chose, and the best of those scored -1.6. A paper that the question
+names is now offered without a score. The rule that reads names is the one answers use. For the 92 dev and 37 robotics
+questions, each against 3,403 titles, it takes another paper for the one that is meant in 0.03% and 0.13% of the pairs.
