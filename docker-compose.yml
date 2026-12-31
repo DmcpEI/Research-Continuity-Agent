@@ -12,7 +12,7 @@
 #
 # Usage
 #   docker compose up --build rca   # your ./.rca library: React app + API on :8000 (builds image on first run)
-#   docker compose up --build demo  # public demo: React app + API on :8000 with a sample corpus
+#   docker compose up --build demo  # public demo: React app + API on :8001 with a sample corpus
 #   docker compose --profile demo down   # stop and remove containers (add -v to drop demo data)
 #
 # The demo uses the same two models.
@@ -21,7 +21,7 @@ services:
   rca:
     build: .
     ports:
-      # Localhost only: the API has no login and can delete sources. Same port as demo: run one at a time.
+      # Localhost only: the API has no login and can delete sources.
       - "127.0.0.1:8000:8000"
     volumes:
       # Persist the knowledge store (SQLite graph + ChromaDB vectors) across restarts.
@@ -65,8 +65,9 @@ services:
     profiles: ["demo"]
     command: ["uv", "run", "python", "-m", "cli.rca_demo"]
     ports:
-      # Localhost only: the API has no login and can delete sources.
-      - "127.0.0.1:8000:8000"
+      # Localhost only: the API has no login and can delete sources. Not the port of `rca`: the
+      # browser keeps conversations by address, and would move yours into the demo.
+      - "127.0.0.1:8001:8001"
     volumes:
       # Demo store, downloaded papers, and the reranker model cache; separate from ./.rca.
       - rca-demo:/app/.rca-demo
@@ -92,7 +93,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5).status == 200 else 1)",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/api/health', timeout=5).status == 200 else 1)",
         ]
       interval: 30s
       timeout: 10s

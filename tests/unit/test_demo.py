@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -48,6 +49,19 @@ def test_site_never_serves_files_outside_the_build(tmp_path) -> None:
 def test_site_requires_a_frontend_build(tmp_path) -> None:
     with pytest.raises(FileNotFoundError, match="npm run build"):
         create_site(api=FastAPI(), frontend_dist=tmp_path / "missing")
+
+
+def test_the_demo_has_an_address_of_its_own() -> None:
+    """A browser keeps conversations by address, and the app moves those it still has into the
+    library that answers there. At the address of the user's own library, the demo took them, and
+    `docker compose --profile demo down -v` then deleted them."""
+    compose = yaml.safe_load((rca_demo.MANIFEST.parents[1] / "docker-compose.yml").read_text())
+    ports = {name: one["ports"][0].split(":") for name, one in compose["services"].items()}
+    assert ports["rca"][1] == "8000" and ports["demo"][1] != "8000"
+    assert ports["demo"][1] == ports["demo"][2]  # the address the demo prints is the one to open
+    [*_, check] = compose["services"]["demo"]["healthcheck"]["test"]
+    assert f":{ports['demo'][2]}/" in check
+    assert str(rca_demo.PORT) == ports["demo"][2]
 
 
 def test_download_missing_skips_existing_files_and_rejects_non_pdf(tmp_path, monkeypatch) -> None:

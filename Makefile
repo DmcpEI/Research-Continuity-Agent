@@ -5,7 +5,7 @@ help:
 	@echo "  make install    Install Python (with dev tools) and frontend dependencies"
 	@echo "  make check      Run what CI runs: ruff, pytest with coverage, frontend typecheck, build, tests with coverage"
 	@echo "  make run        React app + API on :8000 over ./.rca via Docker Compose (builds image on first run)"
-	@echo "  make demo       Public demo via Docker Compose: React app + API on :8000, sample corpus"
+	@echo "  make demo       Public demo via Docker Compose: React app + API on :8001, sample corpus"
 	@echo "  make eval       Run the generation evaluation harness (local, no Docker)"
 	@echo "  make ablations  Run retrieval ablation study (local, no Docker)"
 	@echo "  make test       Run the test suite (local, no Docker)"

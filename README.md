@@ -69,7 +69,7 @@ git clone https://github.com/DmcpEI/Research-Continuity-Agent.git && cd Research
 docker compose up --build demo      # or: make demo
 ```
 
-Open http://localhost:8000. The first start downloads five CC BY 4.0 papers from arXiv (listed in [demo/papers.json](demo/papers.json)) and ingests them. That takes a few minutes; later starts re-check the files but skip re-indexing unchanged ones. The server listens on localhost only. Data lives in Docker volumes, separate from your own `.rca/` store; `docker compose --profile demo down -v` removes it.
+Open http://localhost:8001. The first start downloads five CC BY 4.0 papers from arXiv (listed in [demo/papers.json](demo/papers.json)) and ingests them. That takes a few minutes; later starts re-check the files but skip re-indexing unchanged ones. The server listens on localhost only. Data lives in Docker volumes, separate from your own `.rca/` store; `docker compose --profile demo down -v` removes it.
 
 Things to try:
 - *What does JSONSchemaBench measure?* answers with numbered passages; open one to see it marked on its page. The default `qwen3.5:4b` sometimes answers without citing (see [Known Limitations](docs/EVAL.md#known-limitations)); RCA then says so.
