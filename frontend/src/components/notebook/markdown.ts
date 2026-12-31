@@ -6,6 +6,7 @@ import { citeText, MARKER_TOKEN, ownLabel, pagesLabel } from '../chat/citations'
 import { displayTitle } from '../chat/suggestions';
 import { type Entry, isEntry, linkKind, statusName } from '../entries/entries';
 import { toDay } from '../paper/paperWork';
+import { edited, everyNode, placeOf, readMarkdown } from './readMarkdown';
 
 /** The question and the answer of a saved one; they were kept by some version of this app. */
 export function toSaved({ saved }: ApiNotebookItem): { question?: Message; answer?: Message } {
@@ -38,26 +39,30 @@ const escaped = (text: string) =>
     )
     .replace(/\bwww(?=\.)/gi, '$&\\'); // else it is an address too, and keeps every "\"
 
+// HTML that goes on to its own end, over empty lines too.
+const LONG_HTML = /^([ \t>]*)<(?=[!?]|(?:script|pre|style|textarea)\b)/gim;
+
 /** Markdown of the user or of the model, with nothing left open that would take in what follows. */
 export function closed(markdown: string): string {
-  let fence: RegExpExecArray | null = null;
-  const lines = markdown
-    .trim()
-    .split(/\r\n|\r|\n/)
-    .map((line) => {
-      const mark = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line);
-      if (fence) {
-        if (mark && mark[2].startsWith(fence[2]) && !mark[3].trim()) {
-          fence = null;
-        }
-        return line;
-      }
-      fence = mark;
-      // These go on to their own end, over empty lines too.
-      return line.replace(/^( {0,3})<(?=[!?]|(?:script|pre|style|textarea)\b)/i, '$1\\<');
+  let text = markdown.trim().replace(/\r\n?/g, '\n');
+  for (;;) {
+    const root = readMarkdown(text);
+    const edits = everyNode(root).flatMap((node) => {
+      const { start, end } = placeOf(node);
+      const isBlock = node.type === 'html' && /(?:^|\n)(?:[\s>\d.)*+-]|\[\^[^\]\n]+\]:)*$/.test(text.slice(Math.max(0, start - 200), start));
+      const own = text.slice(start, end);
+      return isBlock && own.search(LONG_HTML) === 0 ? [{ start, end, to: own.replace(LONG_HTML, '$1\\<') }] : [];
     });
-  const open = fence as RegExpExecArray | null;
-  return [...lines, ...(open ? [open[1] + open[2]] : [])].join('\n');
+    if (edits.length === 0) {
+      // A fence in a list or a quote ends with it.
+      const last = root.children[root.children.length - 1];
+      const code = last?.type === 'code' ? text.slice(placeOf(last).start) : '';
+      const fence = /^(?:`{3,}|~{3,})/.exec(code)?.[0];
+      const isOpen = fence && !new RegExp(`\\n {0,3}${fence}${fence[0]}*[ \\t]*$`).test(code);
+      return isOpen ? `${text}\n${fence}` : text;
+    }
+    text = edited(text, edits); // what stood in it is read now
+  }
 }
 
 export const asQuote = (text: string) => `> ${asWords(text)}`;

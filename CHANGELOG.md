@@ -12,6 +12,7 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 - The README shows the way from a question RCA cannot answer to an exported decision, in six pictures taken from the real app (step 77). `scripts/readme_workflow.py` takes them again, so that the pictures can follow the app; the ones there were from 1.6.
 
 ### Fixed
+- In an exported Notebook, a code block inside a list no longer turns everything after it into code. RCA took the end of such a block for the start of another one. A comment or an HTML block in a list is closed too.
 - A file that is saved while RCA reads it no longer keeps its old text in answers. RCA noted the new file as read, but had the old text, and adding the file again changed nothing.
 
 ## [1.7.0] - 2026-12-31

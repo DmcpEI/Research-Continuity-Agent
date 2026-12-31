@@ -117,6 +117,19 @@ describe('The notebook as a Markdown file', () => {
     expect(closed('```\na\n```')).toBe('```\na\n```');
   });
 
+  it.each([
+    ['a fence that ends in its list', '- ```\n  pip install x\n  ```\n\nDone.', '- ```\n  pip install x\n  ```\n\nDone.'],
+    ['a fence left open in a list, which ends with it', '- a\n\n  ```\n  b', '- a\n\n  ```\n  b'],
+    ['a fence whose start is HTML to a reader', '<details>\n```\na\n\nb\n```\n</details>', '<details>\n```\na\n\nb\n```\n</details>\n```'],
+    ['a longer fence', '````\n```\n', '````\n```\n````'],
+    ['a comment in code', '```\n<!-- a -->\n```', '```\n<!-- a -->\n```'],
+    ['a comment that swallowed the next', '<!-- a\n\n<!-- b', '\\<!-- a\n\n\\<!-- b'],
+    ['a comment in a line', 'a <!-- b --> c', 'a <!-- b --> c'],
+    ['a comment in a list', '- <!-- a', '- \\<!-- a'],
+  ])('leaves nothing open, and closes nothing that is closed: %s', (_, markdown, expected) => {
+    expect(closed(markdown)).toBe(expected);
+  });
+
   it('gives the words a question was about', () => {
     expect(quotes(read(toMarkdown([{ ...ANSWER, about: 'fails on _wet_ boxes' }], {}, 'About.')))[0]).toBe('fails on _wet_ boxes');
   });
