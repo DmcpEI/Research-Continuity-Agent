@@ -308,7 +308,7 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     const { sent, server, user } = openApp([HIGHLIGHT, entry('d1'), entry('i1', { kind: 'idea', title: 'Try rubber' })]);
     const item = within((await book().findByText(HIGHLIGHT.text)).closest('li') as HTMLElement);
     await user.click(item.getByRole('button', { name: 'Use in…' }));
-    const field = item.getByRole('textbox', { name: 'Question, idea or decision' });
+    const field = item.getByRole('textbox', { name: 'Section, question, idea or decision' });
     expect(field).toHaveFocus();
     expect(item.getByRole('button', { name: 'New idea' })).toBeDisabled();
     await user.type(field, 'rubber');
@@ -317,7 +317,7 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     expect(await item.findByText(/Used in “Try rubber”/)).toBeInTheDocument();
     expect(item.getByRole('button', { name: 'Use in…' })).toHaveFocus();
     await user.click(item.getByRole('button', { name: 'Use in…' }));
-    await user.type(item.getByRole('textbox', { name: 'Question, idea or decision' }), ' Why rubber? ');
+    await user.type(item.getByRole('textbox', { name: 'Section, question, idea or decision' }), ' Why rubber? ');
     server.on['POST /api/notebook/entries'] = () => json({ detail: 'No room.' }, 500);
     await user.click(item.getByRole('button', { name: 'New question' }));
     expect(await item.findByText(/Not linked: No room/)).toBeInTheDocument();

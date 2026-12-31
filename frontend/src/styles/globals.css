@@ -3322,6 +3322,284 @@ button.note-number {
   overflow-wrap: anywhere;
 }
 
+/* An outline: a text to be, not a form. What changes it stands back until it is wanted. */
+.notebook-tabs + .outline {
+  margin-top: var(--s-2);
+}
+
+.outline-list {
+  margin-bottom: var(--s-4);
+}
+
+.outline-list small {
+  align-self: center;
+}
+
+.outline > * {
+  max-width: 760px;
+}
+
+.outline-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-4);
+  margin-left: calc(-1 * var(--s-2));
+  background: var(--bg);
+}
+
+.outline-state {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.outline :is(.is-problem, .notebook-problem),
+.outline-new .is-problem {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+.outline-section {
+  margin-top: var(--s-6);
+  scroll-margin-top: var(--s-8);
+}
+
+.outline-section.is-depth-0 {
+  margin-top: var(--s-2);
+}
+
+.outline-section:is(.is-depth-2, .is-depth-3, .is-depth-4) {
+  margin-top: var(--s-4);
+  padding-left: var(--s-4);
+}
+
+.outline-section.is-depth-3 {
+  padding-left: var(--s-8);
+}
+
+.outline-section.is-depth-4 {
+  padding-left: calc(var(--s-8) + var(--s-4));
+}
+
+.outline-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.outline-head > :first-child {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-read);
+}
+
+.is-depth-0 > .outline-head > :first-child {
+  font-size: var(--fs-lg);
+}
+
+.outline-number {
+  flex: none;
+  color: var(--text-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.outline-head small {
+  flex: none;
+  font-weight: 400;
+}
+
+.outline-head input {
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.outline-more,
+.outline-more > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.outline-more {
+  gap: var(--s-2) var(--s-6);
+  margin: var(--s-1) 0 var(--s-2);
+}
+
+.outline-more .label-add {
+  flex: 1 0 100%;
+}
+
+.outline-text textarea {
+  display: block;
+  width: 100%;
+  min-height: 2.5em;
+  max-height: 60vh;
+  margin: var(--s-1) 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content; /* as the notes of a paper */
+}
+
+.outline-text > [role='status'] {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.outline-items > li {
+  flex-wrap: wrap;
+  border-top: 2px solid transparent; /* where a thing is let go */
+}
+
+.outline-items > li > :first-child {
+  flex-basis: 60%;
+}
+
+.outline-items .highlight-words,
+.outline-items .entry-link-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.outline-items .notebook-problem {
+  flex-basis: 100%;
+  margin: 0 var(--s-2) var(--s-1);
+}
+
+.outline-more .chip-button:disabled,
+.outline-items .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* In a narrow window the buttons come under the words. */
+@container (max-width: 420px) {
+  .outline-head {
+    flex-wrap: wrap;
+  }
+
+  .outline-head > :first-child,
+  .outline-items > li > :first-child {
+    flex-basis: 100%;
+  }
+
+  .outline-items > li > div {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .outline-section.outline-section {
+    padding-left: 0;
+  }
+}
+
+/* The buttons of a thing are there when it is pointed at or reached; always where nothing can point. */
+@media (hover: hover) {
+  .outline-items > li:not(:hover, :focus-within) > .icon-button {
+    opacity: 0;
+  }
+}
+
+.outline-items > li.is-over {
+  border-top-color: var(--accent);
+}
+
+.outline-section.is-over {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.outline-foot {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: calc(-1 * var(--s-2));
+}
+
+.outline-foot .text-button {
+  color: var(--text-2);
+}
+
+.outline-add {
+  max-width: none;
+}
+
+.outline-add .paper-questions {
+  max-height: 320px;
+  margin: var(--s-1) 0 0;
+  overflow-y: auto;
+}
+
+.outline-add > p {
+  margin: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.outline > .label-add {
+  margin-top: var(--s-6);
+}
+
+.outline-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  max-width: 560px;
+}
+
+.outline-new label {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.outline-new :is(input, textarea) {
+  display: block;
+  width: 100%;
+  margin: var(--s-1) 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+
+.outline-new textarea {
+  max-height: 50vh;
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+}
+
+.outline-new-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
 /* The categories and statuses in Settings: one list at a time, its names changed in place. */
 .settings .library-tabs {
   flex-wrap: wrap;

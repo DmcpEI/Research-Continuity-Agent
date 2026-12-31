@@ -49,7 +49,8 @@ describe('Highlights on the pages (step 66a-2)', () => {
         return json({ words: url.endsWith('page=1') ? WORDS : [], file_version: 'first' });
       }
       if (url.startsWith('/api/notebook')) {
-        return json({ items: [], total: 0, kept: 0, papers: [], tags: [] });
+        const stands = url.includes('kind=highlight') && url.includes('source_id=src%3Apdf%2Fa') ? [{ id: 'highlight:used', kind: 'highlight', sections: [{ id: 's1', title: 'Method', outline: 'o1', outline_title: 'Thesis' }] }] : [];
+        return json({ items: stands, total: 0, kept: 0, papers: [], tags: [] });
       }
       if (url === '/api/labels') {
         return json(labels);
@@ -198,7 +199,7 @@ describe('Highlights on the pages (step 66a-2)', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copied } });
     await user.click(button('Method: “a0 b0”'));
     await user.click(button('Use in…'));
-    const field = screen.getByRole('textbox', { name: 'Question, idea or decision' });
+    const field = screen.getByRole('textbox', { name: 'Section, question, idea or decision' });
     await user.type(field, 'Seal twice');
     fireEvent.keyDown(field, { key: 'c', metaKey: true });
     fireEvent.keyDown(field, { key: 'ArrowLeft', shiftKey: true });
@@ -274,6 +275,16 @@ describe('Highlights on the pages (step 66a-2)', () => {
     confirm.mockReturnValue(true);
     await user.click(button('Discard it'));
     expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
+  });
+
+  it('says in which section one stands, and asks before it goes', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user } = await open(highlight('used', 0, 1));
+    click(0);
+    expect(await screen.findByRole('button', { name: 'Method · Thesis' })).toBeInTheDocument();
+    await user.click(button('Remove'));
+    expect(confirm).toHaveBeenCalledWith('Remove this highlight? What you use it in keeps its words, but no longer leads to the paper.');
+    expect(server).toHaveLength(1);
   });
 
   it('removes one at once, asks first when there is a note, and can mark the words again', async () => {

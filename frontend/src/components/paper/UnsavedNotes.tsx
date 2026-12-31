@@ -17,6 +17,7 @@ const ABOUT = {
   paper: (title: string) => `Your notes about ${title} are`,
   words: (title: string) => `Your note on a highlight in ${title} is`,
   note: (title: string) => `Your note ${title} is`,
+  section: (title: string) => `What you wrote for the section ${title} is`,
   template: (title: string) => `The text of your template ${title} is`,
 };
 

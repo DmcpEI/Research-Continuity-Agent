@@ -9,6 +9,7 @@ import { displayTitle } from '../chat/suggestions';
 import { Icon } from '../Icon';
 import { isDay } from '../notebook/markdown';
 import { Marked } from '../notebook/Marked';
+import { withoutMarks } from '../notebook/matches';
 import { toDay } from '../paper/paperWork';
 import { KindDot } from '../viewer/KindDot';
 import { ENTRY_KINDS, type Entry, linkKind, statusName } from './entries';
@@ -192,7 +193,8 @@ function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 
   );
 }
 
-function Linked({ linked }: { linked: ApiLinked }) {
+/** What stands at the other end of a link, in a line or two. */
+export function Linked({ linked }: { linked: ApiLinked }) {
   const labels = useLabels();
   const { text, titles, page, gone, kind } = linked;
   const title = displayTitle(titles[0] ?? '');
@@ -204,7 +206,7 @@ function Linked({ linked }: { linked: ApiLinked }) {
           <KindDot kind={linked.highlight_kind} />
           {[linkKind(labels, linked), from].filter(Boolean).join(' · ')}
         </span>
-        <span className={kind === 'highlight' ? 'highlight-words' : 'entry-link-text'}>{text || title}</span>
+        <span className={kind === 'highlight' ? 'highlight-words' : 'entry-link-text'}>{(kind === 'note' ? withoutMarks(text) : text) || title}</span>
       </span>
       {gone ? <small>no longer there</small> : null}
     </>

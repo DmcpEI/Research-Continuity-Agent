@@ -142,6 +142,28 @@ CREATE TABLE IF NOT EXISTS links (
     PRIMARY KEY (entry, item)
 );
 
+-- An outline (step 72c) is a tree of sections, itself the one without a parent. `text`: what the
+-- section is to say. `place`: its order among those with the same parent.
+CREATE TABLE IF NOT EXISTS sections (
+    id TEXT PRIMARY KEY,
+    parent TEXT,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    place INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- What stands in a section. `item`: as in `links`. `seen`: what it was when it was put there; the
+-- triggers below write into it what it was at the end, when it is removed.
+CREATE TABLE IF NOT EXISTS placed (
+    section TEXT NOT NULL,
+    item TEXT NOT NULL,
+    seen TEXT NOT NULL,
+    place INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (section, item)
+);
+
 -- What was added after an open question was asked, and searched for an answer to it. `at`: when
 -- that was added. `score`: how well it may answer; empty when it does not, or was turned down.
 CREATE TABLE IF NOT EXISTS looks (
@@ -183,6 +205,32 @@ END;
 CREATE TRIGGER IF NOT EXISTS entries_looks AFTER DELETE ON entries BEGIN
     DELETE FROM looks WHERE entry = old.id;
 END;
+CREATE TRIGGER IF NOT EXISTS sections_placed AFTER DELETE ON sections BEGIN
+    DELETE FROM placed WHERE section = old.id;
+END;
+-- What stands in a section keeps the words it had last, whoever removes it. (Of an entry:
+-- `Notebook.remove_entry`, because its sources come from what it rests on.)
+CREATE TRIGGER IF NOT EXISTS highlights_last BEFORE DELETE ON highlights BEGIN
+    UPDATE placed SET seen = json_set(seen, '$.highlight_kind', old.kind)
+    WHERE item = 'highlight:' || old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_last BEFORE DELETE ON paper_work
+WHEN trim(old.notes, char(9, 10, 11, 12, 13, 32)) <> '' BEGIN
+    UPDATE placed SET seen = json_set(seen, '$.text', substr(old.notes, 1, 1000))
+    WHERE item = 'note:' || old.source_id;
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_emptied_last BEFORE UPDATE OF notes ON paper_work
+WHEN trim(new.notes, char(9, 10, 11, 12, 13, 32)) = ''
+AND trim(old.notes, char(9, 10, 11, 12, 13, 32)) <> '' BEGIN
+    UPDATE placed SET seen = json_set(seen, '$.text', substr(old.notes, 1, 1000))
+    WHERE item = 'note:' || old.source_id;
+END;
+CREATE TRIGGER IF NOT EXISTS nodes_last BEFORE DELETE ON nodes
+WHEN old.kind IN ('paper', 'experiment', 'note') BEGIN
+    UPDATE placed SET seen = json_set(seen, '$.titles[0]', old.title)
+    WHERE item IN ('source:' || old.id, 'file:' || old.id, 'note:' || old.id)
+    OR (item LIKE 'highlight:%' AND json_extract(seen, '$.sources[0]') = old.id);
+END;
 CREATE TRIGGER IF NOT EXISTS notes_tags AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
     DELETE FROM tags WHERE item = 'file:' || old.id;
 END;
@@ -195,6 +243,8 @@ CREATE TRIGGER IF NOT EXISTS notes_help AFTER DELETE ON nodes WHEN old.kind = 'n
 END;
 
 CREATE INDEX IF NOT EXISTS idx_note_versions_source_id ON note_versions(source_id);
+CREATE INDEX IF NOT EXISTS idx_links_item ON links(item);
+CREATE INDEX IF NOT EXISTS idx_placed_item ON placed(item);
 CREATE INDEX IF NOT EXISTS idx_tags_key ON tags(key);
 CREATE INDEX IF NOT EXISTS idx_highlights_source_id ON highlights(source_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);

@@ -32,8 +32,10 @@ export default function App() {
   }
   // The same for the one thing shown in the notebook.
   const lastItem = useRef<string | null>(null);
+  const lastOutline = useRef<string | null>(null); // '' for the list of them
   if (pathname === '/notebook') {
     lastItem.current = new URLSearchParams(search).get('item') || null;
+    lastOutline.current = new URLSearchParams(search).get('outline');
   }
   const openPaper = useCallback((id: string | null) => navigate(toLibrary(id)), [navigate]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -71,6 +73,7 @@ export default function App() {
       <Sidebar
         chats={chats}
         libraryAt={pathname === '/library' ? undefined : toLibrary(lastPaper.current)}
+        notebookAt={pathname === '/notebook' || !lastOutline.current ? undefined : `/notebook?outline=${encodeURIComponent(lastOutline.current)}`}
         onPickerOpenChange={setPickerOpen}
         pickerOpen={pickerOpen}
       />
@@ -100,7 +103,7 @@ export default function App() {
           />
         </div>
         <div className="page" hidden={pathname !== '/notebook'}>
-          <Notebook isOpen={pathname === '/notebook'} itemId={lastItem.current} onOpenPaper={openPaper} />
+          <Notebook isOpen={pathname === '/notebook'} itemId={lastItem.current} outlineId={lastOutline.current} onOpenPaper={openPaper} />
         </div>
         <div className="page" hidden={pathname !== '/agent'}>
           <Tasks onModelRefused={openPicker} />

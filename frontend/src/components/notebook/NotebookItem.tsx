@@ -9,7 +9,7 @@ import { toRunsQuery } from '../chat/runsQuery';
 import { displayTitle } from '../chat/suggestions';
 import { isEntry } from '../entries/entries';
 import { EntryItem } from '../entries/EntryItem';
-import { UsedIn } from '../entries/UsedIn';
+import { StandsIn, UsedIn } from '../entries/UsedIn';
 import { UseIn } from '../entries/UseIn';
 import { Icon } from '../Icon';
 import { toDay } from '../paper/paperWork';
@@ -56,6 +56,7 @@ export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLi
         {problem}
       </p>
       <UsedIn entries={usedIn} />
+      <StandsIn sections={item.sections ?? []} />
       <div className="notebook-foot">
         <Tags item={item} knownTags={knownTags} onTag={onTag} />
         <UseIn item={item.id} />
@@ -157,7 +158,7 @@ function SavedAnswer({ item, onOpenSource }: { item: ApiNotebookItem; onOpenSour
           className="chip-button"
           disabled={remove.isPending}
           onClick={() => {
-            if (window.confirm(`Take this answer out of your notebook?${item.used_in?.length ? USED_ANSWER : ''}`)) {
+            if (window.confirm(`Take this answer out of your notebook?${item.used_in?.length || item.sections?.length ? USED_ANSWER : ''}`)) {
               remove.mutate();
             }
           }}

@@ -2,8 +2,8 @@ import { type ReactNode, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { type ApiHighlight, changeHighlight, errorText, removeHighlight } from '../../api/client';
-import { useEntriesOn } from '../entries/entries';
-import { UsedIn } from '../entries/UsedIn';
+import { useEntriesOn, useSectionsOf } from '../entries/entries';
+import { StandsIn, UsedIn } from '../entries/UsedIn';
 import { UseIn } from '../entries/UseIn';
 import { NotesState } from '../paper/NotesState';
 import { discardNotes, useNotes } from '../paper/useNotes';
@@ -32,6 +32,8 @@ export function HighlightCard({ sourceId, highlight, onKind, onRemove, children 
   const [problem, setProblem] = useState('');
   const { data: entries = [] } = useEntriesOn(sourceId);
   const usedIn = entries.filter(({ rests_on: links }) => links?.some((linked) => linked.id === `highlight:${id}`));
+
+  const sections = useSectionsOf(id, sourceId);
 
   const change = useMutation({
     scope: { id: `highlight-${id}` }, // one after the other: the last choice is the one kept
@@ -101,6 +103,7 @@ export function HighlightCard({ sourceId, highlight, onKind, onRemove, children 
         ) : null}
       </div>
       <UsedIn entries={usedIn.map(({ id: entry, title }) => ({ id: entry, text: title }))} />
+      <StandsIn sections={sections} />
       <div className="highlight-actions">
         {children}
         <UseIn item={`highlight:${id}`} />
@@ -108,7 +111,7 @@ export function HighlightCard({ sourceId, highlight, onKind, onRemove, children 
           className="text-button"
           disabled={remove.isPending}
           onClick={() => {
-            if (mayRemove(notes.text, usedIn.length)) {
+            if (mayRemove(notes.text, usedIn.length + sections.length)) {
               remove.mutate();
             }
           }}

@@ -233,6 +233,24 @@ CREATE TABLE links (                         -- what a question, idea or decisio
     PRIMARY KEY (entry, item)
 );                                           -- deleted with the entry, not with what it points at
 
+CREATE TABLE sections (                      -- an outline is a tree of these, itself the one without a parent (step 72c)
+    id              TEXT PRIMARY KEY,        -- made by the app, so that sending it twice is one section
+    parent          TEXT,                    -- sections.id
+    title           TEXT NOT NULL,
+    text            TEXT NOT NULL DEFAULT '', -- what it is to say, Markdown
+    place           INTEGER NOT NULL,        -- its order among those with the same parent
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE placed (                        -- what stands in a section (step 72c)
+    section         TEXT NOT NULL,           -- sections.id
+    item            TEXT NOT NULL,           -- as in links; nothing is copied
+    seen            TEXT NOT NULL,           -- JSON: what it is; its last words are written here when it is removed (by triggers; of an entry by `remove_entry`)
+    place           INTEGER NOT NULL,
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY (section, item)
+);                                           -- deleted with the section, not with what it points at
+
 CREATE TABLE tags (                          -- in the notebook (step 72a)
     item            TEXT NOT NULL,           -- "highlight:" | "note:" (on a paper) | "file:" (a note) | "answer:" | "entry:", and its id
     key             TEXT NOT NULL,           -- the tag without capitals and accents

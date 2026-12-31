@@ -3,11 +3,11 @@ import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiPaperWork, changePaperWork, errorText, getPaperWork } from '../../api/client';
 import { paperWorkKey, showKept } from './paperWork';
 
-/** What the notes are on, a paper or words marked in it, or a note of its own, and how they are kept. */
+/** What the notes are on, such as a paper or words marked in it, or a note of its own, and how they are kept. */
 export type NotesTarget = {
   key: string;
   sourceId: string;
-  what: 'paper' | 'words' | 'note' | 'template';
+  what: 'paper' | 'words' | 'note' | 'template' | 'section';
   /** Its name, when that is not the title of the source. */
   called?: (text: string) => string | undefined;
   /** What the app shows as kept. */
@@ -52,7 +52,10 @@ export type Unsaved = Pick<Draft, 'target' | 'text'> & NonNullable<Draft['proble
 let unsaved: Unsaved[] = [];
 
 function tellAll() {
-  unsaved = [...drafts.values()].flatMap(({ target, text, problem }) => (problem ? [{ target, text, ...problem }] : []));
+  const now = [...drafts.values()].flatMap(({ target, text, problem }) => (problem ? [{ target, text, ...problem }] : []));
+  if (now.length > 0 || unsaved.length > 0) {
+    unsaved = now; // else each key typed anywhere would draw the pages that list them anew
+  }
   listeners.forEach((listener) => listener());
 }
 const subscribe = (listener: () => void) => {
@@ -128,6 +131,8 @@ export function forgetNotes(sourceId: string) {
 
 /** Whether something is typed that is not saved yet; of notes on a paper the key is its ID. */
 export const hasDraft = (key: string) => drafts.has(key);
+/** What is typed and not saved yet. */
+export const draftOf = (key: string) => drafts.get(key)?.text;
 export const useIsDraft = (key: string) => useSyncExternalStore(subscribe, () => drafts.has(key));
 
 /** The notes that could not be saved, and why. */

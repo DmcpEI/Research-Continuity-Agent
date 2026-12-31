@@ -7,9 +7,10 @@ import { labelOf, useLabels } from '../../hooks/useLabels';
 import { useOffers } from '../../hooks/useOffers';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
-import { type Entry, isEntry, MEANINGS, toEntryId, useShowInNotebook } from '../entries/entries';
+import { type Entry, isEntry, MEANINGS, toEntryId, useShowInNotebook, useShowOutline } from '../entries/entries';
 import { EntryDialog } from '../entries/EntryDialog';
 import { Icon } from '../Icon';
+import { Outlines } from '../outline/Outlines';
 import { toDay } from '../paper/paperWork';
 import { highlightsKey } from '../viewer/highlights';
 import type { OpenPassage } from '../viewer/openPassage';
@@ -42,11 +43,13 @@ type NotebookViewProps = {
   isOpen: boolean;
   /** The one thing to show, instead of the list. */
   itemId: string | null;
+  /** An outline to show instead of what is kept; '' for the list of outlines. */
+  outlineId?: string | null;
   onOpenPaper: (sourceId: string) => void;
 };
 
 /** Everything the user keeps, from every paper and conversation, to be found by what it says. */
-export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps) {
+export function NotebookView({ isOpen, itemId, outlineId = null, onOpenPaper }: NotebookViewProps) {
   const queryClient = useQueryClient();
   const [chosen, setFilters] = useState(NO_FILTERS);
   const labels = useLabels();
@@ -56,11 +59,12 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
   const filters: NotebookFilters = { ...chosen, label: label?.id ?? '' };
   const [shown, setShown] = useState(PAGE);
   const show = useShowInNotebook();
+  const showOutline = useShowOutline();
   const offers = useOffers();
   const { data, isError, error, refetch, isPlaceholderData } = useQuery({
     queryKey: ['notebook', itemId ?? filters, shown, filters.status === 'offered' ? offers.map(({ id }) => id) : null],
     queryFn: () => getNotebook(itemId ? { item: itemId } : filters, shown),
-    enabled: isOpen,
+    enabled: isOpen && outlineId === null,
     gcTime: 10_000, // each letter typed is another list
     placeholderData: keepPreviousData,
   });
@@ -227,26 +231,37 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
       <section aria-label="Notebook" className="library" onFocus={noteFocus}>
         <header className="library-header">
           <h1>Notebook</h1>
-          <div className="library-add">
-            <button className="main-button" onClick={() => setWritten({})} type="button">
-              New entry
-            </button>
-            <button
-              className="plain-button"
-              disabled={!data || data.total === 0 || exportAll.isPending}
-              onClick={() => makeExport()}
-              title="Everything listed below, as one file"
-              type="button"
-            >
-              {exportAll.isPending ? 'Exporting…' : 'Export as Markdown'}
-            </button>
-          </div>
+          {outlineId === null ? (
+            <div className="library-add">
+              <button className="main-button" onClick={() => setWritten({})} type="button">
+                New entry
+              </button>
+              <button
+                className="plain-button"
+                disabled={!data || data.total === 0 || exportAll.isPending}
+                onClick={() => makeExport()}
+                title="Everything listed below, as one file"
+                type="button"
+              >
+                {exportAll.isPending ? 'Exporting…' : 'Export as Markdown'}
+              </button>
+            </div>
+          ) : null}
         </header>
+        <div aria-label="Part of the notebook" className="library-tabs notebook-tabs" role="group">
+          <button aria-pressed={outlineId === null} onClick={() => (outlineId === null ? undefined : show(null))} type="button">
+            Everything
+          </button>
+          <button aria-pressed={outlineId !== null} onClick={() => showOutline('')} type="button">
+            Outlines
+          </button>
+        </div>
+        <Outlines id={outlineId} isOpen={isOpen && outlineId !== null} onOpenLinked={openLinked} problem={problem} />
         {exportAll.isError ? (
           <p className="library-problem" role="alert">{`Not exported: ${errorText(exportAll.error)}`}</p>
         ) : null}
 
-        {itemId === null && (isFiltered || (data && data.kept > 0)) ? (
+        {outlineId === null && itemId === null && (isFiltered || (data && data.kept > 0)) ? (
           <div className="library-bar notebook-bar">
             <label className="library-find">
               Find
@@ -304,7 +319,7 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
           </div>
         ) : null}
 
-        <div className="library-list">
+        <div className="library-list" hidden={outlineId !== null}>
           {offers.length > 0 && itemId === null && filters.status !== 'offered' ? (
             <p className="notebook-offers" role="status">
               {`Something you added may answer ${offers.length === 1 ? 'an open question' : `${offers.length} open questions`} of yours.`}

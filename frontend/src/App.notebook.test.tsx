@@ -245,10 +245,12 @@ describe('The Notebook page (step 72a)', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
-  it('says what becomes of an entry that rests on a saved answer', async () => {
+  it.each([
+    ['an entry that rests on', { used_in: [{ id: 'entry:d1', kind: 'decision' as const, text: 'Use 512 px', sources: [], titles: [] }] }],
+    ['a section that holds', { used_in: [], sections: [{ id: 's1', title: 'Method', outline: 'o1', outline_title: 'Thesis' }] }],
+  ])('says what becomes of %s a saved answer', async (_, used) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const used_in = [{ id: 'entry:d1', kind: 'decision' as const, text: 'Use 512 px', sources: [], titles: [] }];
-    const { user } = openNotebook({ items: [{ ...ANSWER, used_in }] });
+    const { user } = openNotebook({ items: [{ ...ANSWER, ...used }] });
     await user.click(await press(/How often does it open/));
     await user.click(book().getByRole('button', { name: 'Remove' }));
     expect(confirm).toHaveBeenCalledWith('Take this answer out of your notebook? What you use it in keeps only its question.');

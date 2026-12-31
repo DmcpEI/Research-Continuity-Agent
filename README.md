@@ -31,6 +31,8 @@ The Notebook has all of that in one place, with the answers you saved: search it
 
 Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds.
 
+For writing there are outlines: the sections of a thesis or a paper, with the quotes, notes, answers, decisions and runs that belong in each. A thing can be in as many sections as you like and stays one thing. An outline, or one section of it, is exported as Markdown or LaTeX, each quote with its title and page.
+
 Ask about your experiment runs, "which run was best on the unseen mugs?", and RCA compares the numbers in their files itself. Above the answer it says what it looked for, and "Change" corrects it when that is not what you meant.
 
 Earlier questions are in the sidebar: "Find" looks through what you asked and what was answered, and each can have a name of your own.

@@ -18,7 +18,7 @@ export const isDay = (value: unknown): value is string | Date =>
   (typeof value === 'string' || value instanceof Date) && !Number.isNaN(new Date(value).getTime());
 
 /** Words from a source as one line of Markdown that reads as the same words. */
-const asWords = (text: string) =>
+export const asWords = (text: string) =>
   text
     .replace(/\s+/g, ' ')
     .trim()
@@ -60,7 +60,7 @@ export function closed(markdown: string): string {
   return [...lines, ...(open ? [open[1] + open[2]] : [])].join('\n');
 }
 
-const asQuote = (text: string) => `> ${asWords(text)}`;
+export const asQuote = (text: string) => `> ${asWords(text)}`;
 
 const factsOf = (facts: (string | null | undefined | false)[]) => facts.filter(Boolean).join(', ');
 const tagsOf = ({ tags }: ApiNotebookItem) => (tags.length > 0 ? `Tags: ${tags.map(asWords).join(', ')}` : '');
@@ -70,7 +70,7 @@ function highlightText(item: ApiNotebookItem, labels: ApiLabels): string[] {
   return [asQuote(item.text), `${facts}. ${tagsOf(item)}`.trim(), item.note?.trim() ? `My note:\n\n${closed(item.note)}` : ''];
 }
 
-function answerText(item: ApiNotebookItem): string[] {
+export function answerText(item: ApiNotebookItem): string[] {
   const { answer } = toSaved(item);
   const cited = citeText(answer?.content ?? item.text, answer?.citations ?? []);
   const facts = factsOf([
@@ -93,7 +93,7 @@ function answerText(item: ApiNotebookItem): string[] {
   ];
 }
 
-function linkText(linked: ApiLinked, labels: ApiLabels): string {
+export function linkText(linked: ApiLinked, labels: ApiLabels): string {
   const { text, titles, page, gone } = linked;
   const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
   const where = factsOf([text ? from && asWords(from) : '', page ? `p. ${page}` : '', gone && 'no longer in RCA']);
@@ -101,7 +101,7 @@ function linkText(linked: ApiLinked, labels: ApiLabels): string {
   return `- ${asWords(linkKind(labels, linked))}: ${asWords(words)}${where ? ` (${where})` : ''}`;
 }
 
-function entryText(item: Entry, labels: ApiLabels): string[] {
+export function entryText(item: Entry, labels: ApiLabels): string[] {
   const { title, text, at, rests_on: restsOn = [] } = item;
   return [
     `### ${asWords(title)}`,
@@ -124,7 +124,7 @@ export const experimentsOf = ({ rests_on: restsOn = [] }: ApiNotebookItem) =>
   restsOn.filter(({ kind, gone }) => kind === 'experiment' && !gone).map(({ sources: [id] }) => id);
 
 /** A file as it is, whatever marks are in it. */
-function asFile(text: string): string {
+export function asFile(text: string): string {
   const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(([run]) => run.length + 1)));
   return `${fence}
 ${text.trim()}

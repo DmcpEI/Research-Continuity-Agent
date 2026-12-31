@@ -683,6 +683,8 @@ export type ApiNotebookItem = {
   updated_at?: string;
   rests_on?: ApiLinked[];
   used_in?: ApiLinked[];
+  /** Of outlines, in which it stands. */
+  sections?: { id: string; title: string; outline: string; outline_title: string }[];
   /** Not asked for itself: something that was asked for rests on it. */
   is_evidence?: boolean;
 };
@@ -698,7 +700,7 @@ export type ApiNotebook = {
   tags: { name: string; count: number }[];
 };
 
-export async function getNotebook(filters: Partial<NotebookFilters> & { item?: string; evidence?: 'true' }, limit: number): Promise<ApiNotebook> {
+export async function getNotebook(filters: Partial<NotebookFilters> & { item?: string; section?: string; evidence?: 'true' }, limit: number): Promise<ApiNotebook> {
   const asked = Object.entries({ ...filters, limit: String(limit) }).filter(([, value]) => value);
   return parseJson<ApiNotebook>(await fetch(`/api/notebook?${new URLSearchParams(asked)}`));
 }
@@ -765,6 +767,56 @@ export async function removeEntry(id: string): Promise<{ id: string }> {
 
 export async function changeLinks(entry: string, change: { add?: string[]; remove?: string[] }): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await sendJson('/api/notebook/links', 'PATCH', { entry, ...change }));
+}
+
+/** `depth`: 0 for the outline itself. */
+type SectionPlace = { id: string; title: string; depth: number };
+
+/** An outline and its sections, each after the one it is in; the outline itself is the first. `used_at`: when something was
+ * put there last. */
+export type ApiOutlineSummary = { id: string; title: string; sections: (SectionPlace & { count: number; used_at: string | null })[] };
+
+/** `text`: what it is to say. `items`: what stands in it, by the IDs of the notebook, each as it is now. */
+export type ApiSection = SectionPlace & { parent: string | null; text: string; items: ApiLinked[] };
+
+export type ApiOutline = { id: string; title: string; sections: ApiSection[] };
+
+export async function getOutlines(): Promise<ApiOutlineSummary[]> {
+  return (await parseJson<{ outlines: ApiOutlineSummary[] }>(await fetch('/api/outlines'))).outlines;
+}
+
+/** An outline, or one of its sections with those in it. */
+export async function getOutline(id: string): Promise<ApiOutline> {
+  return parseJson<ApiOutline>(await fetch(`/api/outlines/${encodeURIComponent(id)}`));
+}
+
+/** `parent`: an outline when there is none. `sections`: those to make in it, `depth` from 1. */
+export async function addSection(section: {
+  id: string;
+  title: string;
+  parent?: string;
+  before?: string;
+  sections?: { title: string; depth: number }[];
+}): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson('/api/outlines/sections', 'POST', section));
+}
+
+export async function changeSection(id: string, change: { title?: string; text?: string; text_before?: string }): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson(`/api/outlines/sections/${id}`, 'PATCH', change));
+}
+
+/** `before`: the section it comes before; else it comes last. */
+export async function moveSection(id: string, to: { parent: string; before?: string }): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson(`/api/outlines/sections/${id}/move`, 'POST', to));
+}
+
+export async function removeSection(id: string): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await fetch(`/api/outlines/sections/${id}`, { method: 'DELETE' }));
+}
+
+/** Puts things in a section, takes them out of one, or with both moves them. */
+export async function placeItems(placing: { items: string[]; into?: string; out_of?: string; before?: string }): Promise<{ items: string[] }> {
+  return parseJson<{ items: string[] }>(await sendJson('/api/outlines/items', 'PATCH', placing));
 }
 
 export async function changeTags(item: string, change: { add?: string[]; remove?: string[] }): Promise<{ tags: string[] }> {

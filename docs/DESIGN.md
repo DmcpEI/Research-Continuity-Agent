@@ -200,6 +200,11 @@ What it finds shows the words around the first match under the name, and opens a
   the notebook has it already. An entry on its own always takes it along.
 - An answer that cites an entry says "Your decision, taken back, written down on …" beside it, and its button opens it here.
 - "Use in…" opens under the thing itself: one field that finds an entry or names a new one, and a button for each kind.
+- Its sections come first in that list, the one used last at the top. What stands in a section says so on its own line ("In"), and that opens it there.
+- "Everything" and "Outlines" are two tabs of one page (step 72c). An outline reads as the text it is to become: numbered titles, under each what
+  it is to say, then its things as on an entry. "Add" and "Write" stand under each section; the rest is behind "More", and the buttons of a
+  line show when it is pointed at or reached. What is not there to be pointed at (touch) always shows them.
+- Everything that can be dragged can also be moved by a button, and the focus goes along. A title is a field that looks like the title.
 - An entry is written in a dialog over the page, so that no search or filter can take the form away. Escape asks when something was written.
   Shown alone (`/notebook?item=`), an entry is open and the filters are away; "Show all" leads back to the list as it was.
 

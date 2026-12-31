@@ -48,7 +48,8 @@ function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: Ap
   const calls: { method: string; url: string; body: Record<string, unknown> }[] = [];
   // The work of `PAPER`; other papers have none.
   const highlights: ApiHighlights = { highlights: [], is_pdf_read: true };
-  const server = { work, on, highlights, sources: [source(PAPER, 'Bags', { page_count: 8, ...paper }), source('src:pdf/crates', 'Crates')] };
+  const placed: string[] = []; // highlights that stand in a section
+  const server = { work, on, highlights, placed, sources: [source(PAPER, 'Bags', { page_count: 8, ...paper }), source('src:pdf/crates', 'Crates')] };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -92,13 +93,15 @@ function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: Ap
         return json({ results: body.passages.map(({ node_id }: { node_id: string }) => ({ node_id, status: 'same' })) });
       }
       if (url.startsWith('/api/notebook?')) {
-        return json({ items: [], total: 0, kept: 0, papers: [], tags: [] });
+        const stands = url.includes('kind=highlight') ? server.placed.map((id) => ({ id: `highlight:${id}`, kind: 'highlight', sections: [{ id: 's1', title: 'Method', outline: 'o1', outline_title: 'Thesis' }] })) : [];
+        return json({ items: stands, total: 0, kept: 0, papers: [], tags: [] });
       }
       return json({});
     }),
   );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
@@ -106,7 +109,7 @@ function openApp(path = AT, { work = NOTHING, paper = {}, on = {} }: { work?: Ap
   );
   // What was sent to be kept, with the notes it was written over.
   const saved = () => calls.filter(({ method }) => method === 'PATCH').map(({ body }) => body);
-  return { calls, saved, server, user: userEvent.setup(), ...view };
+  return { calls, client, saved, server, user: userEvent.setup(), ...view };
 }
 const goTo = (name: string) => screen.getByRole('link', { name });
 const page = () => within(screen.getByRole('region', { name: 'Paper' }));
@@ -760,6 +763,29 @@ describe('The page of a paper (step 66)', () => {
     expect(written).toHaveBeenCalledWith('“Words of lost” (Bags, p. 3)\n\nMine');
     await user.click(list.getByRole('button', { name: 'Remove' }));
     expect(await list.findByText(/^None yet\./)).toBeInTheDocument();
+  });
+
+  it('asks before a lost highlight goes that stands in a section, and asks the server once for all', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { client, server, user } = openApp();
+    server.highlights.highlights = ['one', 'two', 'three'].map((id) => marked(id, { place: null }));
+    server.placed = ['two'];
+    const list = await highlights();
+    await list.findByText('Words of two');
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('kind=highlight')).length;
+    await waitFor(() => expect(asked()).toBe(1));
+    const remove = (at: number) => user.click(list.getAllByRole('button', { name: 'Remove' })[at]);
+    await waitFor(async () => {
+      await remove(1);
+      expect(confirm).toHaveBeenCalledWith('Remove this highlight? What you use it in keeps its words, but no longer leads to the paper.');
+    });
+    // It is put in a section meanwhile: whatever changes the notebook has it read again.
+    server.placed = ['one'];
+    confirm.mockClear();
+    await act(async () => void (await client.invalidateQueries({ queryKey: ['notebook'] })));
+    await remove(0);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(asked()).toBe(2);
   });
 
   it('does not call highlights lost when the PDF itself is gone', async () => {

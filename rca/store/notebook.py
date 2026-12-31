@@ -59,27 +59,27 @@ def _searched(text: str) -> str:
     return folded(text)
 
 
-def _whole(text: str) -> str:
+def whole(text: str) -> str:
     """Half an emoji, where a passage was cut, could be kept but the list not be sent."""
     return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
-def _one_line(text: str) -> str:
-    line = " ".join(_whole(text).split())
+def one_line(text: str) -> str:
+    line = " ".join(whole(text).split())
     if not line:
         raise ValueError("Say in a few words what it is.")
     return line
 
 
-def _as_json(value: object) -> str:
-    return _whole(json.dumps(value, allow_nan=False, ensure_ascii=False))
+def as_json(value: object) -> str:
+    return whole(json.dumps(value, allow_nan=False, ensure_ascii=False))
 
 
 def _words_asked_about(question: dict[str, Any] | None) -> str:
     """The words of a paper that were selected for a question such as "Why?"."""
     about = (question or {}).get("about")
     text = about.get("text") if isinstance(about, dict) else None
-    return _whole(text) if isinstance(text, str) else ""
+    return whole(text) if isinstance(text, str) else ""
 
 
 def _sources_of(citations: object) -> list[dict[str, str]]:
@@ -98,11 +98,11 @@ class NotebookStore:
     """One list over the tables where each kind is kept. Nothing is copied but saved answers."""
 
     def __init__(self, connect: Callable[[], sqlite3.Connection]) -> None:
-        self._connect = connect
+        self.connect = connect
 
     # ponytail: everything is read for each search, 10,000 entries in about 60 ms; an FTS5 index
     # kept by triggers when a library has several times that.
-    def _all(self, connection: sqlite3.Connection) -> list[dict[str, Any]]:
+    def all_of(self, connection: sqlite3.Connection) -> list[dict[str, Any]]:
         """Everything that is kept, newest first, each with the text it is searched by."""
         titles: dict[str, str] = {}
         items: list[dict[str, Any]] = []
@@ -249,7 +249,7 @@ class NotebookStore:
             },
         }
 
-    def _linked(
+    def linked(
         self, connection: sqlite3.Connection, item_id: str, by_id: dict[str, dict[str, Any]]
     ) -> dict[str, Any] | None:
         """What a link points at as it is now; None when it is gone."""
@@ -268,27 +268,44 @@ class NotebookStore:
         about = {"sources": [source_id], "titles": [row["title"]]}
         return {"id": item_id, "kind": row["kind"], "text": "", **about}
 
+    def linked_or_last(
+        self, connection: sqlite3.Connection, row: sqlite3.Row, by_id: dict[str, dict[str, Any]]
+    ) -> dict[str, Any]:
+        """What a row with `item` and `seen` points at; when it is gone, what it was."""
+        now = self.linked(connection, row["item"], by_id)
+        return now or json.loads(row["seen"]) | {"gone": True}
+
     def _add_links(
         self,
         connection: sqlite3.Connection,
         shown: Sequence[dict[str, Any]],
         items: Sequence[dict[str, Any]],
     ) -> None:
-        """Both ends: what an entry rests on, and in which entries a thing is used."""
+        """Both ends: what an entry rests on, and in which entries and sections a thing is used."""
         by_id = {item["id"]: item for item in items}
         for item in shown:
             item["used_in"] = []
+            item["sections"] = []
             if item["id"].startswith("entry:"):
                 item["rests_on"] = []
         are_shown = {item["id"] for item in shown}
         for row in connection.execute("SELECT * FROM links ORDER BY rowid").fetchall():
             entry = f"entry:{row['entry']}"
             if entry in are_shown:
-                now = self._linked(connection, row["item"], by_id)
-                seen = json.loads(row["seen"]) | {"gone": True}
-                by_id[entry]["rests_on"].append(now or seen)
+                by_id[entry]["rests_on"].append(self.linked_or_last(connection, row, by_id))
             if row["item"] in are_shown and entry in by_id:
                 by_id[row["item"]]["used_in"].append(self._as_linked(by_id[entry]))
+        for row in connection.execute(
+            "WITH RECURSIVE up(id, title, top, parent) AS (SELECT id, title, id, parent FROM "
+            "sections UNION SELECT up.id, up.title, s.id, s.parent FROM up JOIN sections AS s "
+            "ON s.id = up.parent) SELECT p.item, up.id, up.title, up.top, s.title AS top_title "
+            "FROM placed AS p JOIN up ON up.id = p.section AND up.parent IS NULL "
+            "JOIN sections AS s ON s.id = up.top ORDER BY p.rowid"
+        ).fetchall():
+            if row["item"] in are_shown:
+                section = {"id": row["id"], "title": row["title"]}
+                outline = {"outline": row["top"], "outline_title": row["top_title"]}
+                by_id[row["item"]]["sections"].append(section | outline)
 
     def find(
         self,
@@ -300,18 +317,20 @@ class NotebookStore:
         status: StatusFilter | None = None,
         label: str | None = None,
         item_id: str | None = None,
+        section: str | None = None,
         start: int = 0,
         limit: int = 50,
         with_evidence: bool = False,
     ) -> dict[str, Any]:
         """The entries that hold every word, and what there is to choose from. `label`: the
-        category of a highlight, or which status of an entry of this `kind`. `with_evidence`:
+        category of a highlight, or which status of an entry of this `kind`. `section`: what stands
+        in this one of an outline, or in those in it. `with_evidence`:
         after them also all that they rest on, through other entries too."""
         wanted = folded(words).split()
         offered = {offer["id"] for offer in self.offers()} if status == "offered" else set()
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.execute("BEGIN")  # one look at all the tables
-            items = self._all(connection)
+            items = self.all_of(connection)
             papers = Counter(source for item in items for source in item["sources"])
             names = {
                 source: title
@@ -319,10 +338,12 @@ class NotebookStore:
                 for source, title in zip(item["sources"], item["titles"], strict=True)
             }
             tags = Counter(name for item in items for name in item["tags"])
+            placed = self._placed_in(connection, section) if section else None
             found = [
                 item
                 for item in items
                 if (item_id is None or item["id"] == item_id)
+                and (placed is None or item["id"] in placed)
                 and (kind is None or kind in self._kinds(item))
                 and (label in (None, item.get("highlight_kind"), item.get("label")))
                 and (status in (None, item.get("status")) or item["id"] in offered)
@@ -359,6 +380,15 @@ class NotebookStore:
         }
 
     @staticmethod
+    def _placed_in(connection: sqlite3.Connection, section: str) -> set[str]:
+        rows = connection.execute(
+            "WITH RECURSIVE down(id) AS (SELECT ? UNION SELECT s.id FROM sections AS s JOIN down "
+            "ON s.parent = down.id) SELECT item FROM placed JOIN down ON down.id = section",
+            (section,),
+        )
+        return {row["item"] for row in rows}
+
+    @staticmethod
     def _evidence(
         connection: sqlite3.Connection,
         shown: Sequence[dict[str, Any]],
@@ -383,11 +413,11 @@ class NotebookStore:
     def entries(self) -> list[dict[str, Any]]:
         """The questions, ideas and decisions, newest first, as evidence for an answer: with what
         they rest on, and what the user or a saved answer said there."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.execute("BEGIN")
             if not self.has_entries(connection):
                 return []  # nothing else is read for a library without any
-            items = self._all(connection)
+            items = self.all_of(connection)
             found = [item for item in items if item["id"].startswith("entry:")]
             self._add_links(connection, found, items)
         by_id = {item["id"]: item for item in items}
@@ -433,8 +463,8 @@ class NotebookStore:
         """Keep an answer with its question, and give its id; that of the one kept when it is
         saved again."""
         origin = json.dumps([conversation_id, answer["id"]])
-        body = _as_json({"question": question, "answer": answer})
-        with self._connect() as connection:
+        body = as_json({"question": question, "answer": answer})
+        with self.connect() as connection:
             connection.execute(
                 "INSERT OR IGNORE INTO entries (id, kind, title, about, text, sources, body, "
                 "origin, created_at) VALUES (?, 'answer', ?, ?, ?, ?, ?, ?, ?)",
@@ -443,7 +473,7 @@ class NotebookStore:
                     question["content"] if question else "",
                     _words_asked_about(question),
                     _MARKER.sub("", answer["content"]),
-                    _as_json(_sources_of(answer.get("citations"))),
+                    as_json(_sources_of(answer.get("citations"))),
                     body,
                     origin,
                     datetime.now(UTC).isoformat(),
@@ -456,10 +486,11 @@ class NotebookStore:
 
     def saved_answers(self) -> list[dict[str, Any]]:
         """Which answers of which conversations are kept."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             rows = connection.execute(
                 "SELECT id, origin, EXISTS (SELECT 1 FROM tags WHERE item = 'answer:' || e.id) "
-                "AS has_tags, EXISTS (SELECT 1 FROM links WHERE item = 'answer:' || e.id) AS is_used "
+                "AS has_tags, EXISTS (SELECT 1 FROM links WHERE item = 'answer:' || e.id) "
+                "OR EXISTS (SELECT 1 FROM placed WHERE item = 'answer:' || e.id) AS is_used "
                 "FROM entries AS e WHERE kind = 'answer'"
             ).fetchall()
         return [
@@ -474,7 +505,7 @@ class NotebookStore:
         ]
 
     def remove_answer(self, item_id: str) -> None:
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.execute(
                 "DELETE FROM entries WHERE kind = 'answer' AND 'answer:' || id = ?", (item_id,)
             )
@@ -499,7 +530,7 @@ class NotebookStore:
         now = datetime.now(UTC)
         at = min(asked_at.astimezone(UTC), now) if asked_at else now
         where = json.dumps(["question", *origin]) if origin else None
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT id FROM entries WHERE origin = ?", (where,)).fetchone()
             if row:
@@ -520,8 +551,8 @@ class NotebookStore:
                 (
                     own,
                     kind,
-                    _one_line(title),
-                    _whole(text),
+                    one_line(title),
+                    whole(text),
                     at.isoformat(),
                     label["means"],
                     label["id"],
@@ -539,10 +570,10 @@ class NotebookStore:
         own = item_id.removeprefix("entry:")
         writes = {"title", "text"} & values.keys()
         if "title" in values:
-            values["title"] = _one_line(values["title"])
+            values["title"] = one_line(values["title"])
         if "text" in values:
-            values["text"] = _whole(values["text"])
-        with self._connect() as connection:
+            values["text"] = whole(values["text"])
+        with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             if not item_id.startswith("entry:") or not self._is_kept(connection, item_id):
                 raise UnknownItemError(item_id)
@@ -570,7 +601,15 @@ class NotebookStore:
             )
 
     def remove_entry(self, item_id: str) -> None:
-        with self._connect() as connection:
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            in_section = "SELECT 1 FROM placed WHERE item = ?"
+            if connection.execute(in_section, (item_id,)).fetchone():
+                # An outline keeps it as it was last.
+                by_id = {item["id"]: item for item in self.all_of(connection)}
+                if last := self.linked(connection, item_id, by_id):
+                    query = "UPDATE placed SET seen = ? WHERE item = ?"
+                    connection.execute(query, (as_json(last), item_id))
             connection.execute(
                 "DELETE FROM entries WHERE kind <> 'answer' AND 'entry:' || id = ?", (item_id,)
             )
@@ -579,7 +618,7 @@ class NotebookStore:
         self, item_id: str, add: Sequence[str] = (), remove: Sequence[str] = ()
     ) -> None:
         """What an entry rests on: more of it, or less."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             if not item_id.startswith("entry:") or not self._is_kept(connection, item_id):
                 raise UnknownItemError(item_id)
@@ -592,23 +631,23 @@ class NotebookStore:
     def _link(self, connection: sqlite3.Connection, item_id: str, add: Sequence[str]) -> None:
         if not add:
             return
-        by_id = {item["id"]: item for item in self._all(connection)}
+        by_id = {item["id"]: item for item in self.all_of(connection)}
         now = datetime.now(UTC).isoformat()
         for other in add:
             if other == item_id:
                 raise ValueError("An entry cannot rest on itself.")
-            seen = self._linked(connection, other, by_id)
+            seen = self.linked(connection, other, by_id)
             if seen is None:
                 raise UnknownItemError(other)
             connection.execute(
                 "INSERT OR IGNORE INTO links (entry, item, seen, created_at) VALUES (?, ?, ?, ?)",
-                (item_id.removeprefix("entry:"), other, _as_json(seen), now),
+                (item_id.removeprefix("entry:"), other, as_json(seen), now),
             )
 
     def kept_questions(self) -> list[dict[str, str]]:
         """The open questions, and all that were kept from a message that did not answer them,
         with which one that was."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             rows = connection.execute(
                 "SELECT id, title, origin FROM entries WHERE kind <> 'answer' AND "
                 "(origin IS NOT NULL OR (kind = 'question' AND status = 'open'))"
@@ -633,7 +672,7 @@ class NotebookStore:
         when: since when it can be found, which is when its first version was written down. Not what
         is still being added. A note or an experiment counts again when its text is another; a paper
         does not, because a new version of it says the same."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             rows = connection.execute(
                 """
                 WITH added AS (
@@ -662,7 +701,7 @@ class NotebookStore:
 
     def keep_looks(self, own: str, title: str, found: dict[str, tuple[str, float | None]]) -> None:
         """What came of a search, unless the question was changed or removed meanwhile."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.executemany(
                 "INSERT OR REPLACE INTO looks (entry, source_id, at, score) SELECT ?1, ?2, ?3, ?4 "
                 "WHERE EXISTS (SELECT 1 FROM entries WHERE id = ?1 AND title = ?5)",
@@ -671,7 +710,7 @@ class NotebookStore:
 
     def offers(self) -> list[dict[str, Any]]:
         """The open questions that something new may answer, and what, the best first."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             rows = connection.execute(
                 "SELECT e.id, e.title AS question, n.id AS source_id, n.title FROM looks AS l "
                 "JOIN entries AS e ON e.id = l.entry JOIN nodes AS n ON n.id = l.source_id "
@@ -687,7 +726,7 @@ class NotebookStore:
 
     def turn_down(self, item_id: str, sources: Sequence[str]) -> None:
         """Offers these no more for this question, until they change."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.executemany(
                 "UPDATE looks SET score = NULL WHERE 'entry:' || entry = ? AND source_id = ?",
                 [(item_id, source) for source in sources],
@@ -698,7 +737,7 @@ class NotebookStore:
     ) -> list[str]:
         """Add and take off tags, leaving those another window added. A tag that differs from one
         in use only in capitals or accents is that one."""
-        with self._connect() as connection:
+        with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             if not self._is_kept(connection, item_id):
                 raise UnknownItemError(item_id)

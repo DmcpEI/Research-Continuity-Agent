@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiHighlight, errorText, removeHighlight } from '../../api/client';
-import { useEntriesOn } from '../entries/entries';
+import { useEntriesOn, useSectionsOf } from '../entries/entries';
 import { labelOf, useLabels } from '../../hooks/useLabels';
 import { KindDot } from '../viewer/KindDot';
 import { mayRemove, noteOf, showHighlights, useHighlights, withoutHighlight } from '../viewer/highlights';
@@ -93,6 +93,7 @@ function Unplaced({ highlight, isLost, sourceId, title }: { highlight: ApiHighli
   const [result, setResult] = useState('');
   const { data: entries = [] } = useEntriesOn(sourceId);
   const usedIn = entries.filter(({ rests_on: links }) => links?.some((linked) => linked.id === `highlight:${id}`)).length;
+  const sections = useSectionsOf(id, sourceId);
   const remove = useMutation({
     mutationFn: () => removeHighlight(id),
     onSuccess: () => {
@@ -121,7 +122,7 @@ function Unplaced({ highlight, isLost, sourceId, title }: { highlight: ApiHighli
         className="chip-button"
         disabled={remove.isPending}
         onClick={() => {
-          if (mayRemove(note, usedIn)) {
+          if (mayRemove(note, usedIn + sections.length)) {
             remove.mutate();
           }
         }}

@@ -43,6 +43,7 @@ from rca.agent.loop import AgentLoop
 from rca.api.note_changes import changes_between
 from rca.api.note_help import HelpKind, HelpStoppedError, HelpUnderWayError, NoteHelpers
 from rca.api.open_questions import OpenQuestions
+from rca.api.outlines import outline_routes
 from rca.api.scheduler import IngestQueueFull, Scheduler
 from rca.api.written_notes import (
     LONGEST,
@@ -103,6 +104,7 @@ from rca.store.notebook import (
     StatusFilter,
     UnknownItemError,
 )
+from rca.store.outlines import OutlineStore
 from rca.store.vector_store import VectorStore, backend_status
 
 logger = logging.getLogger(__name__)
@@ -1636,6 +1638,7 @@ def create_app(
 
     notebook = NotebookStore(store.connect)
     open_questions = OpenQuestions(notebook, retrieve, scheduler)
+    router.include_router(outline_routes(OutlineStore(notebook)))
 
     @router.get("/notebook")
     def get_notebook(
@@ -1646,11 +1649,13 @@ def create_app(
         status: StatusFilter | None = None,
         label: str | None = Query(default=None, max_length=100),
         item: str | None = None,
+        section: str | None = None,
         start: int = Query(default=0, ge=0),
         limit: int = Query(default=50, ge=1, le=100_000),
         evidence: bool = False,
     ) -> dict[str, Any]:
         """All that is kept and holds every word of `q`, newest first; `item`: only that one;
+        `section`: what stands in this one of an outline, or in those in it;
         `evidence`: after these, what they rest on."""
         if kind in (None, "note"):
             notes.read_now(0.3)  # each letter of `q` asks: not longer while a paper is added
@@ -1662,6 +1667,7 @@ def create_app(
             status=status,
             label=label,
             item_id=item,
+            section=section,
             start=start,
             limit=limit,
             with_evidence=evidence,

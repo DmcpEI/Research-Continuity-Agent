@@ -13,6 +13,8 @@ type SidebarProps = {
   onPickerOpenChange: (open: boolean) => void;
   /** Where the Library was left: a paper open there is open again. */
   libraryAt?: string;
+  /** The same for an outline open in the Notebook. */
+  notebookAt?: string;
 };
 
 const PAGES = [
@@ -23,7 +25,7 @@ const PAGES = [
   { to: '/settings', name: 'Settings' },
 ];
 
-export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt }: SidebarProps) {
+export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt, notebookAt }: SidebarProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { data: status, isError } = useStatus();
@@ -37,7 +39,7 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt }: Si
       <p className="sidebar-name">RCA</p>
       <nav aria-label="Pages">
         {PAGES.map(({ to, name }) => (
-          <NavLink end key={to} to={(to === '/library' && libraryAt) || to}>
+          <NavLink end key={to} to={(to === '/library' && libraryAt) || (to === '/notebook' && notebookAt) || to}>
             {name}
             {to === '/notebook' && offers.length > 0 ? (
               <span aria-label={`${offers.length} open ${offers.length === 1 ? 'question' : 'questions'} may be answered now`} className="nav-count" role="img">
