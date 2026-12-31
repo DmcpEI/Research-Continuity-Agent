@@ -3054,7 +3054,7 @@ shares a word with the question gets no such line, and neither does a condition 
 shows both cases. Answers about runs are in English, also for a question in Portuguese. The questions were written by the one who
 wrote the code.
 **A stricter grade (step 68a).** The grader took swapped values ("Falcon 0.82, Swift 0.86") and any order of a ranking as
-right. Eight questions now name the value of each run, which must come in the order of the runs, and two need the order of the
+right. Eight questions now name the value of each run, which must not be given to another one, and two need the order of the
 runs (`of` and `ranked` in the file, so its hash is no longer the one above; no question or expected run was changed). Asked again with the fixes of step 68a: 20 of 20 on both
 sets. The replies of the earlier runs were not kept, so they were not graded again.
 

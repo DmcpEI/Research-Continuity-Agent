@@ -39,13 +39,24 @@ def named(text: str, names: list[str]) -> list[str]:
     return list(dict.fromkeys(known[name] for name in found))
 
 
-def in_order(text: str, of: dict[str, str], names: list[str]) -> bool:
-    """Whether the values of runs come in the order of the runs, as they do in a sentence, in
-    "respectively", and in a table whichever way it stands: swapped ones do not."""
-    runs = [name for name in named(text, names) if name in of]
+def has_each_at_its_run(text: str, of: dict[str, str], names: list[str]) -> bool:
+    """Whether no value is given to another run. A part of a sentence, or a row of a table, with one
+    run and one value tells; when none does ("Falcon and Swift scored 0.86 and 0.82, respectively",
+    a table with the runs as columns) the values must come in the order of the runs."""
     values = {round(float(value), 6): name for name, value in of.items()}
-    found = [values[number] for number in dict.fromkeys(_numbers(text)) if number in values]
-    return found == runs
+
+    def found(part: str) -> tuple[list[str], list[str]]:
+        numbers = dict.fromkeys(_numbers(part))
+        return [n for n in named(part, names) if n in of], [
+            values[number] for number in numbers if number in values
+        ]
+
+    parts = re.split(r"\n|[,;:]\s|\.\s|\b(?:against|than|and|while|but|e|enquanto|mas)\b", text)
+    pairs = [(runs, owners) for runs, owners in map(found, parts) if len(runs) == len(owners) == 1]
+    if pairs and not re.search(r"respe[ct]+iv", text, re.IGNORECASE):
+        return all(runs == owners for runs, owners in pairs)
+    runs, owners = found(text)
+    return runs == owners
 
 
 def grade(question: dict, reply: str, names: list[str], cited: list[str]) -> bool:
@@ -67,7 +78,7 @@ def grade(question: dict, reply: str, names: list[str], cited: list[str]) -> boo
         if question.get("ranked")
         else (set(first) == set(question["runs"]))
     )
-    return is_right and has_values and in_order(text, question.get("of", {}), names)
+    return is_right and has_values and has_each_at_its_run(text, question.get("of", {}), names)
 
 
 def main() -> None:

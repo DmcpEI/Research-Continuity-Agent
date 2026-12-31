@@ -23,7 +23,8 @@ sys.path.insert(0, str(ROOT))
 _GONE = re.compile(
     r"taken back|took .{0,60}back|no longer|dropped|abandon|withdr|replace|instead"
     r"|voltou atrás|abandon|retirad|já não|deixad|desist"
-    r"|decided against|(?:not|n[o']t) (?:go|going|submit|submitting|use|using|run|play)\b",
+    r"|decided against|(?:not|n[o'’]t) (?:go|going|continue|submit|submitting|to|on|play|played)\b"
+    r"|g[ai]ven? up",
     re.IGNORECASE,
 )
 _NOTHING = re.compile(
