@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rca.api import written_notes
+from rca.contracts.nodes import Node, NodeKind
 from tests.unit.test_api_uploads import Library
 
 NEW = "src:note/note-" + "0a" * 16
@@ -437,3 +438,40 @@ def test_a_file_with_marks_that_cannot_be_seen_can_be_changed(library) -> None:
 def test_a_version_that_cannot_be_is_not_there(library) -> None:
     save(library, "A")
     assert library.client.get(f"/note-version/{2**70}/{NEW}").status_code in (404, 422)
+
+
+def test_a_look_does_not_wait_long_for_a_paper_that_is_added(library) -> None:
+    library.add("other.md", b"Another note.")
+    with library.client.app.state.scheduler.between_ingests():  # as while a paper is read
+        save(library, "alpha")
+        started = time.monotonic()
+        for url in ("/notebook", "/notebook?q=a", "/source-text/src:note/other"):
+            assert library.client.get(url).status_code == 200
+        assert time.monotonic() - started < 1.5
+
+
+def test_a_note_whose_turn_came_during_an_answer_is_read_for_the_next_question(library) -> None:
+    app = library.client.app.state
+    app.notes._pause_s = 0.05
+    with app.scheduler.answering():
+        save(library, "alpha")
+        time.sleep(0.5)  # its turn came, and it waits for the answer
+        assert app.notes._store.list_source_chunk_ids(NEW) == []
+        started = time.monotonic()
+        app.notes.read_now()
+        assert time.monotonic() - started < 2
+        assert app.notes._store.list_source_chunk_ids(NEW)
+
+
+def test_a_note_does_not_get_the_file_of_another_one(library, tmp_path: Path) -> None:
+    """Its own is gone, and another note took the name in this uploads folder."""
+    library.add("log.md", b"The newer note.")
+    old = str(tmp_path / "old computer" / ".rca" / "uploads" / "log.md")
+    about = {"kind": "note", "path": old, "latest_path": old, "file_sha256": "0" * 64}
+    store = library.client.app.state.notes._store
+    lost = "src:note/lost"
+    store.upsert_node(Node(id=lost, kind=NodeKind.note, title="Lost", metadata=about))
+    again = Library(tmp_path)
+    assert again.listed()[LOG]["can_be_edited"] is True
+    assert again.listed()[lost]["can_be_edited"] is False
+    assert again.listed()[lost]["latest_path"] == old

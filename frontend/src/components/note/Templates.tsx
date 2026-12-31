@@ -40,10 +40,14 @@ export function SaveAsTemplate({ title, text }: { title: string; text: string })
   const queryClient = useQueryClient();
   const [name, setName] = useState<string | null>(null); // null: not asked for
   const opener = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   /** The form goes, and the focus with it: back to the button that opened it. */
   const close = () => {
+    const isHere = form.current?.contains(document.activeElement);
     flushSync(() => setName(null));
-    opener.current?.focus();
+    if (isHere) {
+      opener.current?.focus(); // unless one went on writing meanwhile
+    }
   };
   const add = useMutation({
     mutationFn: (typed: string) => addLabel('template', { name: typed, text }),
@@ -86,7 +90,7 @@ export function SaveAsTemplate({ title, text }: { title: string; text: string })
     );
   }
   return (
-    <form className="label-add note-template-name" onSubmit={save}>
+    <form className="label-add note-template-name" onSubmit={save} ref={form}>
       <input aria-label="Name of the template" autoFocus maxLength={40} onChange={(event) => setName(event.target.value)} placeholder="Name of the template" value={name} />
       <button className="chip-button" disabled={!name.trim() || add.isPending} type="submit">
         Save template

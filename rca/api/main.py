@@ -419,10 +419,12 @@ def _follow_uploads(store: GraphStore, upload_dir: Path) -> None:
         try:
             # By its bytes: another paper's file can have the name, and would go when this one is
             # removed. A paper read before these were kept is listed without its PDF instead.
-            # The name of a note is its own, and its file can have been changed since (step 72d).
+            # The file of a note can have been changed since it was read (step 72d): it is the
+            # note's when no other one has it.
+            last = store.find_revision_by_path(str(here)) if source_id in is_note else None
+            is_own = source_id in is_note and (last is None or last.source_id == source_id)
             if here.is_file() and (
-                source_id in is_note
-                or (file_sha256 and IngestFlow._file_sha256(here) == file_sha256)
+                is_own or (file_sha256 and IngestFlow._file_sha256(here) == file_sha256)
             ):
                 store.move_file(source_id, path, str(here))
         except (OSError, sqlite3.Error) as exc:  # the library still opens
@@ -675,7 +677,8 @@ def create_app(
         if node is None or node.kind == NodeKind.chunk:
             raise HTTPException(status_code=404, detail="Source not found")
         if node.kind is NodeKind.note:
-            notes.read_now()  # an export has what was written a moment ago
+            # An export has what was written a moment ago.
+            notes.read_now(source_id=source_id)
         text = ""
         for chunk_id in store.list_source_chunk_ids(node.id):
             chunk = store.get_node(chunk_id)
@@ -1583,7 +1586,7 @@ def create_app(
         """All that is kept and holds every word of `q`, newest first; `item`: only that one;
         `evidence`: after these, what they rest on."""
         if kind in (None, "note"):
-            notes.read_now()
+            notes.read_now(0.3)  # each letter of `q` asks: not longer while a paper is added
         return notebook.find(
             q,
             kind=kind,

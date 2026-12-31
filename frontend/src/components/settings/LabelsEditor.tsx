@@ -7,7 +7,8 @@ import { MEANINGS } from '../entries/entries';
 import { Icon } from '../Icon';
 import { textOfTemplate } from '../note/notes';
 import { NotesState } from '../paper/NotesState';
-import { forgetNotes, hasDraft, useNotes } from '../paper/useNotes';
+import { UnsavedNotes } from '../paper/UnsavedNotes';
+import { forgetNotes, hasDraft, useNotes, useUnsavedNotes } from '../paper/useNotes';
 
 type ListAbout = { tab: string; one: string; about: string; used: (count: number) => string };
 
@@ -113,6 +114,10 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
   }, [rows]);
 
   const about = LISTS[of];
+  // Of a template that was removed in another window: its row went.
+  const lost = useUnsavedNotes().filter(
+    ({ target }) => target.what === 'template' && data && data.template.every(({ id }) => target.sourceId !== `template/${id}`),
+  );
   return (
     <section aria-labelledby="labels-heading">
       <h2 id="labels-heading" ref={heading} tabIndex={-1}>
@@ -149,6 +154,7 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
               />
             ))}
           </ul>
+          <UnsavedNotes notes={lost} />
           <AddLabel key={of} of={of} onAdd={save} rows={rows} />
           <p className="label-state">
             <span role="status">{said}</span>

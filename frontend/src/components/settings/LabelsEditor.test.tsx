@@ -10,7 +10,7 @@ import { LabelsEditor } from './LabelsEditor';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** The editor on a server that keeps what it is sent. */
-function open(path = '/settings', change: (labels: ApiLabels) => void = () => undefined) {
+function open(path = '/settings', change: (labels: ApiLabels) => void = () => undefined, wait: () => Promise<void> | undefined = () => undefined) {
   const labels = structuredClone(DEFAULT_LABELS);
   change(labels);
   const calls: [string, unknown][] = [];
@@ -20,6 +20,7 @@ function open(path = '/settings', change: (labels: ApiLabels) => void = () => un
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       if (method === 'GET') {
+        await wait();
         return json(labels);
       }
       const body = init?.body ? JSON.parse(String(init.body)) : null;
@@ -51,17 +52,17 @@ function open(path = '/settings', change: (labels: ApiLabels) => void = () => un
     </QueryClientProvider>,
   );
   const names = () => within(screen.getByRole('list')).getAllByRole('textbox').map((field) => (field as HTMLInputElement).value);
-  return { calls, refuse, names, user: userEvent.setup() };
+  return { calls, client, labels, refuse, names, user: userEvent.setup() };
 }
 const field = (name: string, one = 'category') => screen.findByRole('textbox', { name: `Name of the ${one} ${name}` });
 const button = (name: string) => screen.getByRole('button', { name });
 
-describe('Categories and statuses (step 66a-3)', () => {
-  afterEach(() => {
-    forgetNotes('template/meeting');
-    vi.unstubAllGlobals();
-  });
+afterEach(() => {
+  forgetNotes('template/meeting');
+  vi.unstubAllGlobals();
+});
 
+describe('Categories and statuses (step 66a-3)', () => {
   it('renames on Enter or when the field is left, once, and goes back on Escape', async () => {
     const { calls, names, user } = open();
     await user.type(await field('Method'), ' used{Enter}');
@@ -261,6 +262,45 @@ describe('The letters in the margin', () => {
     expect(tags('To cite', 'To check')).toEqual(['T', 'To']);
     expect(tags('A', 'a.', '📌 Pin', 'ß')).toEqual(['A', 'A.', '📌', 'S']);
     expect(tags('AA', 'A A', 'A')).toHaveLength(3);
+  });
+
+  it('shows a new name though the text of the template is saved while the list is asked for', async () => {
+    let slow: Promise<void> | undefined;
+    const { labels, user } = open(
+      '/settings?list=template',
+      (all) => all.template.push({ id: 'meeting', name: 'Meeting', used: 0, text: '# Meeting' }),
+      () => slow,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Text of Meeting' }));
+    let answer = () => {};
+    slow = new Promise((resolve) => (answer = resolve));
+    const name = await field('Meeting', 'template');
+    fireEvent.change(name, { target: { value: 'Lecture' } });
+    fireEvent.blur(name);
+    await screen.findByText('Renamed to “Lecture”.'); // and the list is asked for again
+    const text = screen.getByRole('textbox', { name: /Text of the template/ });
+    fireEvent.change(text, { target: { value: '# Talk' } });
+    fireEvent.blur(text);
+    await waitFor(() => expect(labels.template[0].text).toBe('# Talk'));
+    slow = undefined;
+    answer();
+    expect(await field('Lecture', 'template')).toBeInTheDocument();
+  });
+
+  it('says what is not saved of a template that was removed in another window', async () => {
+    const { client, labels, refuse, user } = open('/settings?list=template', (all) =>
+      all.template.push({ id: 'meeting', name: 'Meeting', used: 0, text: '# Meeting' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Text of Meeting' }));
+    const text = screen.getByRole('textbox', { name: 'Text of the template Meeting' });
+    labels.template.length = 0;
+    refuse.with = () => json({ detail: 'This template was removed. Choose another one.' }, 404);
+    fireEvent.change(text, { target: { value: '# Talk' } });
+    fireEvent.blur(text);
+    void client.invalidateQueries();
+    expect(await screen.findByText(/The text of your template “Talk” is not saved: This template was removed/)).toBeInTheDocument();
+    expect(screen.getByText('# Talk')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy it' })).toBeInTheDocument();
   });
 
   it('changes, adds and removes templates for notes (step 72d)', async () => {

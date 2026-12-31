@@ -11,7 +11,7 @@ const LOG = 'src:note/log';
 
 /** A server that keeps notes by the rules of the real one: what is saved must name what it replaces. */
 function openApp(path = '/library', held: Record<string, string> = {}) {
-  const server = { texts: new Map(Object.entries(held)), versions: [] as { id: number; of: string; text: string }[], isDown: false, saves: [] as string[], templates: [{ id: 'talk', name: 'Talk', used: 0, text: '# Talk {date}\n\nWith: \n\n## Said\n' }, { id: 'on', name: 'On a paper', used: 0, text: '# Notes on \n\nPaper: ' }] };
+  const server = { texts: new Map(Object.entries(held)), versions: [] as { id: number; of: string; text: string }[], isDown: false, wait: undefined as Promise<void> | undefined, saves: [] as string[], templates: [{ id: 'talk', name: 'Talk', used: 0, text: '# Talk {date}\n\nWith: \n\n## Said\n' }, { id: 'on', name: 'On a paper', used: 0, text: '# Notes on \n\nPaper: ' }] };
   const keep = (of: string, text: string) => server.versions.unshift({ id: server.versions.length + 1, of, text });
   vi.stubGlobal(
     'fetch',
@@ -26,6 +26,7 @@ function openApp(path = '/library', held: Record<string, string> = {}) {
       }
       if (url === '/api/labels/template') {
         const { name, text } = JSON.parse(String(init?.body));
+        await server.wait;
         if (server.templates.some((template) => template.name === name)) {
           return json({ detail: `There is one with the name “${name}” already.` }, 422);
         }
@@ -305,6 +306,19 @@ describe('A note written in RCA (step 72d)', () => {
     await user.click(await screen.findByRole('button', { name: 'Save as a template' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Save as a template' })).toHaveFocus();
+  });
+
+  it('goes on being written while a template is saved', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\nNow.' });
+    await user.click(await screen.findByRole('button', { name: 'Write' }));
+    let answer = () => {};
+    server.wait = new Promise((resolve) => (answer = resolve));
+    await user.click(screen.getByRole('button', { name: 'Save as a template' }));
+    await user.keyboard('{Enter}');
+    await user.click(body());
+    answer();
+    expect(await screen.findByText(/Saved as “Log”/)).toBeInTheDocument();
+    expect(body()).toHaveFocus();
   });
 
   it('that is not there says so', async () => {

@@ -73,7 +73,7 @@ class WrittenNotes:
         # a question waits, so that one long note does not keep the others from it.
         self._due: dict[str, tuple[float, int]] = {}
         self._is_running = False
-        self._is_reading = False
+        self._reading: str | None = None
         self._is_asked = False  # a question waits for them
 
     def file_of(self, raw_path: object) -> Path | None:
@@ -206,11 +206,14 @@ class WrittenNotes:
                 self._is_running = True
             self._changed.notify_all()
 
-    def read_now(self, wait_s: float = 3.0) -> None:
-        """Before an answer: what was just written is read first, if that does not take long."""
+    def read_now(self, wait_s: float = 3.0, source_id: str | None = None) -> None:
+        """Before an answer: what was just written is read first, if that does not take long.
+        `source_id`: only when that note is one of them."""
         with self._changed:
-            if self._due or self._is_reading:
+            waiting = {*self._due, self._reading} - {None}
+            if source_id in waiting if source_id else waiting:
                 self._is_asked = True
+                self._scheduler.look_again()
                 self._due = {
                     source_id: (0.0, length) for source_id, (_, length) in self._due.items()
                 }
@@ -233,19 +236,18 @@ class WrittenNotes:
                     continue
                 # Taken out before it is read: a save meanwhile puts it back.
                 del self._due[source_id]
-                self._is_reading = True
-                turn = (
-                    self._scheduler.between_ingests if self._is_asked else self._scheduler.ingesting
-                )
+                self._reading = source_id
             again = None
             try:
-                with turn():
+                # Reading slows an answer down, but not the question that waits for it.
+                self._scheduler.wait_for_answers(unless=lambda: self._is_asked)
+                with self._scheduler.between_ingests():
                     self._read(source_id)
-            except Exception:  # the disk is full, too many files are waiting: tried again
+            except Exception:  # the disk is full: tried again
                 LOGGER.warning("Could not read the note %s", source_id, exc_info=True)
                 again = monotonic() + _AFTER_FAILURE_S
             with self._changed:
-                self._is_reading = False
+                self._reading = None
                 if again is not None:
                     self._due.setdefault(source_id, (again, length))
 

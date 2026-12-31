@@ -68,7 +68,7 @@ export const textOfTemplate = (queryClient: QueryClient, id: string): NotesTarge
     key: `template ${id}`,
     sourceId: `template/${id}`,
     what: 'template',
-    called: () => shown()?.name ?? 'removed',
+    called: (text) => shown()?.name ?? (splitNote(text).title.trim() || 'Untitled'),
     kept: () => shown()?.text ?? '',
     load: async () => find(await getLabels())?.text ?? '',
     save: async (text, text_before) => {
@@ -78,6 +78,7 @@ export const textOfTemplate = (queryClient: QueryClient, id: string): NotesTarge
         LABELS_KEY,
         (labels) => labels && { ...labels, template: labels.template.map((one) => (one.id === id ? { ...one, text } : one)) },
       );
+      void queryClient.invalidateQueries({ queryKey: LABELS_KEY }); // that answer could have had a new name
     },
   };
 };

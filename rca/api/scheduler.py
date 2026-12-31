@@ -9,7 +9,7 @@ answers in progress to finish first.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 
@@ -44,11 +44,15 @@ class Scheduler:
                     self._gave_up_waiting = False
                 self._changed.notify_all()
 
-    def wait_for_answers(self) -> None:
+    def wait_for_answers(self, unless: Callable[[], bool] = lambda: False) -> None:
         """For small work in the background that can wait: until no answer is being written, or
-        for max_wait_s."""
+        for max_wait_s, or until `unless`, which is looked at again after `look_again`."""
         with self._changed:
-            self._changed.wait_for(lambda: self._answers == 0, timeout=self.max_wait_s)
+            self._changed.wait_for(lambda: self._answers == 0 or unless(), timeout=self.max_wait_s)
+
+    def look_again(self) -> None:
+        with self._changed:
+            self._changed.notify_all()
 
     @contextmanager
     def between_ingests(self) -> Iterator[None]:
