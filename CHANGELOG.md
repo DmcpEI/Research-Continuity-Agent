@@ -36,6 +36,7 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 - `eval/followups.json` and `eval/run_followups.py` measure follow-ups; results in docs/EVAL.md.
 
 ### Changed
+- A question about one paper you name finds the passage that answers more often (step 76). The five passages came from the search by meaning alone, and the model that ranks passages never saw the rest of the paper: "How much faster does it compile its constraints?" was answered with "the text does not say", while the abstract says 7,000 times. Two of the five are now the best of the paper's 40 nearest by that model. On 167 questions about papers not used before, the answering text is among the five for 112 instead of 93 (docs/EVAL.md). It takes a few tenths of a second more. No migration.
 - Tasks reads the experiment runs in the Library (step 68). It looked in a registry of its own, `experiments.sqlite3`, that nothing in RCA filled, so it said that there were no runs. It has `compare_runs`, `list_runs` and `get_run`. **Migration:** if you recorded runs there with your own scripts, add them to the Library as JSON or YAML files; the old file is not deleted, and stays in the backup. `ExperimentServer`, which wrote it, is gone.
 
 ### Fixed

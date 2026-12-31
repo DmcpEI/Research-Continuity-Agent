@@ -584,6 +584,8 @@ def names_another_paper(rest: str, own: list[RetrievalHit], others: list[Retriev
 # How many passages of a named paper are read to fill its slots: enough to get past a reference
 # list, which matches a question's words better than the passage that answers it.
 NAMED_PAPER_FETCH = 20
+# How many of its passages the reranker reads, nearest first (step 76).
+NAMED_PAPER_RANKED = 40
 
 
 def _free_slot(hits: list[RetrievalHit], held: set[str]) -> int | None:
@@ -1182,14 +1184,15 @@ class RetrieveFlow:
         in held holds) get its own chunks, nearest to the rest of the question: the title in the
         question pulls the paper's opening first, while the passage that answers rarely holds
         the title (step 21). When the question is about it alone, it gets every slot and other
-        papers' hits are left out, or their facts end up in the answer (steps 42 and 50). The last
+        papers' hits are left out, or their facts end up in the answer (steps 42 and 50). With four
+        slots or more, two go to its best passages by the reranker (_with_best_ranked). The last
         of several slots goes to the best passage by the names in the question (_with_names_last,
         step 45)."""
         if len(top) < 2:  # one slot is the best hit and the gate's score: leave it
             return top
         search = rest if re.search(r"\w", rest) else query  # the question was only the name
-        found = self._nearest_of(source_id, search, max(NAMED_PAPER_FETCH, 2 * len(top)))
-        found = demote_back_matter(found, query)
+        nearest = self._nearest_of(source_id, search, max(NAMED_PAPER_RANKED, 2 * len(top)))
+        found = demote_back_matter(nearest[: max(NAMED_PAPER_FETCH, 2 * len(top))], query)
         slots = [i for i, hit in enumerate(top) if _source_of(hit.node_id) == source_id]
         others = [hit for hit in top if _source_of(hit.node_id) != source_id]
         alone = alone and (
@@ -1207,6 +1210,7 @@ class RetrieveFlow:
             if free is None:
                 return top
             slots = [free]
+        found = self._with_best_ranked(found, nearest, len(slots), search, reranker)
         found = self._with_names_last(found, len(slots), search, source_id, other_papers)
         for hit in found:
             hit_stages[hit.node_id] = "named_paper"
@@ -1239,6 +1243,34 @@ class RetrieveFlow:
         if alone:
             return list(placed.values())
         return [placed.get(i, hit) for i, hit in enumerate(top)]
+
+    def _with_best_ranked(
+        self,
+        found: list[RetrievalHit],
+        nearest: list[RetrievalHit],
+        n: int,
+        search: str,
+        reranker: CrossEncoderReranker | None,
+    ) -> list[RetrievalHit]:
+        """found, with the paper's two best passages by the reranker before the last of n slots.
+
+        Step 76: by meaning alone the passage that answers is often not among the five, and the
+        reranker never saw it. It reads the question without the paper's name (search): with the
+        name it picks the opening pages. Not with fewer slots, which was not measured."""
+        if reranker is None or n < 4:
+            return found
+        skip = () if asks_for_references(search) else _BACK_MATTER
+        body = {hit.node_id: hit for hit in nearest if hit.metadata.get("section") not in skip}
+        head = found[: n - 3]
+        held = {hit.node_id for hit in head}
+        try:
+            ranked = [hit.node_id for hit in reranker.rerank(search, list(body.values()))]
+        except Exception:  # the pool's rerank already reported a failing reranker
+            return found
+        # As they were: a score for the question without the name is not one refusals go by.
+        best = [body[node_id] for node_id in ranked if node_id not in held][:2]
+        held |= {hit.node_id for hit in best}
+        return [*head, *best, *(hit for hit in found if hit.node_id not in held)]
 
     def _with_names_last(
         self,
