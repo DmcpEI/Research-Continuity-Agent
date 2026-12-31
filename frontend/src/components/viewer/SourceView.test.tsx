@@ -399,7 +399,7 @@ describe('Reading a paper (step 63d)', () => {
     const { rerender } = render(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
     await screen.findByText('Marked on page 4 of 5.');
     expect(into).toHaveBeenLastCalledWith({ block: 'center', inline: 'center' });
-    expect(screen.getByRole('textbox', { name: 'Page' })).toHaveValue('4');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Page' })).toHaveValue('4')); // a moment after the scroll
     await userEvent.click(button('Zoom in'));
     await userEvent.click(button('Zoom in')); // the words are 450 wide now
 
