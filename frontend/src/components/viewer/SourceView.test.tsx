@@ -224,6 +224,9 @@ function layOut(view: { width: number; height: number; third?: number }) {
   };
 }
 
+/** The pages are there first, then the place to open at, and one render later its page number. */
+const settled = () => act(async () => undefined);
+
 describe('Reading a paper (step 63d)', () => {
   let restore = () => undefined as void;
   afterEach(() => {
@@ -236,6 +239,7 @@ describe('Reading a paper (step 63d)', () => {
     serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }) });
     const { unmount } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
     await screen.findAllByRole('img');
+    await settled();
     const pages = screen.getByRole('region', { name: 'Pages' });
     const scrollTo = (top: number) => {
       pages.scrollTop = top;
@@ -327,6 +331,7 @@ describe('Reading a paper (step 63d)', () => {
     serve({ '/passages/locate': () => json(PLACE) });
     const { unmount } = render(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
     await screen.findByText('Marked on page 4 of 5.');
+    await settled();
     const pages = screen.getByRole('region', { name: 'Pages' });
     expect(pages.scrollTop).toBe(1530); // the passage, not where it was left
     fireEvent.scroll(pages);
@@ -398,8 +403,9 @@ describe('Reading a paper (step 63d)', () => {
     serve({ '/passages/locate': () => json(PLACE), '/source-pages/src:pdf/b': () => json({ ...PLACE, found: [] }) });
     const { rerender } = render(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
     await screen.findByText('Marked on page 4 of 5.');
+    await settled();
     expect(into).toHaveBeenLastCalledWith({ block: 'center', inline: 'center' });
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Page' })).toHaveValue('4')); // a moment after the scroll
+    expect(screen.getByRole('textbox', { name: 'Page' })).toHaveValue('4');
     await userEvent.click(button('Zoom in'));
     await userEvent.click(button('Zoom in')); // the words are 450 wide now
 
@@ -411,6 +417,7 @@ describe('Reading a paper (step 63d)', () => {
 
     rerender(<SourcePanel onClose={vi.fn()} passage={PASSAGE} sourceId="src:pdf/a" />);
     await screen.findByText('Marked on page 4 of 5.');
+    await settled();
     expect(into).toHaveBeenLastCalledWith({ block: 'center', inline: 'start' });
     await userEvent.click(button('Zoom out'));
     await userEvent.click(button('Zoom out'));
