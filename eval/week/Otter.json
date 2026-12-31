@@ -1,0 +1,1 @@
+{"run_id": "otter-02", "name": "Otter", "status": "complete", "metrics": {"valid_plans": 0.91, "latency_ms": 420, "tasks": 120}, "metadata": {"split": "unseen_tasks", "decoding": "grammar"}}

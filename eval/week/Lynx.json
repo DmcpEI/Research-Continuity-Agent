@@ -1,0 +1,1 @@
+{"run_id": "lynx-05", "name": "Lynx", "status": "complete", "metrics": {"valid_plans": 0.84, "latency_ms": 260, "tasks": 120}, "metadata": {"split": "unseen_tasks", "decoding": "schema"}}

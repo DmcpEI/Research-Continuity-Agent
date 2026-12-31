@@ -1,0 +1,1 @@
+{"run_id": "badger-01", "name": "Badger", "status": "complete", "metrics": {"valid_plans": 0.97, "latency_ms": 180, "tasks": 120}, "metadata": {"split": "training_tasks", "decoding": "schema"}}

@@ -141,6 +141,8 @@ One line each, with a link to the section that says how it was measured.
 | The words marked in a cited passage, for 4,393 statements of saved answers (2026-12-25) | shipped: marks with none of the statement's exact numbers (decimals, percentages, three digits or more) although the passage has them `105` → `6` of 675; marks that give another value `13` → `1`, a table with 0.126 for the statement's 12.6%; statements without a number keep their mark in 97%. The bar was set on all numbers, also "3D" and "13 languages": `179` → `108` of 1,225, so 9% and not the 5% aimed for. Of 100 changed marks of statements with a number, read by eye, three were worse than before; the 24 marks that changed again after a review were read too. Checked by the assistant, not by a person; a mark shows where the words are, not that the statement is right | Step 63a in the [changelog](../CHANGELOG.md) |
 | Answers from notes in two languages: what they cite, and right ones refused (2026-12-28) | shipped: on 24 held-out questions the evidence is cited `17` → `24`, right answers refused `4` → `0`; none of 101 supported paper sentences moved | [Citations point to the right passage](#citations-point-to-the-right-passage-step-66c) |
 | Questions about the user's experiment runs, compared by code (2026-12-28) | shipped: right run and right number on 20 held-out questions `9` → `19`, in Tasks `8/8`; median answer `5.8` → `2.5` s; none of 177 other questions taken over | [Questions about experiment runs](#questions-about-experiment-runs-step-68) |
+| Two of the five passages of a named paper chosen by the reranker (2026-12-31) | shipped: evidence in the context for `93` → `113` of 167 QASPER questions about papers not used to choose the rule, the asked row for `161` → `177` of 200 table questions, golden dev +6 −0; 0.3 s more a question | [Two passages of a named paper by the reranker](#two-passages-of-a-named-paper-by-the-reranker-step-76) |
+| A fictional week of research, from an empty library to an export (2026-12-31) | first run 13 of 16 checks and 13 of 14 answers, bar missed; after two fixes 16 of 16 and 14 of 14 in three runs, nothing invented | [A research week from start to finish](#a-research-week-from-start-to-finish-step-75) |
 | Retrieval regression gate in CI | fails the build when any fixture question ranks worse | [CI Retrieval Gate](#ci-retrieval-gate) |
 | Asking only chosen papers (2026-12-26) | shipped: 442 QASPER questions, evidence in the context for `311` with the paper chosen, `264` with it named in the question, `225` with five chosen, `110` over the whole library; no passage from outside the choice; questions the papers do not answer refused `53/54` | [Asking only chosen papers](#asking-only-chosen-papers-step-64) |
 
@@ -3117,5 +3119,66 @@ These questions are written with one paper in mind. A vague one ("What limits th
 **The paper a question names (step 75).** The research week below asked "How much faster does the automata-based constraints
 paper compile its constraints than earlier work?", and that paper was not offered when it was added: the passages that say
 it score 2.2 and 1.2, but they were not among those the search chose, and the best of those scored -1.6. A paper that the question
-names is now offered without a score. The rule that reads names is the one answers use. For the 92 dev and 37 robotics
-questions, each against 3,403 titles, it takes another paper for the one that is meant in 0.03% and 0.13% of the pairs.
+names is now offered without a score. The rule that reads names is a stricter form of the one answers use: words of the title only, not
+one common word. For the 92 dev and 37 robotics questions, each against 3,403 titles, it takes another paper for the one that
+is meant in 0.01% and 0.13% of the pairs. Nearly all of these questions are about one paper, so this says little about others.
+
+## A research week from start to finish (step 75)
+
+Each feature has its own questions and its own library. `eval/run_week.py` asks whether they work together: it starts RCA
+with an empty library and does a fictional student's week over the API, with the real model. Papers are added, a passage is
+highlighted, runs and a notebook in English and Portuguese come in, decisions are made and one is taken back, a question waits for
+its paper, RCA is restarted, and the Notebook is exported from the app in Chrome. 16 checks hold or not; 14 questions
+are right when the reply has the words asked for, none of the wrong ones, and a cited passage that holds the evidence.
+"Invented" is something that never happened told as if it had, or a dropped decision given as current.
+
+| | Checks | Right | Invented |
+|---|---|---|---|
+| Bar, set before the first run | all | 12 of 14 | 0 |
+| First run | 13 of 16 | 13 of 14 | 0 |
+| Three runs, open questions fixed (step 75) | 16 of 16, each | 13 of 14, each | 0 |
+| Three runs, also with step 76 | 16 of 16, each | 14 of 14, each | 0 |
+
+The first run missed the bar. One failure was RCA's: a paper asked for by its name was not offered when it was added (see "Open questions
+offered again"). The missed answer was RCA's too: the abstract says "~7,000x faster", and the reply said that the text does not
+give a number; the next section is about that. The other two failed checks were the script's: one repeated the missed answer,
+the other looked for the values of a run in the export of the whole Notebook, which does not have them. The questions were not changed.
+Two rules of the grader were: a "0." that ends a sentence is now read as 0, and a refusal must be the first sentence of the reply.
+
+One week, one model, questions by the author of RCA: it shows that the parts work together, not how often answers are right.
+
+Reproduce: `uv run python eval/run_week.py --papers DIR --times 3 --output /tmp/week.json` (Chrome is needed; about 80 s a week)
+
+## Two passages of a named paper by the reranker (step 76)
+
+A question about one named paper read its five nearest passages by meaning (step 21; one of them by the names in the question, step
+45). The reranker, which reads question and passage together, never saw the others. It was left out in step 21 because it
+ranked the answering passage lower. That was with the title in the question and the first 240 characters of each passage; it
+reads the part around the question's words since step 36.
+
+QASPER with the paper named, questions with evidence in the text, how often that evidence is among the five passages. The first 40 papers were
+used to choose, then the rule was fixed and tried on the other 110:
+
+| Of the five, by the reranker | 40 papers, 101 questions | 110 papers, 321 questions |
+|---|---|---|
+| none (before) | 61 | 189 |
+| **two, asked without the paper's name** | 68 (+15 −8) | **217 (+43 −15, p < 0.001)** |
+| all five, asked without the name | 67 | 220 |
+| two, asked with the name | 52 (+4 −13) | not run |
+
+With the name the reranker prefers the opening pages. Reading the 40 nearest passages gives the same as 100 (68 and 218), so it
+reads 40.
+
+On the path answers use (question rewritten by the model, context filter), before → after:
+
+| | Before | After | Better / worse |
+|---|---|---|---|
+| QASPER, 167 of the questions about the 110 papers: evidence in the context | 93 | 113 | +25 −5, p < 0.001 |
+| 200 table questions of step 46, 2,500 papers: the asked row in the context | 161 | 177 | +18 −2, p < 0.001 |
+| Golden dev, 92 questions: expected words in the context, mean | 48% | 50% | +6 −0 |
+| Robotics, 37 questions: the same | 83% | 83% | +0 −0 |
+
+This is what the model gets to read, not what it answers. A question about one paper takes 0.3 s more (median paper).
+
+With fewer than four slots, which is when a question is about other papers too, the search by meaning still chooses alone: that was not
+measured.

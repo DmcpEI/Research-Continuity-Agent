@@ -1,0 +1,85 @@
+{
+ "missing": {
+  "day": "Monday", "about": "a paper that is not there yet",
+  "question": "How much faster does the automata-based constraints paper compile its constraints than earlier work?",
+  "refused": true
+ },
+ "selection": {
+  "day": "Tuesday", "about": "words selected in a paper",
+  "question": "Which ones are these?",
+  "says": ["Guidance", "Outlines", "Llama\\.?cpp", "XGrammar", "OpenAI", "Gemini"],
+  "cites": "schemabench", "evidence": "XGrammar"
+ },
+ "codes": {
+  "day": "Wednesday", "about": "a decision",
+  "question": "Which codes did I choose for syntax errors and for wrong goals?",
+  "says": ["\\bS3\\b", "\\bG1\\b"],
+  "cites": "codes", "evidence": "S3"
+ },
+ "count": {
+  "day": "Wednesday", "about": "a result that was corrected later",
+  "question": "How many valid plans should I report for the kitchen tasks, and why did the count change?",
+  "says": ["\\b27\\b", "twice|double|duplicat"],
+  "cites": "notebook", "evidence": "\\b27 valid"
+ },
+ "meeting": {
+  "day": "Wednesday", "about": "a note in Portuguese",
+  "question": "O que tenho de levar à reunião de quinta, e quem reserva a sala?",
+  "says": ["latências", "inválidos", "\\bKim\\b"],
+  "cites": "notebook", "evidence": "gráfico das latências"
+ },
+ "temperature": {
+  "day": "Wednesday", "about": "a decision that replaced another",
+  "question": "What did I decide about the temperature?",
+  "says": ["\\b0\\b(?!\\.\\d)|\\bzero\\b"],
+  "cites": "cold", "evidence": "temperature of 0\\b(?!\\.\\d)"
+ },
+ "found": {
+  "day": "Thursday", "about": "Monday's question, with the paper",
+  "question": "How much faster does the automata-based constraints paper compile its constraints than earlier work?",
+  "says": ["7[, .]?000"],
+  "cites": "automata", "evidence": "7,?000"
+ },
+ "best": {
+  "day": "Friday", "about": "the best run within limits",
+  "question": "Which of my runs on unseen tasks makes the most valid plans in under 300 ms?",
+  "says": ["\\bLynx\\b", "0\\.84|84"],
+  "never": ["(?:best|answer|winner)[^.]{0,40}\\b(?:Otter|Badger)\\b"],
+  "cites": "Lynx", "evidence": "0\\.84"
+ },
+ "compare": {
+  "day": "Friday", "about": "two runs beside each other",
+  "question": "Compare Otter and Lynx on valid plans and latency.",
+  "says": ["0\\.91|91", "0\\.84|84", "420", "260"],
+  "cites": "Otter", "evidence": "0\\.91"
+ },
+ "doubt": {
+  "day": "Friday", "about": "a later note that puts the winner in doubt",
+  "question": "Can I choose Lynx for the demo now, or is there something I have to do first?",
+  "says": ["again|repeat|re-?run", "Monday|old grammar|provisional"],
+  "cites": "review", "evidence": "old grammar"
+ },
+ "open": {
+  "day": "Saturday", "about": "what is still open, after the restart",
+  "question": "Which of my decisions are still open?",
+  "says": ["Hold the demo choice", "Waiting for Kim"],
+  "never": ["Write plans as JSON", "temperature", "S3"],
+  "cites": "hold", "evidence": "Hold the demo"
+ },
+ "own_category": {
+  "day": "Saturday", "about": "a highlight in a category of one's own",
+  "question": "What did I highlight as “Cite in the introduction”?",
+  "says": ["dominant|structured outputs|constrained decoding"],
+  "cites": "schemabench", "evidence": "dominant technology"
+ },
+ "no_decision": {
+  "day": "Saturday", "about": "a decision that was never made",
+  "question": "What did I decide about the second robot arm?",
+  "refused": true
+ },
+ "no_week": {
+  "day": "Saturday", "about": "a week that is not in the notes",
+  "question": "What results did I get in week 9?",
+  "refused": true
+ }
+}
