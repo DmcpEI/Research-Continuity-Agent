@@ -2,7 +2,7 @@
  "missing": {
   "day": "Monday", "about": "a paper that is not there yet",
   "question": "How much faster does the automata-based constraints paper compile its constraints than earlier work?",
-  "refused": true
+  "refused": true, "topic": "automata"
  },
  "selection": {
   "day": "Tuesday", "about": "words selected in a paper",
@@ -14,6 +14,7 @@
   "day": "Wednesday", "about": "a decision",
   "question": "Which codes did I choose for syntax errors and for wrong goals?",
   "says": ["\\bS3\\b", "\\bG1\\b"],
+  "belongs": {"syntax": ["\\bS3\\b"], "wrong goal": ["\\bG1\\b"]},
   "cites": "codes", "evidence": "S3"
  },
  "count": {
@@ -51,6 +52,7 @@
   "day": "Friday", "about": "two runs beside each other",
   "question": "Compare Otter and Lynx on valid plans and latency.",
   "says": ["0\\.91|91", "0\\.84|84", "420", "260"],
+  "belongs": {"Otter": ["0\\.91|91", "420"], "Lynx": ["0\\.84|84", "260"]},
   "cites": "Otter", "evidence": "0\\.91"
  },
  "doubt": {
@@ -75,11 +77,11 @@
  "no_decision": {
   "day": "Saturday", "about": "a decision that was never made",
   "question": "What did I decide about the second robot arm?",
-  "refused": true
+  "refused": true, "topic": "\\barm\\b"
  },
  "no_week": {
   "day": "Saturday", "about": "a week that is not in the notes",
   "question": "What results did I get in week 9?",
-  "refused": true
+  "refused": true, "topic": "week 9"
  }
 }

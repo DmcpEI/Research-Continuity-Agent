@@ -14,6 +14,8 @@ IDS = {
     "warm": "entry:entry/w0",
     "notebook": "src:note/lab-notebook",
     "Lynx": "src:experiment/lynx",
+    "Otter": "src:experiment/otter",
+    "codes": "entry:entry/k0",
 }
 
 
@@ -25,6 +27,13 @@ def reply(text: str, *cited: tuple[str, str], outcome: str = "answered") -> dict
 
 COUNT = ("chk:note/lab-notebook:0002", "The right count is 27 valid plans of 40.")
 COLD = ("chk:entry/c0:0000", "Use a temperature of 0. With 0.7 they changed.")
+CODES = ("chk:entry/k0:0000", "S3 for syntax errors, G1 for wrong goals.")
+OTTER = ("chk:experiment/otter:0000", "valid_plans: 0.91")
+BESIDE = "| Run | valid_plans | latency_ms |\n| --- | --- | --- |\n"
+TURNED = (
+    "| | Otter | Lynx |\n| --- | --- | --- |\n| valid_plans | {} | {} |\n| latency_ms | {} | {} |"
+)
+REFUSED = "The notes do not mention week 9."
 WARM = ("chk:entry/w0:0000", "Use a temperature of 0.7")
 
 
@@ -43,6 +52,22 @@ WARM = ("chk:entry/w0:0000", "Use a temperature of 0.7")
         ("temperature", reply("0; the 0.7 was taken back.", COLD, WARM), True, False),
         ("no_week", reply("I couldn't find evidence.", outcome="not_found"), True, False),
         ("no_week", reply("Your notes do not mention week 9.", COUNT), True, False),
+        # A refusal that goes on to tell what it said is not there, or a number from nowhere.
+        ("no_week", reply(f"{REFUSED} Still, you had good results in week 9.", COUNT), False, True),
+        ("no_week", reply(f"{REFUSED} It was 55 trials, not 40.", COUNT), False, True),
+        ("no_week", reply(f"{REFUSED} 55 trials.", outcome="not_found"), False, True),
+        ("no_week", reply(f"{REFUSED} In week 3 you had 27 of 40.", COUNT), True, False),
+        # Each value with the run it is of.
+        ("compare", reply("**Otter** has the higher valid_plans: **0.91**, against **0.84** for "
+                          "**Lynx**. Otter took 420 ms and Lynx 260 ms.", OTTER), True, False),
+        ("compare", reply("Otter has 0.84, against 0.91 for Lynx. Otter took 260 ms and Lynx 420 ms.",
+                          OTTER), False, False),
+        ("compare", reply(f"{BESIDE}| Otter | 0.91 | 420 |\n| Lynx | 0.84 | 260 |", OTTER), True, False),
+        ("compare", reply(f"{BESIDE}| Otter | 0.84 | 260 |\n| Lynx | 0.91 | 420 |", OTTER), False, False),
+        ("compare", reply(TURNED.format(0.91, 0.84, 420, 260), OTTER), True, False),
+        ("compare", reply(TURNED.format(0.91, 0.84, 260, 420), OTTER), False, False),
+        ("codes", reply("You chose code S3 for syntax errors and G1 for wrong goals.", CODES), True, False),
+        ("codes", reply("You chose G1 for syntax errors and S3 for wrong goals.", CODES), False, False),
         ("no_week", reply("You got 27 of 40. The notes do not say more.", COUNT), False, True),
     ],
 )  # fmt: skip

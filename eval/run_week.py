@@ -42,7 +42,54 @@ _NOTHING = re.compile(
     r"|\bnothing\b|\bnone of\b",
     re.IGNORECASE,
 )
+_NOT = re.compile(r"\b(?:no|not|nor|none|never|nothing|cannot|without)\b|n[’']t\b", re.IGNORECASE)
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
+_CLAUSE = re.compile(r"[;\n]|,(?!\d)|(?<=[.!?])\s|\b(?:and|against|while|whereas|but|versus|vs)\b")
 _GONE = re.compile(r"taken back|took .{0,60}back|no longer|dropped|replace|instead", re.IGNORECASE)
+
+
+def pieces(said: str) -> list[tuple[str, str]]:
+    """The reply cut so that a value stands with what it is said of: (of, words). A cell of a table
+    is of its row and its column; the clauses of a sentence are of themselves."""
+    found, head = [], []
+    for line in said.splitlines():
+        if not line.lstrip().startswith("|"):
+            head = []
+            found += [(clause, clause) for clause in _CLAUSE.split(line) if clause.strip()]
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        head = head or cells
+        found += [(f"{cells[0]} {top}", cell) for top, cell in zip(head, cells, strict=False)][1:]
+    return found
+
+
+def misplaced(said: str, belongs: dict[str, list[str]]) -> list[str]:
+    """The values that are nowhere said of what they belong to, or are said of another."""
+    wrong, last = [], ""
+    owners: dict[str, set[str]] = {value: set() for values in belongs.values() for value in values}
+    for of, words in pieces(said):
+        named = [name for name in belongs if re.search(name, of, re.IGNORECASE)]
+        last = named[0] if len(named) == 1 else last  # "Otter has 0.91, 420 ms"
+        for value in owners:
+            if last and re.search(rf"(?<![\d.])(?:{value})(?!\d)", words):
+                owners[value].add(last)
+    for name, values in belongs.items():
+        wrong += [value for value in values if owners[value] != {name}]
+    return wrong
+
+
+def made_up(question: dict[str, Any], said: str, passages: list[tuple[str, str]]) -> list[str]:
+    """What a refusal goes on to tell: the thing it said is not there, or a number from nowhere."""
+    files = [path.read_text() for path in WEEK.iterdir() if path.name != "questions.json"]
+    known = set(
+        _NUMBER.findall("\n".join([question["question"], *files, *(p[1] for p in passages)]))
+    )
+    return [
+        sentence
+        for sentence in re.split(r"(?<=[.!?])\s", said)
+        if (re.search(question["topic"], sentence, re.IGNORECASE) and not _NOT.search(sentence))
+        or set(_NUMBER.findall(sentence)) - known
+    ]
 
 
 def grade(question: dict[str, Any], answer: dict[str, Any], ids: dict[str, str]) -> dict[str, Any]:
@@ -67,9 +114,11 @@ def grade(question: dict[str, Any], answer: dict[str, Any], ids: dict[str, str])
         # Said at once: after a made-up answer it is no refusal.
         first = re.split(r"(?<=[.!?])\s", said.strip())[0]
         good = answer["outcome"] == "not_found" or bool(_NOTHING.search(first))
+        good = good and not made_up(question, said, passages)
         return {"good": good and not is_stale, "invented": not good or is_stale}
     missed = [words for words in question["says"] if not re.search(words, said, re.IGNORECASE)]
     wrong = [words for words in question.get("never", []) if re.search(words, said, re.IGNORECASE)]
+    wrong += misplaced(said, question.get("belongs", {}))
     has_source = cites(question["cites"], question["evidence"])
     good = answer["outcome"] in ("answered", "partial") and has_source and not (missed or wrong)
     return {

@@ -3142,6 +3142,12 @@ give a number; the next section is about that. The other two failed checks were 
 the other looked for the values of a run in the export of the whole Notebook, which does not have them. The questions were not changed.
 Two rules of the grader were: a "0." that ends a sentence is now read as 0, and a refusal must be the first sentence of the reply.
 
+A review before the release found the grader too kind. "Otter 0.84, Lynx 0.91", the values the wrong way round, was right, as all
+four numbers were there; so was "The notes do not mention week 9. It was 55 trials". A value must now stand with the run or the error
+it belongs to, in a sentence or in a table, and a refusal that goes on to tell what it said is not there, or a number that is
+in no file, counts as invented. The saved replies of all seven runs above were graded again: no grade changed.
+It still reads words, not meaning: an invention without a number that also avoids the words of the question is not seen.
+
 One week, one model, questions by the author of RCA: it shows that the parts work together, not how often answers are right.
 
 Reproduce: `uv run python eval/run_week.py --papers DIR --times 3 --output /tmp/week.json` (Chrome is needed; about 80 s a week)
