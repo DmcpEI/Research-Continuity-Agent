@@ -9,10 +9,14 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 In short:
 - **Your own work beside the papers.** Highlight words on a page and add a note; keep your notes, reading status and questions on each paper's own page. A new Notebook holds highlights, saved answers, questions, ideas and decisions, each with what it rests on, and exports them as Markdown. You name the categories and statuses yourself.
 - **Answers from your notes, decisions and runs.** "What did I decide about the dataset?" reads what you wrote, with its week and whether it still holds. Experiment runs are compared by RCA itself, not by the model.
-- **Nothing gets lost.** Conversations are kept in the library instead of the browser, and are searchable. A question RCA could not answer can wait in the Notebook; it comes back when you add something that may answer it.
+- **Your questions stay with the library.** Conversations are saved in your library instead of the browser, and are searchable. A question RCA could not answer can wait in the Notebook; it comes back when you add something that may answer it.
 - **Easier to ask.** Follow-up questions are understood, you choose which papers to ask, and you can select words in a paper and ask about them. A question about one paper finds the passage that answers more often.
 
-To upgrade: nothing has to be done. Papers, notes and settings stay as they are, and conversations your browser still holds move into the library when you open the app. Notes added before know their weeks and topics once you add them again. If you kept runs in `experiments.sqlite3` with your own scripts, add them to the Library as JSON or YAML files. RCA 1.6 can still open the library, without the new parts. API clients: see "Changed".
+To upgrade, install it and open the app. Papers, notes and settings stay as they are, and conversations your browser still holds move into the library. Two things need you, if you have them:
+- **Notes added before 1.7:** add them again. Only then do questions such as "What did I do in week 7?" find the right part, as each passage then knows its week and topic.
+- **Runs in `experiments.sqlite3`**, written by your own scripts: add them to the Library as JSON or YAML files. RCA no longer reads that file; it is not deleted.
+
+The demo is now at http://localhost:8001, so that it cannot take over the conversations your browser still holds. RCA 1.6 can still open the library, without the new parts. API clients: see "Changed".
 
 ### Added
 - Follow-up questions are understood (step 63c). "What are its limits?" searched for those words only, so many follow-ups were refused. The question is now written out from the conversation before the search ("What are the limits of SayPlan?"), and the answer shows it as "Read as: ...". If that loses a name, a number or a "not" you typed, or adds a name nobody mentioned, your own words are used instead, searched with your last question when they name nothing. After a chat moves to another paper, "it" is the latest one. It takes about a second more, and only when there is a conversation. API: `trace.read_as` holds the written-out question, and `trace.stages` a stage `follow_up`; a user turn in `messages` can carry `read_as`, which the app sends. No migration.

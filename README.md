@@ -31,7 +31,7 @@ Held-out test split, 40 questions (28 answerable, 12 unanswerable), shipped defa
 |---|---|---|
 | Answerable: answered, citing the expected paper | `28/28` (100%) | 88% to 100% |
 | Answerable: cited answer whose reply says part is missing | `1/28` (4%) | 1% to 18% |
-| Answerable: answered correctly (expected paper and an expected keyword) | `28/28` (100%) | 88% to 100% |
+| Answerable: cited the expected paper and included an expected keyword | `28/28` (100%) | 88% to 100% |
 | Answerable: refused | `0/28` (0%) | 0% to 12% |
 | Unanswerable: refused ("not in your papers") | `12/12` (100%) | 76% to 100% |
 | When it answers: cites every expected paper | `28/28` (100%) | 88% to 100% |

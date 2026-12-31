@@ -375,7 +375,7 @@ def test_render_shows_correctness_rows_and_reads_cards_without_them() -> None:
 
     block = sc.render(card)
     assert (
-        "| Answerable: answered correctly (expected paper and an expected keyword) | `2/6`" in block
+        "| Answerable: cited the expected paper and included an expected keyword | `2/6`" in block
     )
     assert "| Single-paper questions: answered, citing the expected paper | `2/4`" in block
     assert "| Multi-paper questions: answered, citing every expected paper | `1/2`" in block

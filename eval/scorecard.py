@@ -260,7 +260,7 @@ def render(card: dict[str, Any]) -> str:
         *(
             [
                 _row(
-                    "Answerable: answered correctly (expected paper and an expected keyword)",
+                    "Answerable: cited the expected paper and included an expected keyword",
                     m["answered_correctly"],
                 )
             ]
