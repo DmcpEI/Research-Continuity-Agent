@@ -9,3 +9,7 @@ export const joinNote = (title: string, body: string) => (title ? `# ${title}\n\
 
 /** A name for the file, without what a computer refuses in one. */
 export const fileName = (title: string) => `${title.replace(/[\s\\/:*?"<>|\p{Cc}]+/gu, ' ').trim().slice(0, 80) || 'note'}.md`;
+
+/** What a note from a template starts with: {date} becomes the day where the reader is, as 2026-12-31. */
+export const fillTemplate = (text: string, now = new Date()) =>
+  text.replace(/\{date\}/g, [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'));

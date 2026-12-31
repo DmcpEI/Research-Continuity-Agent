@@ -154,7 +154,7 @@ describe('Categories and statuses (step 66a-3)', () => {
     const { calls, user } = open('/settings?list=decision');
     expect(await field('To decide', 'status')).toBeInTheDocument();
     expect(button('Decisions')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('heading', { name: 'Categories and statuses' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Categories, statuses and templates' })).toHaveFocus();
     expect(screen.queryByRole('button', { name: /Colour/ })).not.toBeInTheDocument();
     expect(screen.getByText('counts as dropped')).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'New status' }), 'Final');
@@ -257,5 +257,44 @@ describe('The letters in the margin', () => {
     expect(tags('To cite', 'To check')).toEqual(['T', 'To']);
     expect(tags('A', 'a.', '📌 Pin', 'ß')).toEqual(['A', 'A.', '📌', 'S']);
     expect(tags('AA', 'A A', 'A')).toHaveLength(3);
+  });
+
+  it('changes, adds and removes templates for notes (step 72d)', async () => {
+    const { calls, refuse, names, user } = open('/settings?list=template', (labels) =>
+      labels.template.push({ id: 'meeting', name: 'Meeting', used: 0, text: '# Meeting' }),
+    );
+    await field('Meeting', 'template');
+    expect(screen.queryByText('not used')).not.toBeInTheDocument();
+    const text = () => screen.getByRole('textbox', { name: 'Text of the template Meeting' });
+    await user.click(button('Text of Meeting'));
+    expect(text()).toHaveFocus();
+    fireEvent.change(text(), { target: { value: '# Talk {date}' } });
+    refuse.with = () => json({ detail: 'Busy.' }, 503);
+    fireEvent.blur(text());
+    expect(await screen.findByText('Not saved: Busy.')).toBeInTheDocument();
+    expect(text()).toHaveValue('# Talk {date}'); // still there, and asked about before the page goes
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+    refuse.with = undefined;
+    fireEvent.blur(text());
+    expect(await screen.findByText('Text of “Meeting” saved.')).toBeInTheDocument();
+    expect(calls[calls.length - 1]).toEqual(['PATCH /api/labels/template/meeting', { text: '# Talk {date}' }]);
+    await waitFor(() => expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(true));
+    const sent = calls.length;
+    fireEvent.blur(text());
+    expect(calls).toHaveLength(sent); // nothing new
+
+    await user.type(screen.getByRole('textbox', { name: 'New template' }), 'Diary{Enter}');
+    await waitFor(() => expect(names()).toContain('Diary'));
+    expect(calls[calls.length - 1]).toEqual(['POST /api/labels/template', { name: 'Diary', text: '# Diary {date}\n\n' }]);
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await user.click(button('Remove Diary'));
+      expect(names()).toContain('Diary');
+      await user.click(button('Remove Diary'));
+      await waitFor(() => expect(names()).not.toContain('Diary'));
+    } finally {
+      confirm.mockRestore();
+    }
   });
 });

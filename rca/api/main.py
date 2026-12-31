@@ -194,13 +194,16 @@ class HighlightChange(BaseModel):
 
 
 class NewLabel(BaseModel):
-    """A highlight category with its colour, or a status; one of the Notebook with what it means."""
+    """A highlight category with its colour, a status, one of the Notebook with what it means, or a
+    template with its text."""
 
     name: str = Field(max_length=1000)
     colour: Colour | Literal[""] = ""
     means: Meaning | Literal[""] = ""
+    text: str = Field(default="", max_length=1_000_000)
 
     _whole = field_validator("name", mode="before")(_whole_characters)
+    _kept = field_validator("text", mode="before")(_as_kept)
 
 
 class LabelChange(BaseModel):
@@ -209,8 +212,10 @@ class LabelChange(BaseModel):
     name: str | None = Field(default=None, max_length=1000)
     colour: Colour | None = None
     place: int | None = Field(default=None, ge=0, le=1000)
+    text: str | None = Field(default=None, max_length=1_000_000)
 
     _whole = field_validator("name", mode="before")(_whole_characters)
+    _kept = field_validator("text", mode="before")(_as_kept)
 
 
 class SummaryRequest(BaseModel):
@@ -1318,13 +1323,13 @@ def create_app(
     @router.get("/labels")
     def get_labels() -> dict[str, Any]:
         """The highlight categories, the reading statuses and the statuses of questions, ideas and
-        decisions, each list in its order, and how many things have each (step 66a-3)."""
+        decisions, and the templates for notes, each list in its order, and how many things have each (step 66a-3)."""
         return label_store.all()
 
     @router.post("/labels/{of}")
     def add_label(of: LabelList, new: NewLabel) -> dict[str, str]:
         with label_errors():
-            return {"id": label_store.add(of, new.name, new.colour, new.means)}
+            return {"id": label_store.add(of, new.name, new.colour, new.means, new.text)}
 
     @router.patch("/labels/{of}/{label_id}")
     def change_label(of: LabelList, label_id: str, change: LabelChange) -> dict[str, str]:

@@ -154,10 +154,16 @@ export function useNotes(target: NotesTarget) {
   };
 
   const type = (text: string) => {
+    window.clearTimeout(timer.current);
+    if (text === kept && !sending.has(key) && !drafts.get(key)?.problem) {
+      setWasTyped(false);
+      drafts.delete(key); // typed and taken back: there is nothing to save
+      tellAll();
+      return;
+    }
     setWasTyped(true);
     drafts.set(key, { ...(drafts.get(key) ?? { before: target.before?.() ?? kept, target }), text });
     tellAll();
-    window.clearTimeout(timer.current);
     timer.current = window.setTimeout(save, PAUSE);
   };
 

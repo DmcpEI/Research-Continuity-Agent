@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
+import { DEFAULT_LABELS } from './hooks/useLabels';
 import { forgetNotes } from './components/paper/useNotes';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -10,7 +11,7 @@ const LOG = 'src:note/log';
 
 /** A server that keeps notes by the rules of the real one: what is saved must name what it replaces. */
 function openApp(path = '/library', held: Record<string, string> = {}) {
-  const server = { texts: new Map(Object.entries(held)), versions: [] as { id: number; of: string; text: string }[], isDown: false, saves: [] as string[] };
+  const server = { texts: new Map(Object.entries(held)), versions: [] as { id: number; of: string; text: string }[], isDown: false, saves: [] as string[], templates: [{ id: 'talk', name: 'Talk', used: 0, text: '# Talk {date}\n\nWith: \n\n## Said\n' }, { id: 'on', name: 'On a paper', used: 0, text: '# Notes on \n\nPaper: ' }] };
   const keep = (of: string, text: string) => server.versions.unshift({ id: server.versions.length + 1, of, text });
   vi.stubGlobal(
     'fetch',
@@ -19,6 +20,17 @@ function openApp(path = '/library', held: Record<string, string> = {}) {
       const id = decodeURIComponent(url.replace(/^\/api\/(?:note-text|note-versions|sources|note-version\/\d+)\//, ''));
       if (server.isDown && url.includes('note-text')) {
         throw new TypeError('Failed to fetch');
+      }
+      if (url === '/api/labels') {
+        return json({ ...DEFAULT_LABELS, template: server.templates });
+      }
+      if (url === '/api/labels/template') {
+        const { name, text } = JSON.parse(String(init?.body));
+        if (server.templates.some((template) => template.name === name)) {
+          return json({ detail: `There is one with the name “${name}” already.` }, 422);
+        }
+        server.templates.push({ id: name, name, used: 0, text });
+        return json({ id: name });
       }
       if (url === '/api/sources') {
         return json([...server.texts].map(([own, text]) => ({ id: own, kind: 'note', title: /^# (.*)/.exec(text)?.[1] ?? 'log', can_be_edited: true, chunk_count: 1 })));
@@ -101,6 +113,49 @@ describe('A note written in RCA (step 72d)', () => {
     expect(page().getByRole('button', { name: 'Ask about this note' })).toBeInTheDocument();
     await user.click(page().getByRole('button', { name: 'Library' }));
     expect(await screen.findByRole('button', { name: 'Foam cups' })).toBeInTheDocument();
+  });
+
+  it('starts from a template, and is kept once something is typed', async () => {
+    const { server, user } = openApp();
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'New note' }));
+    await user.click(await screen.findByRole('button', { name: 'On a paper' }));
+    expect(title()).toHaveValue('Notes on ');
+    expect(title()).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'On a paper' })); // again: empty
+    expect([title(), body()].map((field) => (field as HTMLInputElement).value)).toEqual(['', '']);
+    await user.click(screen.getByRole('button', { name: 'Talk' }));
+    expect((title() as HTMLInputElement).value).toMatch(/^Talk \d{4}-\d\d-\d\d$/);
+    expect(body()).toHaveFocus();
+    // Typed and taken back is nothing typed.
+    await user.keyboard('x{Backspace}');
+    fireEvent.blur(body());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 900)));
+    expect(server.saves).toEqual([]);
+    expect(screen.getByRole('group', { name: 'Start from a template' })).toBeInTheDocument();
+
+    body().focus();
+    await user.keyboard('User A');
+    expect(screen.queryByRole('group', { name: 'Start from a template' })).not.toBeInTheDocument();
+    expect(body()).toHaveValue('With: User A\n\n## Said\n');
+    fireEvent.blur(body());
+    await waitFor(() => expect(server.texts.size).toBe(1));
+    const [[id, text]] = [...server.texts];
+    ids.push(id);
+    expect(text).toMatch(/^# Talk [\d-]+\n\nWith: User A/);
+  });
+
+  it('is saved as a template under a name that is free', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Talk\n\nWith:' });
+    await user.click(await screen.findByRole('button', { name: 'Save as a template' }));
+    const name = screen.getByRole('textbox', { name: 'Name of the template' });
+    expect(name).toHaveValue('Talk');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('There is one with the name “Talk” already.')).toBeInTheDocument();
+    await user.type(name, ' short{Enter}');
+    expect(await screen.findByText(/Saved as “Talk short”/)).toBeInTheDocument();
+    expect(server.templates[server.templates.length - 1].text).toBe('# Talk\n\nWith:');
+    expect(server.saves).toEqual([]);
   });
 
   it('opens to be read, formatted, and is changed on "Write"', async () => {

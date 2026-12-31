@@ -2430,6 +2430,28 @@ button.note-number {
   outline: none;
 }
 
+.note-templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.note-templates a {
+  text-decoration: none;
+}
+
+.note-templates .chip-button[aria-pressed='true'] {
+  background: var(--raised);
+  font-weight: 600;
+}
+
+.note-template-name {
+  flex: 1 1 100%;
+}
+
 .paper .note-text h2 {
   margin: var(--s-6) 0 var(--s-2);
   padding: 0;
@@ -3204,6 +3226,23 @@ button.note-number {
   background: var(--bg);
 }
 
+.label-text {
+  display: block;
+  width: 100%;
+  min-height: 10em;
+  max-height: 60vh;
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  field-sizing: content;
+}
+
 .label-row small {
   flex: none;
   padding: 0 var(--s-2);
@@ -3254,6 +3293,7 @@ button.note-number {
   min-height: 1.5em;
 }
 
+.note-template-name .is-problem,
 .label-state .is-problem {
   color: var(--danger);
 }

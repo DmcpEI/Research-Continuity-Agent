@@ -132,10 +132,10 @@ export type ApiSourceSummary = {
   can_be_edited?: boolean;
 };
 
-export type LabelList = 'highlight' | 'reading' | 'question' | 'idea' | 'decision';
+export type LabelList = 'highlight' | 'reading' | 'question' | 'idea' | 'decision' | 'template';
 export type LabelColour = 'orange' | 'purple' | 'green' | 'pink' | 'teal' | 'indigo' | 'brown' | 'grey';
 
-/** A highlight category or a status that can be chosen; its name is the user's (step 66a-3). */
+/** A highlight category, a status or a template that can be chosen; its name is the user's (step 66a-3). */
 export type ApiLabel = {
   id: string;
   name: string;
@@ -145,6 +145,8 @@ export type ApiLabel = {
   colour?: LabelColour;
   /** Of a question, an idea or a decision: what the status counts as. */
   means?: EntryStatus;
+  /** Of a template: what a note starts with; {date} stands for the day. */
+  text?: string;
 };
 
 /** Each list in the user's order. */
@@ -154,7 +156,7 @@ export async function getLabels(): Promise<ApiLabels> {
   return parseJson<ApiLabels>(await fetch('/api/labels'));
 }
 
-export async function addLabel(of: LabelList, label: { name: string; colour?: LabelColour; means?: EntryStatus }): Promise<{ id: string }> {
+export async function addLabel(of: LabelList, label: { name: string; colour?: LabelColour; means?: EntryStatus; text?: string }): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await sendJson(`/api/labels/${of}`, 'POST', label));
 }
 
@@ -162,7 +164,7 @@ export async function addLabel(of: LabelList, label: { name: string; colour?: La
 export async function changeLabel(
   of: LabelList,
   id: string,
-  change: { name?: string; colour?: LabelColour; place?: number },
+  change: { name?: string; colour?: LabelColour; place?: number; text?: string },
 ): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await sendJson(`/api/labels/${of}/${id}`, 'PATCH', change));
 }

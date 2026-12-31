@@ -19,6 +19,9 @@ export function startNote(text = ''): string {
   return id;
 }
 
+/** What a note that is not saved yet starts with instead. */
+export const startWith = (id: string, text: string) => void started.set(id, text);
+
 /** Made here, with no other copy anywhere. */
 export const isWrittenHere = (id: string) => /^src:note\/note-[\da-f]{32}$/.test(id);
 

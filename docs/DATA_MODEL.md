@@ -198,13 +198,14 @@ CREATE TABLE note_versions (                 -- texts a note had before (step 72
 );
 
 CREATE TABLE labels (                        -- the names to choose from, which the user can change (step 66a-3)
-    list            TEXT NOT NULL,           -- highlight | reading | question | idea | decision
+    list            TEXT NOT NULL,           -- highlight | reading | question | idea | decision | template
     id              TEXT NOT NULL,
     name            TEXT NOT NULL,
     colour          TEXT NOT NULL DEFAULT '', -- of a highlight category: orange | purple | green | pink | teal | indigo | brown | grey
     means           TEXT NOT NULL DEFAULT '', -- of a question, idea or decision: open | done | dropped
     place           INTEGER NOT NULL,        -- the user's order
     is_removed      INTEGER NOT NULL DEFAULT 0, -- the row stays, else the ones RCA comes with would be added again
+    text            TEXT NOT NULL DEFAULT '', -- of a template for notes (step 72d)
     PRIMARY KEY (list, id)
 );
 

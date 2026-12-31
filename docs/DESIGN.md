@@ -173,6 +173,8 @@ What it finds shows the words around the first match under the name, and opens a
 - A page to write on, not a form: the title and the text have no boxes. Enter in the title goes to the text, and the text grows with what is written.
 - The bar at the top stays in view: back to the Library, "Write" and "Read", and whether it is saved. A new note opens to be written, one that is there to be read, formatted. "Write" puts the caret at the end.
 - Nothing is kept before something is typed. There is no Save button, as for the notes on a paper. When another window changed the note, "Save mine" saves this text and keeps the other one under "Earlier versions".
+- Templates do not stand in front of an empty page: "New note" opens it, and under the text are the templates until something is typed.
+  Pressing one fills the page and puts the caret at the first thing to fill in; pressing it again empties the page.
 - "Earlier versions" stands under the note only when there are some: when each was saved and its length. One opens in its place, with "Go back to this version"; the text there was stays in the list.
 - Before one that was written in RCA is removed, the question says that there is no other copy.
 
@@ -206,7 +208,8 @@ What it finds shows the words around the first match under the name, and opens a
 - Categories and statuses: one list at a time under tabs. A row is the colour, the name (a field that looks like text until it is pressed),
   what the status counts as, how many things have it, up, down and remove. Order goes by buttons, not by dragging, so also by keyboard,
   and the focus stays on the button. One that is in use opens a line that asks where its things go. Eight colours by name, no free choice:
-  the letters stay readable on each, and yellow and light blue are taken.
+  the letters stay readable on each, and yellow and light blue are taken. Templates for notes are the last list: "Text" opens what one
+  says under its row, saved on leaving the field, and removing one asks first, because its text goes with it.
 - Work that changes the library (reading papers again) says how many, how long, and offers Stop.
 
 ### Ask

@@ -23,6 +23,12 @@ const LISTS: Record<LabelList, ListAbout> = {
   question: { tab: 'Questions', one: 'status', about: ENTRY_ABOUT, used: countOf('question') },
   idea: { tab: 'Ideas', one: 'status', about: ENTRY_ABOUT, used: countOf('idea') },
   decision: { tab: 'Decisions', one: 'status', about: ENTRY_ABOUT, used: countOf('decision') },
+  template: {
+    tab: 'Templates',
+    one: 'template',
+    about: 'What a new note can start with. A first line that begins with # is its title, and {date} becomes the day.',
+    used: countOf('note'),
+  },
 };
 
 const COLOURS: LabelColour[] = ['orange', 'purple', 'green', 'pink', 'teal', 'indigo', 'brown', 'grey'];
@@ -34,7 +40,7 @@ export const toLabels = (of: LabelList) => `/settings?list=${of}`;
  * pressed moves or goes; '' is the list. */
 type Change = { said: string; send: () => Promise<unknown>; isMove?: boolean; focus?: string };
 
-/** The user's names for categories and statuses: one list at a time, each change saved at once. */
+/** The user's names for categories and statuses, and the templates for notes: one list at a time, each change saved at once. */
 export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
   const queryClient = useQueryClient();
   const { data, isError, refetch } = useQuery({ queryKey: LABELS_KEY, queryFn: getLabels, enabled: isOpen });
@@ -107,7 +113,7 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
   return (
     <section aria-labelledby="labels-heading">
       <h2 id="labels-heading" ref={heading} tabIndex={-1}>
-        Categories and statuses
+        Categories, statuses and templates
       </h2>
       <div aria-label="List to change" className="library-tabs" role="group">
         {(Object.keys(LISTS) as LabelList[]).map((name) => (
@@ -176,7 +182,8 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
   const { id, name, used, colour, means } = label;
   const [text, setText] = useState<string | null>(null); // null: nothing typed
   const sent = useRef<string | null>(null); // Enter sends it, and then leaving the field would again
-  const [opened, setOpened] = useState<'colour' | 'remove' | null>(null);
+  const [opened, setOpened] = useState<'colour' | 'remove' | 'text' | null>(null);
+  const [draft, setDraft] = useState<string | null>(null); // the text of a template; null: nothing typed
   const [to, setTo] = useState('');
   const others = rows.filter((other) => other.id !== id);
   const { one, used: inUse } = LISTS[of];
@@ -201,6 +208,21 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
       void onChange({ said: `“${name}” is ${place + 1} of ${rows.length} now.`, send: () => changeLabel(of, id, { place }), isMove: true, focus });
     }
   };
+  const saveText = () => {
+    if (draft !== null && draft !== label.text) {
+      const sentText = draft;
+      void onChange({ said: `Text of “${name}” saved.`, send: () => changeLabel(of, id, { text: sentText }) }).then(
+        (isSaved) => isSaved && setDraft((now) => (now === sentText ? null : now)),
+      );
+    }
+  };
+  useEffect(() => {
+    if (draft !== null && draft !== label.text) {
+      const ask = (event: BeforeUnloadEvent) => event.preventDefault(); // it is saved on leaving the field
+      window.addEventListener('beforeunload', ask);
+      return () => window.removeEventListener('beforeunload', ask);
+    }
+  }, [draft, label.text]);
   const remove = (instead?: string) =>
     void onChange({ said: `“${name}” removed.`, send: () => removeLabel(of, id, instead), focus: '' });
 
@@ -234,7 +256,20 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
           value={text ?? name}
         />
         {means ? <small>{`counts as ${MEANINGS[means].toLowerCase()}`}</small> : null}
-        <small>{used > 0 ? inUse(used) : 'not used'}</small>
+        {of === 'template' ? (
+          <button
+            aria-expanded={opened === 'text'}
+            aria-label={`Text of ${name}`}
+            className="text-button"
+            onClick={() => setOpened(opened === 'text' ? null : 'text')}
+            type="button"
+          >
+            Text
+            <Icon name="down" />
+          </button>
+        ) : (
+          <small>{used > 0 ? inUse(used) : 'not used'}</small>
+        )}
         {([-1, 1] as const).map((by) => (
           <button
             aria-disabled={rows[index + by] === undefined}
@@ -253,7 +288,13 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
           aria-expanded={used > 0 ? opened === 'remove' : undefined}
           aria-label={`Remove ${name}`}
           className="icon-button is-removal"
-          onClick={() => (used > 0 ? setOpened(opened === 'remove' ? null : 'remove') : remove())}
+          onClick={() => {
+            if (used > 0) {
+              setOpened(opened === 'remove' ? null : 'remove');
+            } else if (of !== 'template' || window.confirm(`Remove the template “${name}”? Its text goes with it; the notes you made from it stay.`)) {
+              remove();
+            }
+          }}
           title="Remove"
           type="button"
         >
@@ -275,6 +316,19 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
             </button>
           ))}
         </div>
+      ) : null}
+      {opened === 'text' ? (
+        <textarea
+          aria-label={`Text of the template ${name}`}
+          autoFocus
+          className="label-text"
+          maxLength={20_000}
+          onBlur={saveText}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="# Title&#10;&#10;Text"
+          rows={8}
+          value={draft ?? label.text ?? ''}
+        />
       ) : null}
       {opened === 'remove' && used > 0 ? (
         <div className="label-more">
@@ -316,7 +370,7 @@ function AddLabel({ of, rows, onAdd }: { of: LabelList; rows: ApiLabel[]; onAdd:
     event.preventDefault();
     const typed = name.trim();
     const free = COLOURS.find((colour) => rows.every((row) => row.colour !== colour)) ?? COLOURS[rows.length % COLOURS.length];
-    const more = of === 'highlight' ? { colour: free } : of === 'reading' ? {} : { means };
+    const more = of === 'highlight' ? { colour: free } : of === 'reading' ? {} : of === 'template' ? { text: `# ${typed} {date}\n\n` } : { means };
     if (typed && !isAdding.current) {
       isAdding.current = true;
       if (await onAdd({ said: `“${typed}” added.`, send: () => addLabel(of, { name: typed, ...more }) })) {
@@ -328,7 +382,7 @@ function AddLabel({ of, rows, onAdd }: { of: LabelList; rows: ApiLabel[]; onAdd:
   return (
     <form className="label-add" onSubmit={(event) => void add(event)}>
       <input aria-label={`New ${one}`} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={`New ${one}`} value={name} />
-      {of === 'highlight' || of === 'reading' ? null : (
+      {of === 'highlight' || of === 'reading' || of === 'template' ? null : (
         <label className="library-find">
           Counts as
           <span className="quiet-select">

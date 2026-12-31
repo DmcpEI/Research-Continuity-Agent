@@ -1,4 +1,4 @@
-import { fileName, joinNote, splitNote } from './noteText';
+import { fileName, fillTemplate, joinNote, splitNote } from './noteText';
 
 describe('A note as a title and a body', () => {
   it.each([
@@ -19,6 +19,10 @@ describe('A note as a title and a body', () => {
     for (const [title, body] of [['A', ''], ['A', '\n\nx'], ['', 'x'], ['A ', ' x\n'], ['# A', '# x']]) {
       expect(splitNote(joinNote(title, body))).toEqual({ title, body });
     }
+  });
+
+  it('from a template has the day of the reader in it', () => {
+    expect(fillTemplate('# {date}\n{date} {Date}', new Date(2027, 0, 5, 23, 59))).toBe('# 2027-01-05\n2027-01-05 {Date}');
   });
 
   it('names its file without what a computer refuses', () => {

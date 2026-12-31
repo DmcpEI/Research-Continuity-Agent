@@ -25,6 +25,8 @@ The first five are the app with the real model, the last is the start of the fil
 
 A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result, limitation or a category of your own, with a note on them; the list on the paper's page opens the paper at each one.
 
+Notes can be written in RCA: "New note" in the Library opens an empty page, saved as you type, with templates you can change. Earlier versions are kept, and questions use the note as they use a paper.
+
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
 Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds.

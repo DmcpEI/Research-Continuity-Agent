@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS labels (
     means TEXT NOT NULL DEFAULT '',
     place INTEGER NOT NULL,
     is_removed INTEGER NOT NULL DEFAULT 0,
+    text TEXT NOT NULL DEFAULT '', -- of a template for notes (step 72d)
     PRIMARY KEY (list, id)
 );
 

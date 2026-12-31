@@ -11,7 +11,8 @@ import { hasDraft, useNotes } from '../paper/useNotes';
 import { MarkedNote } from '../viewer/MarkedNote';
 import { LONGEST_NOTE } from '../viewer/SourceText';
 import { fileName, joinNote, splitNote } from './noteText';
-import { isStarted, isWrittenHere, noteTextKey, wholeNote } from './notes';
+import { isStarted, isWrittenHere, noteTextKey, startWith, wholeNote } from './notes';
+import { SaveAsTemplate, StartFrom } from './Templates';
 import { Versions } from './Versions';
 
 type NotePageProps = { id: string; onBack: () => void };
@@ -66,6 +67,7 @@ function OpenNote({ id, isNew, note, onBack }: OpenNoteProps) {
   const notes = useNotes(wholeNote(useQueryClient(), id));
   const { title, body } = splitNote(notes.text);
   const [isReading, setReading] = useState(!isNew);
+  const [, setStart] = useState(''); // what a new note starts with is kept outside: this shows it
   // A note that was added is called after its file when it says no title.
   const called = (!isWrittenHere(id) && note?.title) || '';
   const titleField = useRef<HTMLInputElement>(null);
@@ -78,6 +80,16 @@ function OpenNote({ id, isNew, note, onBack }: OpenNoteProps) {
     const field = bodyField.current;
     field?.focus({ preventScroll: true });
     field?.setSelectionRange(field.value.length, field.value.length); // a note is mostly added to
+  };
+
+  const startFrom = (text: string) => {
+    startWith(id, text);
+    flushSync(() => setStart(text));
+    const start = splitNote(text);
+    const firstLine = start.body.split('\n', 1)[0].length;
+    bodyField.current?.setSelectionRange(firstLine, firstLine);
+    // To the first thing to fill in: the title, when it is empty or ends open, as "Notes on ".
+    (!start.title || start.title.endsWith(' ') ? titleField : bodyField).current?.focus();
   };
 
   const asTyped = <pre className="source-file">{body}</pre>;
@@ -144,7 +156,11 @@ function OpenNote({ id, isNew, note, onBack }: OpenNoteProps) {
             />
           </>
         )}
-        {isNew ? null : (
+        {isNew ? (
+          notes.state === 'untouched' && !isReading ? (
+            <StartFrom onStart={startFrom} />
+          ) : null
+        ) : (
           <>
             <div className="paper-actions">
               <button className="plain-button" onClick={() => ask(id)} type="button">
@@ -158,6 +174,7 @@ function OpenNote({ id, isNew, note, onBack }: OpenNoteProps) {
               >
                 Download
               </button>
+              <SaveAsTemplate text={notes.text} title={title || called} />
             </div>
             <Versions id={id} onRestored={() => setReading(true)} />
           </>

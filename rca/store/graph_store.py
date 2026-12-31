@@ -90,6 +90,7 @@ class GraphStore:
         ("entries", "status", "TEXT NOT NULL DEFAULT ''"),  # step 72b
         ("entries", "updated_at", "TEXT"),
         ("entries", "label", "TEXT NOT NULL DEFAULT ''"),  # step 66a-3
+        ("labels", "text", "TEXT NOT NULL DEFAULT ''"),  # step 72d
     )
     _FTS_OBJECTS = ("nodes_fts", "nodes_ai", "nodes_ad", "nodes_au")
 

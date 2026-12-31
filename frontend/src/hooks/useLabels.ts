@@ -29,6 +29,7 @@ export const DEFAULT_LABELS: ApiLabels = {
     { id: 'done', name: 'Decided', means: 'done', used: 0 },
     { id: 'dropped', name: 'Taken back', means: 'dropped', used: 0 },
   ],
+  template: [], // their texts are the server's to say
 };
 
 export const LABELS_KEY = ['labels'];

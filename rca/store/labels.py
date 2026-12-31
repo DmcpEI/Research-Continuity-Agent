@@ -1,5 +1,5 @@
-"""The names the user can choose from, and change: highlight categories, reading statuses, and the
-statuses of questions, ideas and decisions (step 66a-3)."""
+"""The names the user can choose from, and change: highlight categories, reading statuses, the
+statuses of questions, ideas and decisions (step 66a-3), and templates for notes (step 72d)."""
 
 from __future__ import annotations
 
@@ -10,12 +10,13 @@ from collections.abc import Callable
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
-LabelList = Literal["highlight", "reading", "question", "idea", "decision"]
+LabelList = Literal["highlight", "reading", "question", "idea", "decision", "template"]
 Colour = Literal["orange", "purple", "green", "pink", "teal", "indigo", "brown", "grey"]
 Meaning = Literal["open", "done", "dropped"]
 LISTS: tuple[LabelList, ...] = get_args(LabelList)
 NAME_LENGTH = 40
 MOST = 30  # in a list
+TEXT_LENGTH = 20_000  # of a template
 
 # What a library starts with: list, id, name, colour, meaning. The ids were in use before the names
 # could be changed, so they stay.
@@ -36,7 +37,23 @@ DEFAULTS = (
     ("decision", "open", "To decide", "", "open"),
     ("decision", "done", "Decided", "", "done"),
     ("decision", "dropped", "Taken back", "", "dropped"),
+    ("template", "meeting", "Meeting", "", ""),
+    ("template", "paper", "Paper notes", "", ""),
+    ("template", "experiment", "Experiment", "", ""),
+    ("template", "week", "Week", "", ""),
 )
+# What the templates say; the app puts the day in the place of {date}. Each begins with a line to
+# fill in, which is where the app puts the caret.
+_TEXTS = {
+    "meeting": "# Meeting {date}\n\nWith: \n\n## Discussed\n\n- \n\n## Decided\n\n- \n\n"
+    "## To do\n\n- [ ] \n",
+    "paper": "# Notes on \n\nPaper: \n\n## What it claims\n\n\n## How it was shown\n\n\n"
+    "## What I doubt\n\n\n## What I can use\n\n",
+    "experiment": "# Experiment {date}\n\nQuestion: \n\n## Setup\n\n\n## What happened\n\n\n"
+    "## What it means\n\n\n## Next\n\n",
+    "week": "# Week of {date}\n\nGoal: \n\n## Done\n\n- \n\n## Stuck on\n\n- \n\n"
+    "## Next week\n\n- [ ] \n",
+}
 # Of an entry from before they had one: then it is RCA's own, whose ids are the meanings.
 ENTRY_LABEL = "coalesce(nullif(label, ''), status)"
 # Control characters but the white space, and those without width or that turn the direction round;
@@ -66,9 +83,9 @@ def add_defaults(connection: sqlite3.Connection) -> None:
     present = {(row[0], row[1]) for row in rows}
     missing = [(place, row) for place, row in enumerate(DEFAULTS) if row[:2] not in present]
     connection.executemany(
-        "INSERT OR IGNORE INTO labels (list, id, name, colour, means, place) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        [(*row, place) for place, row in missing],
+        "INSERT OR IGNORE INTO labels (list, id, name, colour, means, place, text) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(*row, place, _TEXTS.get(row[1], "")) for place, row in missing],
     )
 
 
@@ -124,7 +141,9 @@ def check(connection: sqlite3.Connection, of: str, label_id: str) -> sqlite3.Row
     for row in rows_of(connection, of):
         if row["id"] == label_id:
             return row
-    what = {"highlight": "category", "reading": "reading status"}.get(of, "status")
+    what = {"highlight": "category", "reading": "reading status", "template": "template"}.get(
+        of, "status"
+    )
     raise UnknownLabelError(f"This {what} was removed. Choose another one.")
 
 
@@ -171,6 +190,7 @@ class LabelStore:
                 "used": used.get(row["id"], 0),
                 **({"colour": row["colour"]} if of == "highlight" else {}),
                 **({"means": row["means"]} if row["means"] else {}),
+                **({"text": row["text"]} if of == "template" else {}),
             }
             for row in rows_of(connection, of)
         ]
@@ -181,13 +201,23 @@ class LabelStore:
             if row["id"] != own and _folded(row["name"]) == _folded(name):
                 raise LabelError(f"There is one with the name “{row['name']}” already.")
 
-    def add(self, of: LabelList, name: str, colour: str = "", means: str = "") -> str:
+    @staticmethod
+    def _check_text(of: str, text: str) -> None:
+        if text and of != "template":
+            raise LabelError("Only a template has a text.")
+        if len(text) > TEXT_LENGTH:
+            raise LabelError(f"A template has at most {TEXT_LENGTH:,} characters.")
+
+    def add(
+        self, of: LabelList, name: str, colour: str = "", means: str = "", text: str = ""
+    ) -> str:
         """A new one, at the end of its list, and its id."""
         name = _clean(name)
         if (of == "highlight") != bool(colour):
             raise LabelError("A highlight category has a colour, a status has none.")
         if (of in ("question", "idea", "decision")) != bool(means):
             raise LabelError("Choose whether it counts as open, done or dropped.")
+        self._check_text(of, text)
         own = uuid4().hex
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -197,9 +227,9 @@ class LabelStore:
                 raise LabelError(f"A list has at most {MOST}.")
             place = rows[-1]["place"] + 1 if rows else 0
             connection.execute(
-                "INSERT INTO labels (list, id, name, colour, means, place) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (of, own, name, colour, means, place),
+                "INSERT INTO labels (list, id, name, colour, means, place, text) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (of, own, name, colour, means, place, text),
             )
         return own
 
@@ -211,8 +241,10 @@ class LabelStore:
         name: str | None = None,
         colour: str | None = None,
         place: int | None = None,
+        text: str | None = None,
     ) -> None:
-        """Its name, its colour, or its place in the list, from 0."""
+        """Its name, its colour, its place in the list, from 0, or the text of a template."""
+        self._check_text(of, text or "")
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             check(connection, of, label_id)
@@ -228,6 +260,10 @@ class LabelStore:
                     raise LabelError("A status has no colour.")
                 connection.execute(
                     "UPDATE labels SET colour = ? WHERE list = ? AND id = ?", (colour, of, label_id)
+                )
+            if text is not None:
+                connection.execute(
+                    "UPDATE labels SET text = ? WHERE list = ? AND id = ?", (text, of, label_id)
                 )
             if place is not None:
                 order = [row["id"] for row in rows if row["id"] != label_id]

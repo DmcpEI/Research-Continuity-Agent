@@ -169,6 +169,12 @@ def test_a_removed_one_is_refused_and_nothing_is_written(library) -> None:  # no
         ("idea", {"name": "No meaning"}),
         ("idea", {"name": "Other", "means": "maybe"}),
         ("note", {"name": "No such list"}),
+        ("idea", {"name": "With a text", "means": "open", "text": "x"}),
+        ("template", {"name": "Meaning", "means": "open"}),
+        ("template", {"name": "Coloured", "colour": "teal"}),
+        ("template", {"name": "meeting"}),  # as "Meeting"
+        ("template", {"name": "Long", "text": "x" * 20_001}),
+        ("template", {"name": "Not a text", "text": ["x"]}),
     ],
 )
 def test_what_is_no_name_is_refused(library, of, body) -> None:  # noqa: F811
@@ -421,3 +427,39 @@ def test_links_and_backups_hold_the_names(library, book) -> None:  # noqa: F811
         ]
         == 1
     )
+
+
+def test_templates_are_the_users(library) -> None:  # noqa: F811
+    """Step 72d: RCA's own can be changed and removed, and do not come back."""
+    assert names(library, "template") == ["Meeting", "Paper notes", "Experiment", "Week"]
+    assert all(row["text"].startswith("# ") for row in labels(library, "template"))
+    text = "# Diary {date}\n\n\tWeather: ☀️\n"
+    mine = added(library, "Diary", "template", text=text.replace("\n", "\r\n"))
+    assert put(library, "week", "template", text="", name="Empty").status_code == 200
+    remove(library, "meeting", "template")
+    put(library, mine, "template", place=0)
+    assert put(library, "method", text="x").status_code == 422
+    assert put(library, mine, "template", text="x" * 20_001).status_code == 422
+    assert put(library, "meeting", "template", text="x").status_code == 422
+    GraphStore(library.settings.graph_db_path)  # a restart
+    rows = [(row["id"], row["name"], row["used"]) for row in labels(library, "template")]
+    assert rows == [
+        (mine, "Diary", 0),
+        ("paper", "Paper notes", 0),
+        ("experiment", "Experiment", 0),
+        ("week", "Empty", 0),
+    ]
+    assert [labels(library, "template")[place]["text"] for place in (0, 3)] == [text, ""]
+    assert "text" not in labels(library)[0]
+
+
+def test_a_library_of_version_1_7_gets_the_templates(library) -> None:  # noqa: F811
+    put(library, "method", name="How")
+    with sqlite3.connect(library.settings.graph_db_path) as db:
+        db.execute("DELETE FROM labels WHERE list = 'template'")
+        db.execute("ALTER TABLE labels DROP COLUMN text")
+    GraphStore(library.settings.graph_db_path)
+    assert names(library) == ["Important", "How", "Result", "Limitation"]
+    assert [row["text"][:9] for row in labels(library, "template")] == [
+        "# Meeting", "# Notes o", "# Experim", "# Week of",
+    ]  # fmt: skip
