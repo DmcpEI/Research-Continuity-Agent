@@ -1,11 +1,11 @@
-import type { ApiLinked, ApiNotebookItem, EntryKind } from '../../api/client';
+import type { ApiLabels, ApiLinked, ApiNotebookItem, EntryKind } from '../../api/client';
 import type { Message } from '../../hooks/useChat';
+import { DEFAULT_LABELS, labelOf } from '../../hooks/useLabels';
 import { toMessages } from '../../hooks/savedConversations';
 import { citeText, MARKER_TOKEN, ownLabel, pagesLabel } from '../chat/citations';
 import { displayTitle } from '../chat/suggestions';
-import { type Entry, isEntry, linkKind, STATUS_WORDS } from '../entries/entries';
+import { type Entry, isEntry, linkKind, statusName } from '../entries/entries';
 import { toDay } from '../paper/paperWork';
-import { KINDS } from '../viewer/highlights';
 
 /** The question and the answer of a saved one; they were kept by some version of this app. */
 export function toSaved({ saved }: ApiNotebookItem): { question?: Message; answer?: Message } {
@@ -65,8 +65,8 @@ const asQuote = (text: string) => `> ${asWords(text)}`;
 const factsOf = (facts: (string | null | undefined | false)[]) => facts.filter(Boolean).join(', ');
 const tagsOf = ({ tags }: ApiNotebookItem) => (tags.length > 0 ? `Tags: ${tags.map(asWords).join(', ')}` : '');
 
-function highlightText(item: ApiNotebookItem): string[] {
-  const facts = factsOf([item.highlight_kind && KINDS[item.highlight_kind], item.page ? `p. ${item.page}` : '', isDay(item.at) && toDay(item.at)]);
+function highlightText(item: ApiNotebookItem, labels: ApiLabels): string[] {
+  const facts = factsOf([asWords(labelOf(labels, 'highlight', item.highlight_kind)?.name ?? 'Highlight'), item.page ? `p. ${item.page}` : '', isDay(item.at) && toDay(item.at)]);
   return [asQuote(item.text), `${facts}. ${tagsOf(item)}`.trim(), item.note?.trim() ? `My note:\n\n${closed(item.note)}` : ''];
 }
 
@@ -93,23 +93,23 @@ function answerText(item: ApiNotebookItem): string[] {
   ];
 }
 
-function linkText(linked: ApiLinked): string {
+function linkText(linked: ApiLinked, labels: ApiLabels): string {
   const { text, titles, page, gone } = linked;
   const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
   const where = factsOf([text ? from && asWords(from) : '', page ? `p. ${page}` : '', gone && 'no longer in RCA']);
   const words = linked.kind === 'highlight' ? `“${text.trim()}”` : text.trim() || from;
-  return `- ${linkKind(linked)}: ${asWords(words)}${where ? ` (${where})` : ''}`;
+  return `- ${asWords(linkKind(labels, linked))}: ${asWords(words)}${where ? ` (${where})` : ''}`;
 }
 
-function entryText(item: Entry): string[] {
-  const { kind, status, title, text, at, rests_on: restsOn = [] } = item;
+function entryText(item: Entry, labels: ApiLabels): string[] {
+  const { title, text, at, rests_on: restsOn = [] } = item;
   return [
     `### ${asWords(title)}`,
-    `${factsOf([STATUS_WORDS[kind][status], isDay(at) && `written down on ${toDay(at)}`])}. ${tagsOf(item)}`.trim(),
+    `${factsOf([asWords(statusName(labels, item)), isDay(at) && `written down on ${toDay(at)}`])}. ${tagsOf(item)}`.trim(),
     closed(text),
     restsOn.length > 0 ? `Rests on:
 
-${restsOn.map(linkText).join('\n')}` : '',
+${restsOn.map((linked) => linkText(linked, labels)).join('\n')}` : '',
   ];
 }
 
@@ -133,12 +133,12 @@ ${fence}`;
 
 /** Everything given, as one Markdown file: what was decided and asked, by paper, then the answers. `texts`: of notes that were
  * added as files, by their source, because the list has only a part of each; and of experiments to give in full. */
-export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string): string {
+export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string, labels = DEFAULT_LABELS): string {
   const parts = ['# Research notebook', about];
   const papers = new Map<string, ApiNotebookItem[]>();
   for (const [kind, heading] of ENTRY_PARTS) {
     const own = items.filter(isEntry).filter((item) => item.kind === kind);
-    parts.push(...(own.length > 0 ? [`## ${heading}`, ...own.flatMap(entryText)] : []));
+    parts.push(...(own.length > 0 ? [`## ${heading}`, ...own.flatMap((item) => entryText(item, labels))] : []));
   }
   for (const item of items.filter((one) => one.kind !== 'answer' && !isEntry(one))) {
     papers.set(item.sources[0], [...(papers.get(item.sources[0]) ?? []), item]);
@@ -151,7 +151,7 @@ export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, strin
     }
     const highlights = ofPaper.filter(({ kind }) => kind === 'highlight');
     highlights.sort((a, b) => (a.page ?? 0) - (b.page ?? 0));
-    parts.push(...highlights.flatMap(highlightText));
+    parts.push(...highlights.flatMap((item) => highlightText(item, labels)));
   }
   const experiments = new Map(items.flatMap(({ rests_on: restsOn = [] }) => restsOn).map(({ sources: [id], titles: [title] }) => [id, title]));
   const inFull = [...experiments].filter(([id]) => id?.startsWith('src:experiment/') && texts[id]);

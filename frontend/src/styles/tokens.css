@@ -32,11 +32,16 @@
   --mark: light-dark(#ffe873, #5e5210);
   --mark-page: light-dark(#ffe873, #ffe873); /* on the picture of a page, white in both themes */
   --select-page: light-dark(#b9dfe8, #b9dfe8); /* there too: words the reader selected */
-  /* And the reader's own marks, by kind; never by colour alone. With the ink of their letters. */
-  --mark-important: light-dark(#ffcf9e, #ffcf9e);
-  --mark-method: light-dark(#dccbfa, #dccbfa);
-  --mark-result: light-dark(#bfe8b0, #bfe8b0);
-  --mark-limitation: light-dark(#ffc2cb, #ffc2cb);
+  /* And the reader's own marks, by the colour of their category; never by colour alone. With the ink of
+     their letters. No yellow and no light blue: those are the two above. */
+  --mark-orange: light-dark(#ffcf9e, #ffcf9e);
+  --mark-purple: light-dark(#dccbfa, #dccbfa);
+  --mark-green: light-dark(#bfe8b0, #bfe8b0);
+  --mark-pink: light-dark(#ffc2cb, #ffc2cb);
+  --mark-teal: light-dark(#86d9bf, #86d9bf);
+  --mark-indigo: light-dark(#a9bfff, #a9bfff);
+  --mark-brown: light-dark(#d3b48a, #d3b48a);
+  --mark-grey: light-dark(#c9c6c1, #c9c6c1);
   --mark-ink: light-dark(#16191a, #16191a);
 
   /* Outcomes and health only */

@@ -1157,7 +1157,7 @@ class RetrieveFlow:
         now = place_now(row, words)
         pages = {"page_start": now.first_page, "page_end": now.last_page} if now else {}
         rest = {k: v for k, v in hit.metadata.items() if k not in ("page_start", "page_end")}
-        under = highlighted(row["kind"], now.first_page if now else None)
+        under = highlighted(row["kind_name"], now.first_page if now else None)
         return hit.model_copy(update={"metadata": {**rest, "under": under, **pages}})
 
     def _first_of(self, source_id: str) -> list[RetrievalHit]:

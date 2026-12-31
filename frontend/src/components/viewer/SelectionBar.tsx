@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { addHighlight, type ApiHighlight, errorText, type HighlightKind, type SelectedWords } from '../../api/client';
+import { addHighlight, type ApiHighlight, errorText, type SelectedWords } from '../../api/client';
+import { LABELS_KEY, useLabels } from '../../hooks/useLabels';
 import { MAX_AROUND, MAX_SELECTED } from '../chat/aboutWords';
 import { Icon } from '../Icon';
 import { HighlightCard } from './HighlightCard';
@@ -8,7 +9,7 @@ import { highlightOf, showHighlights, toPlace, withHighlight } from './highlight
 import type { Arrival } from './useWordSelection';
 import { aroundWords, asQuote, inOrder, isSamePlace, selectedText, type WordSelection, type WordsByPage } from './wordSelection';
 
-let lastKind: HighlightKind = 'important'; // most papers are read for one thing at a time
+let lastKind = 'important'; // most papers are read for one thing at a time
 
 const GAP = 6; // pixels between the words and the bar
 
@@ -25,6 +26,7 @@ type SelectionBarProps = {
 /** What can be done with the selected words, beside the end that moves; of a highlight, its card. */
 export function SelectionBar({ sourceId, highlights, selection, words, title, arrival, onAsk }: SelectionBarProps) {
   const queryClient = useQueryClient();
+  const categories = useLabels().highlight;
   const bar = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<'copied' | 'refused' | null>(null);
   const { from, to } = selection;
@@ -48,12 +50,13 @@ export function SelectionBar({ sourceId, highlights, selection, words, title, ar
   // The button pressed goes when the bar becomes a card, or the card the bar: on to what took its place.
   const takeFocus = useRef(false);
   const add = useMutation({
-    mutationFn: (kind: HighlightKind) =>
+    mutationFn: (kind: string) =>
       addHighlight({ source_id: sourceId, kind, place: toPlace(selection), text: text ?? '' }),
     onSuccess: (added) => {
       takeFocus.current = true;
       return showHighlights(queryClient, sourceId, withHighlight(added));
     },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: LABELS_KEY }),
   });
 
   const focusFirst = () => {
@@ -152,7 +155,7 @@ export function SelectionBar({ sourceId, highlights, selection, words, title, ar
           <button
             className="text-button"
             disabled={text === null || isTooLong || add.isPending}
-            onClick={() => add.mutate(lastKind)}
+            onClick={() => add.mutate((categories.find(({ id }) => id === lastKind) ?? categories[0]).id)}
             type="button"
           >
             <Icon name="highlight" />

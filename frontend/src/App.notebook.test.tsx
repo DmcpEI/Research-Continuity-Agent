@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApiNotebookItem } from './api/client';
 import App from './App';
+import { DEFAULT_LABELS } from './hooks/useLabels';
 import { toDay } from './components/paper/paperWork';
 
 const PAPER = 'src:pdf/bags';
@@ -126,16 +127,50 @@ describe('The Notebook page (step 72a)', () => {
     const { asked, server, user } = openNotebook({ items: [entry('highlight:h1', { tags: ['Chapter 3'] })], kept: 7 });
     await user.type(await book().findByRole('searchbox', { name: 'Find' }), '16 OF');
     expect((await press(/Result.*It opened/)).querySelectorAll('mark')).toHaveLength(2);
-    await user.selectOptions(book().getByRole('combobox', { name: 'Kind' }), 'Highlights: result');
+    await user.selectOptions(book().getByRole('combobox', { name: 'Kind' }), 'Highlights: Result');
     await user.selectOptions(book().getByRole('combobox', { name: 'Source' }), 'Bags (1)');
     await user.click(book().getByRole('button', { name: 'Chapter 3' }));
-    await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ q: '16 OF', kind: 'result', source_id: PAPER, tag: 'Chapter 3', limit: '50' }));
+    await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ q: '16 OF', kind: 'highlight', label: 'result', source_id: PAPER, tag: 'Chapter 3', limit: '50' }));
     expect(book().getByText('1 of 7 entries')).toBeInTheDocument();
     server.items = [];
     await user.type(book().getByRole('searchbox', { name: 'Find' }), 'x');
     expect(await book().findByText('Nothing matches.')).toBeInTheDocument();
     await user.click(book().getByRole('button', { name: 'Show all' }));
     await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ limit: '50' }));
+  });
+
+  it('filters by categories and statuses of one’s own, and names them in the export', async () => {
+    const labels = structuredClone(DEFAULT_LABELS);
+    labels.highlight[2].name = 'Finding';
+    labels.decision.push({ id: 'waiting', name: 'Waiting for User A', means: 'open', used: 1 });
+    const decision = entry('entry:e1', { kind: 'decision', title: 'Use 512 px', status: 'open', label: 'waiting', rests_on: [], titles: [], sources: [], highlight_kind: undefined });
+    const blobs: Blob[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => (blobs.push(blob), 'blob:x'), revokeObjectURL: () => undefined }));
+    const { asked, user } = openNotebook({ items: [entry('highlight:h1'), decision], on: { 'GET /api/labels': () => json(labels) } });
+    expect(await press(/Finding.*It opened/)).toBeInTheDocument();
+    expect(await press(/Decision\s*Waiting for User A/)).toBeInTheDocument();
+    const kind = book().getByRole('combobox', { name: 'Kind' });
+    await user.selectOptions(kind, 'Highlights: Finding');
+    await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ kind: 'highlight', label: 'result', limit: '50' }));
+    await user.selectOptions(kind, 'Decisions'); // which has another list
+    await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ kind: 'decision', limit: '50' }));
+    const status = book().getByRole('combobox', { name: 'Status' });
+    const words = [...status.querySelectorAll('option')].map(({ textContent }) => textContent);
+    expect(words).toEqual(['All', 'Open', 'Done', 'Dropped', 'May be answered now', 'To decide', 'Waiting for User A']);
+    await user.selectOptions(status, 'Waiting for User A');
+    await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ kind: 'decision', label: 'waiting', limit: '50' }));
+    await user.click(book().getByRole('button', { name: 'Export as Markdown' }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blobs[0]);
+    });
+    expect(text).toContain('only decisions, “Waiting for User A”');
+    expect(text).toContain('Waiting for User A, written down on');
+    expect(text).toContain('Finding, p. 6');
+    await user.selectOptions(status, 'Open'); // all that count as open
+    await waitFor(() => expect(asked().slice(-1)[0]).toEqual({ kind: 'decision', status: 'open', limit: '50' }));
   });
 
   it('opens a highlight in its paper, each time it is pressed', async () => {

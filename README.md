@@ -10,11 +10,11 @@ Click a number to read the passage it stands for, on its page, with the words ma
 
 ![The Library: five papers with their pages and the date they were added.](docs/images/library.png)
 
-A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result or limitation, with a note on them; the list on the paper's page opens the paper at each one.
+A paper opens on its own page, with its reading status, your notes, the questions you asked about it and, when you ask for one, a summary in which each statement links to its passage. Words on its pages can be selected and copied as a quote with title and page, or asked about: "Why?" is then about those words. They can also be highlighted as important, method, result, limitation or a category of your own, with a note on them; the list on the paper's page opens the paper at each one.
 
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
-Your own questions, ideas and decisions are written down there too, each with a status and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. A question RCA could not answer can be kept as open: when you add a paper, note or experiment that may answer it, RCA says so and you can ask again. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds; a decision can be exported with all of its evidence in one file.
+Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. A question RCA could not answer can be kept as open: when you add a paper, note or experiment that may answer it, RCA says so and you can ask again. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds; a decision can be exported with all of its evidence in one file.
 
 Ask about your experiment runs, "which run was best on the unseen mugs?", and RCA compares the numbers in their files itself. Above the answer it says what it looked for, and "Change" corrects it when that is not what you meant.
 

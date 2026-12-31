@@ -669,7 +669,7 @@ describe('The page of a paper (step 66)', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(6);
     await user.click(screen.getByRole('button', { name: 'Read the paper' }));
     await user.click(first);
-    expect(await screen.findByRole('group', { name: 'Kind of highlight' })).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Category of the highlight' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close source' }));
     expect(first).toHaveFocus();
   });
@@ -680,10 +680,10 @@ describe('The page of a paper (step 66)', () => {
     server.on['GET /api/source-words/src:pdf/bags?page=1'] = () =>
       json({ words: [{ text: 'Words', boxes: [{ x: 0.1, y: 0.5, width: 0.1, height: 0.01 }] }] });
     await user.click(await (await highlights()).findByRole('button', { name: /Words of one/ }));
-    expect(await screen.findByRole('group', { name: 'Kind of highlight' })).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Category of the highlight' })).toBeInTheDocument();
     await user.click(page().getByRole('button', { name: /p\. 2/ }));
     expect(await screen.findByText(/This passage was not found/)).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Kind of highlight' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Category of the highlight' })).not.toBeInTheDocument();
   });
 
   it('forgets a note that was not saved when its paper is removed', async () => {

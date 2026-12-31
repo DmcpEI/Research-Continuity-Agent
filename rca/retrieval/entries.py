@@ -17,6 +17,14 @@ STANDS = {
     "idea": {"open": "still to try", "done": "tried, and it worked", "dropped": "dropped"},
     "question": {"open": "still open", "done": "answered", "dropped": "dropped"},
 }
+
+
+def _stands(entry: dict[str, Any]) -> str:
+    """How it stands, and what the user calls that when it is a name of theirs."""
+    name = entry.get("status_name")
+    return STANDS[entry["kind"]][entry["status"]] + (f" (“{name}”)" if name else "")
+
+
 HOLDS = {"open": " (nothing came of it yet)", "dropped": " (it no longer holds)"}
 _PLURALS = {"decision": "decisions", "idea": "ideas", "question": "questions"}
 _IN_LIST = {  # "2 decisions still to decide" would say it twice
@@ -62,7 +70,7 @@ def _linked(linked: dict[str, Any]) -> str:
     said = _cut(linked.get("said") or "", _WORDS)
     of = "; ".join(linked["titles"][:3])
     if kind in STANDS:
-        what = f"{kind}, {STANDS[kind][linked['status']]}: {words}"
+        what = f"{kind}, {_stands(linked)}: {words}"
     elif kind == "highlight":
         what = f"words highlighted in the paper “{of}”: “{words}”"
         what += f" The user's note on them: {said}" if said else ""
@@ -92,7 +100,7 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
         kind, status, details = entry["kind"], entry["status"], entry["text"].strip()
         if kind == "question" and status == "open" and not details and not with_open:
             continue
-        under = f"{kind}, {STANDS[kind][status]}{_day(entry['at'])}"
+        under = f"{kind}, {_stands(entry)}{_day(entry['at'])}"
         said = "\n".join(filter(None, [entry["title"], details]))
         parts = ["\n".join(filter(None, [entry["title"], _shortened(details)]))]
         for heading, links in (
@@ -108,12 +116,13 @@ def entry_passages(entries: Iterable[dict[str, Any]], with_open: bool) -> list[d
                 "under": under,
                 "text": "\n".join(parts),
                 # What the user changes in the entry itself: the rest is of other things, and the
-                # day is another one in another time zone.
+                # day is another one in another time zone, and a status is only called something else.
                 "own": f"{kind}, {STANDS[kind][status]}\n{said}",
                 "said": said,
                 "details": details,
                 "kind": kind,
                 "status": status,
+                "status_name": entry.get("status_name"),
             }
         )
     return found
@@ -183,7 +192,7 @@ def how_they_stand(told: Iterable[dict[str, Any]]) -> str:
     the model may have given one as if it did. '' when there is none."""
     said = [
         f"“{escaped(_cut(entry['title'], 200))}” {'was' if entry['status'] == 'dropped' else 'is'}"
-        f" {STANDS[entry['kind']][entry['status']]}"
+        f" {escaped(_stands(entry))}"
         for entry in told
         if entry["status"] == "dropped"
         or (entry["status"] == "open" and entry["kind"] != "question")
@@ -384,7 +393,9 @@ def write_list(
     count = f"{len(found)} {names if len(found) > 1 or len(kinds) > 1 else kinds[0]}{how}"
     lines = []
     for entry in shown:
-        what = [] if status else [STANDS[entry["kind"]][entry["status"]]]
+        name = entry.get("status_name")
+        what = [f"“{escaped(name)}”"] if status and name else []
+        what = what if status else [escaped(_stands(entry))]
         what = [entry["kind"], *what] if len(kinds) > 1 else what
         facts = f" ({', '.join(what)})" if what else ""
         details = f": {escaped(_cut(entry['text'], _WORDS))}" if entry["text"].strip() else ""

@@ -209,7 +209,7 @@ def test_words_of_a_page_are_selected_and_copied(page: Page, app: App, tmp_path:
     page.press("Escape")
     page.until("document.querySelector('.paper-highlights')?.innerText.includes('Why flat?')")
     page.run("location.reload()")
-    page.until("document.querySelectorAll('.page-highlight.is-method').length === 1")
+    page.until("document.querySelectorAll('.page-highlight.is-purple').length === 1")
     page.click(".paper-highlights button", "starts with a flat")
     page.until("document.activeElement.innerText === 'Method'")
     page.press("Escape")
@@ -523,7 +523,7 @@ def test_what_was_kept_is_found_again_in_the_notebook(page: Page, app: App, tmp_
     page.click(".notebook-answer button", "Open bagger, p")
     page.sees("Marked on page 2 of 2.")
     page.click(".notebook-open", FACT)
-    page.until("document.querySelectorAll('.source-panel .page-highlight.is-result').length > 0")
+    page.until("document.querySelectorAll('.source-panel .page-highlight.is-green').length > 0")
     page.click("button", "Export as Markdown")
     wait_until(lambda: list((tmp_path / "down").glob("rca-notebook-*.md")), "the file")
     (file,) = (tmp_path / "down").glob("rca-notebook-*.md")
@@ -575,7 +575,7 @@ def test_a_decision_leads_to_what_it_rests_on_and_back(
     page.sees("To decide")
     assert page.run("document.querySelectorAll('.entry-links li').length") == 2
     page.click(".entry-links button", FACT)
-    page.until("document.querySelectorAll('.source-panel .page-highlight.is-result').length > 0")
+    page.until("document.querySelectorAll('.source-panel .page-highlight.is-green').length > 0")
     page.click(".entry-links button", "How often does the bagger")
     page.sees("Answered by")
 

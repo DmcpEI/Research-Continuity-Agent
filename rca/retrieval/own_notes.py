@@ -117,9 +117,18 @@ def asks_for_papers(question: str) -> bool:
     return bool(_ASKS_PAPERS.search(question)) and not asks_about_me(question)
 
 
-def highlighted(kind: str, page: int | None) -> str:
+# How a category that RCA comes with is said; one with the user's name is quoted.
+_AS_KIND = {
+    "Important": "as important",
+    "Method": "as a method",
+    "Result": "as a result",
+    "Limitation": "as a limitation",
+}
+
+
+def highlighted(name: str, page: int | None) -> str:
     """What stands above the words of a highlight; no page when they are not found any more."""
-    as_kind = "as important" if kind == "important" else f"as a {kind}"
+    as_kind = _AS_KIND.get(name, f"as “{name}”")
     where = f"on page {page}" if page else "in an earlier version of the PDF"
     return f"Highlighted {as_kind} {where}"
 
@@ -138,7 +147,7 @@ def kept_passages(
                 {
                     "id": f"{row['source_id']}{_OF_PAPER}highlight-{row['id']}",
                     "title": row["title"],
-                    "under": highlighted(row["kind"], row["first_page"]),
+                    "under": highlighted(row["kind_name"], row["first_page"]),
                     # Whose words: else the paper's results are told as the user's.
                     "text": f"The paper's words: “{words}”"
                     + (f"\nThe user's note on these words: {note}" if note else ""),

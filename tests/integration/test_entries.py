@@ -128,7 +128,7 @@ def test_what_changes_and_what_stays(library, book) -> None:  # noqa: F811
     before = book()["items"][0]
     assert change(library, entry, kind="decision", status="done").status_code == 200
     after = book(kind="decision", status="done", tag="grasping")["items"][0]
-    assert after == before | {"kind": "decision", "status": "done"}
+    assert after == before | {"kind": "decision", "status": "done", "label": "done"}
     assert book(status="open")["items"] == []
 
 

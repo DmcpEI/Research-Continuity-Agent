@@ -14,6 +14,7 @@ from uuid import uuid4
 from rca.contracts.nodes import Edge, Node
 from rca.contracts.revisions import SourceRevision
 from rca.retrieval.terms import is_identifier, query_terms
+from rca.store import labels
 
 STOPWORDS = {
     "a",
@@ -88,6 +89,7 @@ class GraphStore:
         ("paper_work", "notes_at", "TEXT"),  # step 72a
         ("entries", "status", "TEXT NOT NULL DEFAULT ''"),  # step 72b
         ("entries", "updated_at", "TEXT"),
+        ("entries", "label", "TEXT NOT NULL DEFAULT ''"),  # step 66a-3
     )
     _FTS_OBJECTS = ("nodes_fts", "nodes_ai", "nodes_ad", "nodes_au")
 
@@ -110,6 +112,7 @@ class GraphStore:
                 except sqlite3.OperationalError as exc:
                     if "duplicate column" not in str(exc):  # another process added it just now
                         raise
+            labels.add_defaults(connection)
             # The triggers keep the index current on every write, so a full rebuild (6.8 s at
             # 2,492 papers) is only needed when the table or a trigger was missing, or the index
             # no longer holds exactly the nodes' rowids (damaged, or restored from a dump).
@@ -687,7 +690,8 @@ class GraphStore:
     ) -> bool:
         """Set any of reading_status, notes and summary (JSON), leaving the others. False when the
         source is not in the library: it can be removed while its summary is being written.
-        NotesChangedError when the notes are neither `notes_before` nor the new ones already."""
+        NotesChangedError when the notes are neither `notes_before` nor the new ones already, and
+        UnknownLabelError when the reading status was removed."""
         names = list(values)
         if not names or not set(names) <= {"reading_status", "notes", "summary"}:
             raise ValueError(f"not kept about a paper: {names}")
@@ -695,8 +699,10 @@ class GraphStore:
             values["notes_at"] = datetime.now(UTC).isoformat()
             names = list(values)
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")  # nobody writes between the look and the save
+            if values.get("reading_status"):
+                labels.check(connection, "reading", values["reading_status"])
             if notes_before is not None and "notes" in values:
-                connection.execute("BEGIN IMMEDIATE")  # nobody writes between the look and the save
                 row = connection.execute(
                     "SELECT notes FROM paper_work WHERE source_id = ?", (source_id,)
                 ).fetchone()
@@ -728,7 +734,8 @@ class GraphStore:
         values = [] if within is None else [json.dumps(list(within))]
         with self.connect() as connection:
             highlights = connection.execute(
-                "SELECT h.*, n.title FROM highlights AS h JOIN nodes AS n ON n.id = h.source_id "
+                f"SELECT h.*, {self._KIND_NAME}, n.title "
+                "FROM highlights AS h JOIN nodes AS n ON n.id = h.source_id "
                 f"WHERE 1 {chosen} ORDER BY h.updated_at DESC, h.id",
                 values,
             ).fetchall()
@@ -740,20 +747,26 @@ class GraphStore:
             ).fetchall()
         return [dict(row) for row in highlights], [dict(row) for row in notes]
 
+    _KIND_NAME = (
+        "(SELECT name FROM labels WHERE list = 'highlight' AND labels.id = h.kind) AS kind_name"
+    )
+
     def highlight(self, highlight_id: str) -> dict[str, Any] | None:
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT * FROM highlights WHERE id = ?", (highlight_id,)
+                f"SELECT h.*, {self._KIND_NAME} FROM highlights AS h WHERE id = ?", (highlight_id,)
             ).fetchone()
         return dict(row) if row else None
 
     def add_highlight(self, source_id: str, kind: str, marked: dict[str, Any]) -> str | None:
         """Keep marked words, and give their id; that of the same words marked before, which get
-        this kind, when the request came twice. None when the source is not in the library."""
+        this kind, when the request came twice. None when the source is not in the library;
+        UnknownLabelError when the category was removed."""
         now = datetime.now(UTC).isoformat()
         same = " AND ".join(f"{name} = ?" for name in marked)
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")  # the second of two waits for the first
+            labels.check(connection, "highlight", kind)
             row = connection.execute(
                 f"SELECT id FROM highlights WHERE source_id = ? AND {same}",
                 (source_id, *marked.values()),
@@ -777,7 +790,8 @@ class GraphStore:
         self, highlight_id: str, *, note_before: str | None = None, **values: str
     ) -> bool:
         """Set the kind or the note, leaving the other. False when it was removed;
-        NotesChangedError when the note is neither `note_before` nor the new one already."""
+        NotesChangedError when the note is neither `note_before` nor the new one already, and
+        UnknownLabelError when the category was removed."""
         if not values or not set(values) <= {"kind", "note"}:
             raise ValueError(f"not kept about a highlight: {list(values)}")
         with self.connect() as connection:
@@ -787,6 +801,8 @@ class GraphStore:
             ).fetchone()
             if row is None:
                 return False
+            if "kind" in values:
+                labels.check(connection, "highlight", values["kind"])
             if "note" in values and note_before is not None:
                 if row["note"] not in (note_before, values["note"]):
                     raise NotesChangedError(highlight_id)

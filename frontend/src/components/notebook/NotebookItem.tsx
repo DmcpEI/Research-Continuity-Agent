@@ -13,7 +13,8 @@ import { UsedIn } from '../entries/UsedIn';
 import { UseIn } from '../entries/UseIn';
 import { Icon } from '../Icon';
 import { toDay } from '../paper/paperWork';
-import { KINDS } from '../viewer/highlights';
+import { labelOf, useLabels } from '../../hooks/useLabels';
+import { KindDot } from '../viewer/KindDot';
 import type { OpenSource } from '../viewer/openPassage';
 import { isDay, toSaved } from './markdown';
 import { Marked } from './Marked';
@@ -40,6 +41,7 @@ type NotebookItemProps = {
 
 export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLinked, onEdit, onExport, offer, onOpenSource, onTag, problem }: NotebookItemProps) {
   const [isWhole, setWhole] = useState(isAlone);
+  const labels = useLabels();
   const { kind, highlight_kind, titles, page, at, question, about, note, text } = item;
   const isAnswer = kind === 'answer';
   const from = isAnswer
@@ -73,8 +75,8 @@ export function NotebookItem({ item, words, knownTags, isAlone, onOpen, onOpenLi
       <button aria-expanded={isAnswer ? isWhole : undefined} className="notebook-open" onClick={isAnswer ? () => setWhole(!isWhole) : onOpen} type="button">
         <span className="notebook-facts">
           <span className="highlight-kind">
-            {highlight_kind ? <span className={`highlight-dot is-${highlight_kind}`} /> : null}
-            {highlight_kind ? KINDS[highlight_kind] : isAnswer ? 'Saved answer' : 'Note'}
+            <KindDot kind={highlight_kind} />
+            {highlight_kind ? (labelOf(labels, 'highlight', highlight_kind)?.name ?? 'Highlight') : isAnswer ? 'Saved answer' : 'Note'}
           </span>
           <span className="notebook-from">
             <Marked length={200} text={from} words={words} />

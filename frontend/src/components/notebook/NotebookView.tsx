@@ -1,12 +1,13 @@
 import { type FocusEvent, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ApiHighlight, type ApiLinked, type ApiNotebookItem, type EntryStatus, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
+import { type ApiHighlight, type ApiLinked, type ApiNotebookItem, type EntryKind, type EntryStatus, errorText, getHighlights, getNotebook, getSourceText, type NotebookFilters, type NotebookKind } from '../../api/client';
 import { download } from '../../download';
 import { useChatLinks } from '../../hooks/useChatLinks';
+import { labelOf, useLabels } from '../../hooks/useLabels';
 import { useOffers } from '../../hooks/useOffers';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
-import { type Entry, isEntry, toEntryId, useShowInNotebook } from '../entries/entries';
+import { type Entry, isEntry, MEANINGS, toEntryId, useShowInNotebook } from '../entries/entries';
 import { EntryDialog } from '../entries/EntryDialog';
 import { Icon } from '../Icon';
 import { toDay } from '../paper/paperWork';
@@ -22,23 +23,16 @@ const KIND_OPTIONS: Record<NotebookKind, string> = {
   idea: 'Ideas',
   decision: 'Decisions',
   highlight: 'Highlights',
-  important: 'Highlights: important',
-  method: 'Highlights: method',
-  result: 'Highlights: result',
-  limitation: 'Highlights: limitation',
   note: 'Notes',
   answer: 'Saved answers',
 };
 
 const ENTRY_OPTIONS = ['entry', 'question', 'idea', 'decision'];
-const STATUS_OPTIONS: [EntryStatus | 'offered', string][] = [
-  ['open', 'Open'],
-  ['done', 'Done'],
-  ['dropped', 'Dropped'],
-  ['offered', 'May be answered now'],
-];
+const STATUS_OPTIONS = [...Object.entries(MEANINGS), ['offered', 'May be answered now']] as [EntryStatus | 'offered', string][];
 
-const NO_FILTERS: NotebookFilters = { q: '', kind: '', status: '', source_id: '', tag: '' };
+const OF = ':'; // between a kind and its category in the value of an option
+
+const NO_FILTERS: NotebookFilters = { q: '', kind: '', status: '', label: '', source_id: '', tag: '' };
 const PAGE = 50;
 const ALL = 100_000; // the most the server gives at once
 
@@ -54,7 +48,12 @@ type NotebookViewProps = {
 /** Everything the user keeps, from every paper and conversation, to be found by what it says. */
 export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps) {
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState(NO_FILTERS);
+  const [chosen, setFilters] = useState(NO_FILTERS);
+  const labels = useLabels();
+  // Of highlights the category, of one kind of entry one of its statuses; one that was removed since hides nothing.
+  const listOf = chosen.kind === 'highlight' || (chosen.kind !== 'entry' && ENTRY_OPTIONS.includes(chosen.kind)) ? (chosen.kind as 'highlight' | EntryKind) : null;
+  const label = listOf ? labelOf(labels, listOf, chosen.label) : undefined;
+  const filters: NotebookFilters = { ...chosen, label: label?.id ?? '' };
   const [shown, setShown] = useState(PAGE);
   const show = useShowInNotebook();
   const offers = useOffers();
@@ -198,17 +197,18 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
         texts[id] = (await getSourceText(id)).text;
       }
       const asked = items.filter(({ is_evidence }) => !is_evidence).length;
-      const chosen = (alone ? [] : [
+      const narrowed = (alone ? [] : [
         filters.q.trim() && `with “${filters.q.trim()}”`,
         filters.kind && KIND_OPTIONS[filters.kind].toLowerCase(),
         STATUS_OPTIONS.find(([status]) => status === filters.status)?.[1].toLowerCase(),
+        label && `“${label.name}”`,
         filters.source_id && `from “${displayTitle(papers.find(({ id }) => id === filters.source_id)?.title ?? '')}”`,
         filters.tag && `tagged “${filters.tag}”`,
       ]).filter(Boolean);
-      const about = `Exported from RCA on ${toDay(new Date())}: ${count(asked)}${chosen.length > 0 ? `, only ${chosen.join(', ')}` : ''}${evidence.evidence && items.some(({ rests_on: restsOn }) => restsOn?.length) ? `, with what ${asked === 1 ? 'it rests' : 'they rest'} on` : ''}.`;
+      const about = `Exported from RCA on ${toDay(new Date())}: ${count(asked)}${narrowed.length > 0 ? `, only ${narrowed.join(', ')}` : ''}${evidence.evidence && items.some(({ rests_on: restsOn }) => restsOn?.length) ? `, with what ${asked === 1 ? 'it rests' : 'they rest'} on` : ''}.`;
       const now = new Date();
       const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
-      download(new Blob([toMarkdown(items, texts, about)], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
+      download(new Blob([toMarkdown(items, texts, about, labels)], { type: 'text/markdown' }), `rca-notebook-${day}.md`);
     },
   });
   const makeExport = (only?: string) => {
@@ -256,16 +256,31 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
             </label>
             <Choice
               label="Kind"
-              onChange={(kind) => change({ kind: kind as NotebookKind | '', status: ENTRY_OPTIONS.includes(kind) ? filters.status : '' })}
-              options={Object.entries(KIND_OPTIONS)}
-              value={filters.kind}
+              onChange={(value) => {
+                const [kind, category = ''] = value.split(OF);
+                change({ kind: kind as NotebookKind | '', label: category, status: ENTRY_OPTIONS.includes(kind) ? filters.status : '' });
+              }}
+              options={Object.entries(KIND_OPTIONS).flatMap(([kind, text]) => [
+                [kind, text],
+                ...(kind === 'highlight' ? labels.highlight.map(({ id, name }) => [kind + OF + id, `${text}: ${name}`]) : []),
+              ] as [string, string][])}
+              value={filters.kind + (filters.kind === 'highlight' && label ? OF + label.id : '')}
             />
             {ENTRY_OPTIONS.includes(filters.kind) ? (
               <Choice
                 label="Status"
-                onChange={(status) => change({ status: status as NotebookFilters['status'] })}
-                options={STATUS_OPTIONS}
-                value={filters.status}
+                onChange={(value) => {
+                  const [status, own = ''] = value.split(OF);
+                  change({ status: status as NotebookFilters['status'], label: own });
+                }}
+                options={[
+                  ...STATUS_OPTIONS,
+                  // By name where more than one counts as the same: else it is the option above.
+                  ...(listOf ? labels[listOf] : [])
+                    .filter(({ means }, _, all) => all.filter((other) => other.means === means).length > 1)
+                    .map(({ id, name }): [string, string] => [OF + id, name]),
+                ]}
+                value={label ? OF + label.id : filters.status}
               />
             ) : null}
             <Choice

@@ -125,17 +125,57 @@ export type ApiSourceSummary = {
   // Read by another version of the PDF reader, with its PDF still there (step 62).
   outdated?: boolean;
   // What the user keeps about a paper (step 66); absent from older servers.
-  reading_status?: ReadingStatus;
+  reading_status?: string;
   has_notes?: boolean;
   highlight_count?: number;
 };
 
-export type HighlightKind = 'important' | 'method' | 'result' | 'limitation';
+export type LabelList = 'highlight' | 'reading' | 'question' | 'idea' | 'decision';
+export type LabelColour = 'orange' | 'purple' | 'green' | 'pink' | 'teal' | 'indigo' | 'brown' | 'grey';
+
+/** A highlight category or a status that can be chosen; its name is the user's (step 66a-3). */
+export type ApiLabel = {
+  id: string;
+  name: string;
+  /** How many highlights, papers or entries have it. */
+  used: number;
+  /** Of a highlight category. */
+  colour?: LabelColour;
+  /** Of a question, an idea or a decision: what the status counts as. */
+  means?: EntryStatus;
+};
+
+/** Each list in the user's order. */
+export type ApiLabels = Record<LabelList, ApiLabel[]>;
+
+export async function getLabels(): Promise<ApiLabels> {
+  return parseJson<ApiLabels>(await fetch('/api/labels'));
+}
+
+export async function addLabel(of: LabelList, label: { name: string; colour?: LabelColour; means?: EntryStatus }): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson(`/api/labels/${of}`, 'POST', label));
+}
+
+/** `place`: in its list, from 0. */
+export async function changeLabel(
+  of: LabelList,
+  id: string,
+  change: { name?: string; colour?: LabelColour; place?: number },
+): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson(`/api/labels/${of}/${id}`, 'PATCH', change));
+}
+
+/** `to`: what everything that has it gets instead; '' for a paper without a status. */
+export async function removeLabel(of: LabelList, id: string, to?: string): Promise<{ id: string }> {
+  const query = to === undefined ? '' : `?${new URLSearchParams({ to })}`;
+  return parseJson<{ id: string }>(await fetch(`/api/labels/${of}/${id}${query}`, { method: 'DELETE' }));
+}
 
 /** Words marked in a paper (step 66a-2). */
 export type ApiHighlight = {
   id: string;
-  kind: HighlightKind;
+  /** The ID of its category. */
+  kind: string;
   note: string;
   text: string;
   /** Where they are now, or were when they are not found any more. */
@@ -153,9 +193,6 @@ export type ApiHighlights = {
   file_version?: string | null;
 };
 
-/** '' is none. */
-export type ReadingStatus = '' | 'to_read' | 'reading' | 'read';
-
 export type ApiStatement = { text: string; passages: ApiCitedPassage[] };
 
 export type ApiPaperSummary = {
@@ -165,7 +202,8 @@ export type ApiPaperSummary = {
   created_at: string;
 };
 
-export type ApiPaperWork = { reading_status: ReadingStatus; notes: string; summary: ApiPaperSummary | null; is_being_summarised: boolean };
+/** `reading_status`: the ID of one; '' is none. */
+export type ApiPaperWork = { reading_status: string; notes: string; summary: ApiPaperSummary | null; is_being_summarised: boolean };
 
 export type ApiRevision = {
   revision_id: string;
@@ -473,7 +511,7 @@ export async function getPaperWork(sourceId: string): Promise<ApiPaperWork> {
 export async function changePaperWork(
   sourceId: string,
   /** With `notes_before`, notes that are not that any more are left alone (409). */
-  change: { reading_status?: ReadingStatus; notes?: string; notes_before?: string },
+  change: { reading_status?: string; notes?: string; notes_before?: string },
 ): Promise<ApiPaperWork> {
   const body = JSON.stringify(change);
   const response = await fetch(`/api/paper-work/${sourceId}`, {
@@ -563,7 +601,7 @@ export async function addHighlight(
 export async function changeHighlight(
   id: string,
   /** With `note_before`, a note that is not that any more is left alone (409). */
-  change: { kind?: HighlightKind; note?: string; note_before?: string },
+  change: { kind?: string; note?: string; note_before?: string },
 ): Promise<Pick<ApiHighlight, 'id' | 'kind' | 'note'>> {
   const body = JSON.stringify(change);
   const response = await fetch(`/api/highlight/${id}`, {
@@ -591,7 +629,7 @@ export async function writeSummary(sourceId: string): Promise<ApiPaperSummary> {
 
 export type EntryKind = 'question' | 'idea' | 'decision';
 export type EntryStatus = 'open' | 'done' | 'dropped';
-export type NotebookKind = 'highlight' | HighlightKind | 'note' | 'answer' | 'entry' | EntryKind;
+export type NotebookKind = 'highlight' | 'note' | 'answer' | 'entry' | EntryKind;
 
 /** The other end of a link: what an entry rests on, or an entry that rests on it. */
 export type ApiLinked = {
@@ -603,8 +641,10 @@ export type ApiLinked = {
   sources: string[];
   titles: string[];
   page?: number;
-  highlight_kind?: HighlightKind;
+  highlight_kind?: string;
   status?: EntryStatus;
+  /** Which status: the ID of one in the list of its kind. */
+  label?: string;
   /** It was removed; this is what it was when it was linked. */
   gone?: boolean;
 };
@@ -622,7 +662,7 @@ export type ApiNotebookItem = {
   tags: string[];
   /** The words marked, the notes, the answer without its markers; of a file, the passage found. */
   text: string;
-  highlight_kind?: HighlightKind;
+  highlight_kind?: string;
   note?: string;
   page?: number;
   question?: string;
@@ -633,7 +673,9 @@ export type ApiNotebookItem = {
   saved?: { question: unknown; answer: unknown };
   /** Of a question, an idea or a decision; `updated_at`: when its words were last changed. */
   title?: string;
+  /** What its status counts as; `label`: which one it is. */
   status?: EntryStatus;
+  label?: string;
   updated_at?: string;
   rests_on?: ApiLinked[];
   used_in?: ApiLinked[];
@@ -641,7 +683,7 @@ export type ApiNotebookItem = {
   is_evidence?: boolean;
 };
 
-export type NotebookFilters = { q: string; kind: NotebookKind | ''; status: EntryStatus | 'offered' | ''; source_id: string; tag: string };
+export type NotebookFilters = { q: string; kind: NotebookKind | ''; status: EntryStatus | 'offered' | ''; label: string; source_id: string; tag: string };
 
 export type ApiNotebook = {
   items: ApiNotebookItem[];
@@ -708,7 +750,7 @@ export async function addEntry(entry: NewEntry): Promise<{ id: string }> {
 /** `seen`: the `updated_at` with which its words were read; the server refuses to replace later ones. */
 export async function changeEntry(
   id: string,
-  change: { kind?: EntryKind; title?: string; text?: string; status?: EntryStatus; seen?: string },
+  change: { kind?: EntryKind; title?: string; text?: string; status?: string; seen?: string },
 ): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await sendJson(`/api/notebook/entries/${id}`, 'PATCH', change));
 }

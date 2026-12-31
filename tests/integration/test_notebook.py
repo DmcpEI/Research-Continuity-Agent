@@ -155,8 +155,8 @@ def test_filters_and_pages(library, book) -> None:  # noqa: F811
     marked = f"highlight:{mark(library, one).json()['id']}"
     write(library, two, "Slips too.")
     answer = save(library)
-    assert ids(book(kind="highlight")) == ids(book(kind="method")) == [marked]
-    assert ids(book(kind="result")) == []
+    assert ids(book(kind="highlight")) == ids(book(label="method")) == [marked]
+    assert ids(book(label="result")) == []
     assert ids(book(kind="note")) == [f"note:{two}"]
     assert ids(book(kind="answer")) == [answer]
     assert ids(book(source_id=one)) == [answer, marked]
@@ -165,7 +165,13 @@ def test_filters_and_pages(library, book) -> None:  # noqa: F811
     parts = [book(start=start, limit=2) for start in (0, 2, 4)]
     assert [ids(part) for part in parts] == [[answer, f"note:{two}"], [marked], []]
     assert {part["total"] for part in parts} == {3}
-    for wrong in ({"kind": "plan"}, {"status": "maybe"}, {"start": -1}, {"limit": 0}):
+    for wrong in (
+        {"kind": "plan"},
+        {"kind": "method"},
+        {"status": "maybe"},
+        {"start": -1},
+        {"limit": 0},
+    ):
         assert library.client.get("/notebook", params=wrong).status_code == 422
 
 

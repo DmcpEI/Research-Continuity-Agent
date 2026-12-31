@@ -1620,25 +1620,41 @@ button.note-number {
 }
 
 /* The reader's own marks. */
-.is-important {
-  --kind: var(--mark-important);
+.is-orange {
+  --kind: var(--mark-orange);
 }
 
-.is-method {
-  --kind: var(--mark-method);
+.is-purple {
+  --kind: var(--mark-purple);
 }
 
-.is-result {
-  --kind: var(--mark-result);
+.is-green {
+  --kind: var(--mark-green);
 }
 
-.is-limitation {
-  --kind: var(--mark-limitation);
+.is-pink {
+  --kind: var(--mark-pink);
+}
+
+.is-teal {
+  --kind: var(--mark-teal);
+}
+
+.is-indigo {
+  --kind: var(--mark-indigo);
+}
+
+.is-brown {
+  --kind: var(--mark-brown);
+}
+
+.is-grey {
+  --kind: var(--mark-grey);
 }
 
 .page-highlight {
   position: absolute;
-  background: var(--kind);
+  background: var(--kind, var(--mark-grey));
   mix-blend-mode: multiply;
   pointer-events: none;
 }
@@ -1649,12 +1665,12 @@ button.note-number {
 
 .highlight-tag {
   position: absolute;
-  width: 24px;
+  min-width: 24px;
   height: 24px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
-  background: var(--kind);
+  background: var(--kind, var(--mark-grey)); /* grey: a category this window does not know yet */
   color: var(--mark-ink);
   font: inherit;
   font-size: var(--fs-xs);
@@ -3038,4 +3054,113 @@ button.note-number {
 .setting-path {
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+/* The categories and statuses in Settings: one list at a time, its names changed in place. */
+.settings .library-tabs {
+  flex-wrap: wrap;
+  gap: 0 var(--s-6);
+}
+
+.label-rows {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.label-rows:focus {
+  outline: none; /* it only takes the focus of a row that went */
+}
+
+.label-rows > li {
+  border-bottom: 1px solid var(--border);
+}
+
+.label-row {
+  display: flex;
+  flex-wrap: wrap; /* in a narrow window the buttons come under the name */
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-1);
+  min-height: 44px;
+}
+
+.label-row input,
+.label-add input {
+  flex: 1;
+  min-width: 8em;
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.label-add input {
+  background: var(--surface);
+}
+
+.label-row input:hover {
+  background: var(--raised);
+}
+
+:is(.label-row, .label-add) input:focus {
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+
+.label-row small {
+  flex: none;
+  padding: 0 var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.label-row [aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.is-turned .icon {
+  transform: rotate(180deg);
+}
+
+.label-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 0 var(--s-3) var(--s-2);
+}
+
+.label-more label {
+  flex-wrap: wrap;
+}
+
+.label-more [aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--raised);
+}
+
+.settings .label-more .quiet-select,
+.label-add .quiet-select {
+  margin: 0;
+}
+
+.label-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) 0 0;
+}
+
+.label-state {
+  min-height: 1.5em;
+}
+
+.label-state .is-problem {
+  color: var(--danger);
 }

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ApiHighlight } from '../../api/client';
+import type { ApiHighlight, ApiLabels } from '../../api/client';
+import { DEFAULT_LABELS } from '../../hooks/useLabels';
 import { render } from '../../test/render';
 import { forgetNotes } from '../paper/useNotes';
 import { SourcePanel } from './SourcePanel';
@@ -31,6 +32,7 @@ class PointerEventStandIn extends MouseEvent {
 describe('Highlights on the pages (step 66a-2)', () => {
   let server: ApiHighlight[];
   let file: string;
+  let labels: ApiLabels;
   let sent: { method: string; url: string; body: Record<string, unknown> }[];
   let refuse: Record<string, () => Response>;
   const scrolled: ScrollIntoViewOptions[] = [];
@@ -38,7 +40,7 @@ describe('Highlights on the pages (step 66a-2)', () => {
 
   beforeEach(() => {
     vi.stubGlobal('PointerEvent', PointerEventStandIn);
-    [server, sent, refuse, file] = [[], [], {}, 'first'];
+    [server, sent, refuse, file, labels] = [[], [], {}, 'first', structuredClone(DEFAULT_LABELS)];
     scrolled.length = 0;
     Element.prototype.scrollIntoView = ((options: ScrollIntoViewOptions) => scrolled.push(options)) as never;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -48,6 +50,9 @@ describe('Highlights on the pages (step 66a-2)', () => {
       }
       if (url.startsWith('/api/notebook')) {
         return json({ items: [], total: 0, kept: 0, papers: [], tags: [] });
+      }
+      if (url === '/api/labels') {
+        return json(labels);
       }
       if (!url.startsWith('/api/highlight')) {
         return json({ pages: [{ width: 600, height: 800 }, { width: 600, height: 800 }], found: [] });
@@ -120,14 +125,14 @@ describe('Highlights on the pages (step 66a-2)', () => {
     fireEvent.click(image(), { detail: 1, ...at(index) });
   };
   const button = (name: string | RegExp) => screen.getByRole('button', { name });
-  const card = () => screen.queryByRole('group', { name: 'Kind of highlight' });
+  const card = () => screen.queryByRole('group', { name: 'Category of the highlight' });
   const note = () => screen.getByRole('textbox', { name: 'Note on these words' });
 
   it('keeps the selected words with one press, and then the kind chosen for the next ones too', async () => {
     const { user, count } = await open();
     drag(1, 5);
     await user.click(button('Highlight'));
-    expect(await screen.findByRole('group', { name: 'Kind of highlight' })).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Category of the highlight' })).toBeInTheDocument();
     expect(sent[0]).toMatchObject({
       method: 'POST',
       url: '/api/highlights',
@@ -140,10 +145,10 @@ describe('Highlights on the pages (step 66a-2)', () => {
     });
     expect(button('Important')).toHaveAttribute('aria-pressed', 'true');
     expect(button('Important')).toHaveFocus();
-    expect(count('.page-highlight.is-important.is-open')).toBe(2);
+    expect(count('.page-highlight.is-orange.is-open')).toBe(2);
     expect(count('.page-selection')).toBe(0);
     await user.click(button('Result'));
-    await waitFor(() => expect(count('.page-highlight.is-result')).toBe(2));
+    await waitFor(() => expect(count('.page-highlight.is-green')).toBe(2));
     expect(sent[1].body).toEqual({ kind: 'result' });
 
     drag(11, 9); // upwards
@@ -152,6 +157,27 @@ describe('Highlights on the pages (step 66a-2)', () => {
     expect(sent[2].body).toMatchObject({ kind: 'result', place: { first_word: 9, last_word: 11 } });
     await user.click(await screen.findByRole('button', { name: 'Important' })); // as it began
     await waitFor(() => expect(sent).toHaveLength(4));
+  });
+
+  it('offers the categories of one’s own, in their order and colour', async () => {
+    labels.highlight = [
+      { id: 'own1', name: 'Cite', colour: 'teal', used: 1 },
+      { id: 'own2', name: 'Check', colour: 'grey', used: 0 },
+    ];
+    const { user, count } = await open(highlight('one', 0, 1, { kind: 'own2' }), highlight('two', 9, 11, { kind: 'gone' }));
+    expect(count('.page-highlight.is-grey')).toBe(1);
+    expect(button(/^Check: /)).toHaveTextContent('Ch');
+    expect(button(/^Highlight: /)).toHaveTextContent('H'); // of a category this window does not know
+    drag(5, 6);
+    await user.click(button('Highlight'));
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ kind: 'own1' })); // the last one used is not there
+    const group = await screen.findByRole('group', { name: 'Category of the highlight' });
+    expect([...group.querySelectorAll('button')].map((one) => one.textContent || one.title)).toEqual(['Cite', 'Check', 'Change the categories']);
+    refuse.PATCH = () => json({ detail: 'This category was removed. Choose another one.' }, 422);
+    labels.highlight.pop(); // in another window
+    await user.click(button('Check'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The category was not changed: This category was removed. Choose another one.');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument());
   });
 
   it('says why words could not be kept, and leaves them selected', async () => {

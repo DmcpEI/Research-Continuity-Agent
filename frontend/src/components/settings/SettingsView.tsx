@@ -15,6 +15,7 @@ import {
   selectModel,
 } from '../../api/client';
 import { ANSWER_LENGTH_LABELS, ANSWER_LENGTHS } from '../chat/answerLength';
+import { LabelsEditor } from './LabelsEditor';
 import { Backup, LibraryHealth } from './LibraryCare';
 
 const KEEP_ALIVE = [
@@ -212,6 +213,8 @@ export function SettingsView({ isOpen }: { isOpen: boolean }) {
           />
         )}
       </Row>
+
+      <LabelsEditor isOpen={isOpen} />
 
       <h2>Access</h2>
       <Row

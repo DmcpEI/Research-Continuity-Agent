@@ -87,6 +87,17 @@ def says(library: Library, question: str, reply: str, block: str) -> dict:
     return library.client.post("/chat", json={"query": question}).json()
 
 
+def test_a_status_of_ones_own_is_said_with_what_it_means(library) -> None:
+    waiting = {"name": "Waiting for User A", "means": "open"}
+    label = library.client.post("/labels/decision", json=waiting).json()["id"]
+    keep(library, title="Use the foam gripper", status=label)
+    reply = "You decided to use the foam gripper [[]]."
+    answer = says(library, "What did I decide about the gripper?", reply, "own decision")
+    assert answer["answer"].endswith(
+        "In your Notebook: “Use the foam gripper” is still to decide (“Waiting for User A”)."
+    )
+
+
 def test_one_taken_back_is_named_when_something_else_is_cited_for_it(library) -> None:
     library.add("may.md", "# May\n\nDecided to use the foam gripper for porous boxes.")
     keep(library, title="Use the foam gripper", status="dropped")

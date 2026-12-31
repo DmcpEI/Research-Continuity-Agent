@@ -337,7 +337,7 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     await user.click(used.getByRole('button', { name: 'Use in…' }));
     await user.click(await used.findByRole('button', { name: 'Decision Use 512 px' })); // on words of it, not on it all
     expect(sent()).toEqual([['PATCH /api/notebook/links', { entry: 'entry:d1', add: [`source:${PAPER}`] }]]);
-    await user.click(await used.findByRole('button', { name: /Use 512 px\s*Decision, decided/ }));
+    await user.click(await used.findByRole('button', { name: /Use 512 px\s*Decision: Decided/ }));
     expect(await book().findByText('1 of 2 entries')).toBeInTheDocument();
   });
 

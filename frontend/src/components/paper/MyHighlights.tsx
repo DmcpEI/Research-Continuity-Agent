@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiHighlight, errorText, removeHighlight } from '../../api/client';
 import { useEntriesOn } from '../entries/entries';
-import { KINDS, mayRemove, noteOf, showHighlights, useHighlights, withoutHighlight } from '../viewer/highlights';
+import { labelOf, useLabels } from '../../hooks/useLabels';
+import { KindDot } from '../viewer/KindDot';
+import { mayRemove, noteOf, showHighlights, useHighlights, withoutHighlight } from '../viewer/highlights';
 import { discardNotes } from './useNotes';
 
 const FIRST = 5;
@@ -69,12 +71,13 @@ export function MyHighlights({ sourceId, title, onOpen }: MyHighlightsProps) {
 }
 
 function Marked({ highlight: { kind, text, note, page }, state }: { highlight: ApiHighlight; state?: string }) {
+  const label = labelOf(useLabels(), 'highlight', kind);
   return (
     <>
       <span>
         <span className="highlight-kind">
-          <span className={`highlight-dot is-${kind}`} />
-          {KINDS[kind]}
+          <KindDot kind={kind} />
+          {label?.name ?? 'Highlight'}
         </span>
         <q className="highlight-words">{text}</q>
         {note.trim() ? <span className="highlight-note">{note}</span> : null}

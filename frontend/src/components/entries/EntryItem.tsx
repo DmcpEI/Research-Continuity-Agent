@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ApiLinked, type ApiOffer, changeEntry, changeLinks, type EntryStatus, errorText, removeEntry, turnDownOffer } from '../../api/client';
+import { type ApiLinked, type ApiOffer, changeEntry, changeLinks, errorText, removeEntry, turnDownOffer } from '../../api/client';
 import { refreshAfter } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
+import { useLabels } from '../../hooks/useLabels';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
 import { Icon } from '../Icon';
 import { isDay } from '../notebook/markdown';
 import { Marked } from '../notebook/Marked';
 import { toDay } from '../paper/paperWork';
-import { ENTRY_KINDS, type Entry, linkKind, STATUS_WORDS } from './entries';
+import { KindDot } from '../viewer/KindDot';
+import { ENTRY_KINDS, type Entry, linkKind, statusName } from './entries';
 
 type EntryItemProps = {
   entry: Entry;
@@ -26,13 +28,14 @@ type EntryItemProps = {
 /** A question, an idea or a decision; opened, with what it rests on. */
 export function EntryItem({ entry, words, isWhole, onToggle, onEdit, onExport, onOpenLinked, offer }: EntryItemProps) {
   const { kind, status, title, text, titles, at } = entry;
+  const labels = useLabels();
   const from = titles.length > 1 ? `${titles.length} sources` : displayTitle(titles[0] ?? '');
   return (
     <>
       <button aria-expanded={isWhole} className="notebook-open" onClick={onToggle} type="button">
         <span className="notebook-facts">
           <span className="highlight-kind">{ENTRY_KINDS[kind]}</span>
-          <span className={`entry-status is-${status}`}>{STATUS_WORDS[kind][status]}</span>
+          <span className={`entry-status is-${status}`}>{statusName(labels, entry)}</span>
           <span className="notebook-from">
             <Marked length={200} text={from} words={words} />
           </span>
@@ -97,12 +100,13 @@ function Offered({ offer: { id, question, sources }, onOpenLinked }: { offer: Ap
 }
 
 function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 'entry' | 'onEdit' | 'onExport' | 'onOpenLinked'>) {
-  const { id, kind, status, rests_on: restsOn = [] } = entry;
+  const { id, kind, status, label, rests_on: restsOn = [] } = entry;
   const queryClient = useQueryClient();
+  const labels = useLabels();
   const onSettled = refreshAfter(queryClient);
   const setStatus = useMutation({
     scope: { id: `status-${id}` }, // one after the other: the last choice is the one kept
-    mutationFn: (next: EntryStatus) => changeEntry(id, { status: next }),
+    mutationFn: (next: string) => changeEntry(id, { status: next }),
     onSettled,
   });
   const remove = useMutation({ mutationFn: () => removeEntry(id), onSettled });
@@ -127,7 +131,7 @@ function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 
                 </button>
               )}
               <button
-                aria-label={`Take off ${linkKind(linked).toLowerCase()} ${linked.text || displayTitle(linked.titles[0] ?? '')}`.slice(0, 120)}
+                aria-label={`Take off ${linkKind(labels, linked).toLowerCase()} ${linked.text || displayTitle(linked.titles[0] ?? '')}`.slice(0, 120)}
                 className="icon-button"
                 onClick={() => {
                   // What is gone cannot be linked again: these are the last of its words.
@@ -150,12 +154,12 @@ function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 
           Status
           <span className="quiet-select">
             <select
-              onChange={(event) => setStatus.mutate(event.target.value as EntryStatus)}
-              value={setStatus.isPending ? setStatus.variables : status}
+              onChange={(event) => setStatus.mutate(event.target.value)}
+              value={setStatus.isPending ? setStatus.variables : (label ?? status)}
             >
-              {Object.entries(STATUS_WORDS[kind]).map(([value, word]) => (
+              {labels[kind].map(({ id: value, name }) => (
                 <option key={value} value={value}>
-                  {word}
+                  {name}
                 </option>
               ))}
             </select>
@@ -187,6 +191,7 @@ function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 
 }
 
 function Linked({ linked }: { linked: ApiLinked }) {
+  const labels = useLabels();
   const { text, titles, page, gone, kind } = linked;
   const title = displayTitle(titles[0] ?? '');
   const from = [titles.length > 1 ? `${titles.length} sources` : text && title, page && `p. ${page}`].filter(Boolean).join(', ');
@@ -194,8 +199,8 @@ function Linked({ linked }: { linked: ApiLinked }) {
     <>
       <span>
         <span className="highlight-kind">
-          {linked.highlight_kind ? <span className={`highlight-dot is-${linked.highlight_kind}`} /> : null}
-          {[linkKind(linked), from].filter(Boolean).join(' · ')}
+          <KindDot kind={linked.highlight_kind} />
+          {[linkKind(labels, linked), from].filter(Boolean).join(' · ')}
         </span>
         <span className={kind === 'highlight' ? 'highlight-words' : 'entry-link-text'}>{text || title}</span>
       </span>

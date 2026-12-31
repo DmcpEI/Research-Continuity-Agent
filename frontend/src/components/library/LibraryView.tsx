@@ -5,7 +5,6 @@ import {
   type ApiFetchResult,
   type ApiIngestResult,
   type ApiSourceSummary,
-  type ReadingStatus,
   deleteSource,
   errorText,
   fetchPaper,
@@ -21,7 +20,8 @@ import { UnsavedNotes } from '../paper/UnsavedNotes';
 import { forgetNotes, hasDraft, useUnsavedNotes } from '../paper/useNotes';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { DEMO_PAPERS } from './demoPapers';
-import { SourceRow, sourceTitle, STATUS_TEXT } from './SourceRow';
+import { labelOf, useLabels } from '../../hooks/useLabels';
+import { SourceRow, sourceTitle } from './SourceRow';
 import { FILE_TYPES, kindOfFile, type SourceKind, uploadOneByOne, uploadSummary } from './uploadQueue';
 
 const KINDS: { kind: SourceKind; tab: string; one: string; empty: string }[] = [
@@ -60,13 +60,13 @@ type LibraryViewProps = {
   onOpenPaper: (sourceId: string | null) => void;
 };
 
-const STATUSES = Object.keys(STATUS_TEXT).filter(Boolean) as ReadingStatus[];
 
 export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPaper }: LibraryViewProps) {
   const [openSourceId, setOpenSourceId] = useState<string | null>(null);
   const [kind, setKind] = useState<SourceKind>('paper');
   const [filter, setFilter] = useState('');
-  const [readingStatus, setReadingStatus] = useState<ReadingStatus>('');
+  const [readingStatus, setReadingStatus] = useState('');
+  const labels = useLabels();
   const [message, setMessage] = useState('');
   // Its own line: a removal or a fetch can finish while files are being added.
   const [progress, setProgress] = useState('');
@@ -309,8 +309,9 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
     return (of: SourceKind) => matching.filter((source) => kindOf(source) === of);
   }, [sources, wanted]);
   const current = KINDS.find((entry) => entry.kind === kind) ?? KINDS[0];
-  const isByStatus = kind === 'paper' && readingStatus !== '';
-  const listed = byKind(kind).filter((source) => !isByStatus || source.reading_status === readingStatus);
+  // A status that was removed since hides nothing.
+  const byStatus = kind === 'paper' ? labelOf(labels, 'reading', readingStatus) : undefined;
+  const listed = byKind(kind).filter((source) => !byStatus || source.reading_status === byStatus.id);
 
   const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
 
@@ -456,15 +457,15 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
               </button>
             ))}
           </div>
-          {kind === 'paper' ? (
+          {kind === 'paper' && labels.reading.length > 0 ? (
             <label className="library-find">
               Reading status
               <span className="quiet-select">
-                <select onChange={(event) => setReadingStatus(event.target.value as ReadingStatus)} value={readingStatus}>
+                <select onChange={(event) => setReadingStatus(event.target.value)} value={byStatus?.id ?? ''}>
                   <option value="">All</option>
-                  {STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {STATUS_TEXT[status]}
+                  {labels.reading.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
                     </option>
                   ))}
                 </select>
@@ -493,8 +494,8 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
             <p className="library-empty">
               {wanted
                 ? `No ${current.one} matches “${filter.trim()}”.`
-                : isByStatus
-                  ? `No paper has the reading status “${STATUS_TEXT[readingStatus]}”.`
+                : byStatus
+                  ? `No paper has the reading status “${byStatus.name}”.`
                   : `${current.empty} You can also drop files on this page.`}
             </p>
           ) : null}

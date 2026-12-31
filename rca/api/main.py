@@ -75,12 +75,20 @@ from rca.store.conversations import (
     UnknownConversationError,
 )
 from rca.store.graph_store import GraphStore, NotesChangedError
+from rca.store.labels import (
+    Colour,
+    LabelError,
+    LabelInUseError,
+    LabelList,
+    LabelStore,
+    Meaning,
+    UnknownLabelError,
+)
 from rca.store.notebook import (
     EntryChangedError,
     EntryKind,
     Kind,
     NotebookStore,
-    Status,
     StatusFilter,
     UnknownItemError,
 )
@@ -122,18 +130,19 @@ def _whole_characters(value: object) -> object:
     return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
+# Of a category or a status. Whether there is one with it, the store says.
+LabelId = Annotated[str, Field(max_length=100)]
+
+
 class PaperWorkChange(BaseModel):
     """What the user keeps about a paper; what is left out stays as it is (step 66)."""
 
-    reading_status: Literal["", "to_read", "reading", "read"] | None = None
+    reading_status: LabelId | None = None  # "": none
     notes: str | None = Field(default=None, max_length=100_000)
     # What the notes were when typing began. Notes that differ from it are not replaced.
     notes_before: str | None = Field(default=None, max_length=100_000)
 
     _whole = field_validator("notes", "notes_before", mode="before")(_whole_characters)
-
-
-HighlightKind = Literal["important", "method", "result", "limitation"]
 
 
 class HighlightPlace(BaseModel):
@@ -147,7 +156,7 @@ class HighlightPlace(BaseModel):
 
 class NewHighlight(BaseModel):
     source_id: str = Field(max_length=300)
-    kind: HighlightKind
+    kind: LabelId
     place: HighlightPlace
     # The words as the reader saw them. The PDF may have changed since.
     text: str = Field(min_length=1, max_length=4000)
@@ -156,11 +165,31 @@ class NewHighlight(BaseModel):
 class HighlightChange(BaseModel):
     """What is left out stays as it is."""
 
-    kind: HighlightKind | None = None
+    kind: LabelId | None = None
     note: str | None = Field(default=None, max_length=10_000)
     note_before: str | None = Field(default=None, max_length=10_000)
 
     _whole = field_validator("note", "note_before", mode="before")(_whole_characters)
+
+
+class NewLabel(BaseModel):
+    """A highlight category with its colour, or a status; one of the Notebook with what it means."""
+
+    name: str = Field(max_length=1000)
+    colour: Colour | Literal[""] = ""
+    means: Meaning | Literal[""] = ""
+
+    _whole = field_validator("name", mode="before")(_whole_characters)
+
+
+class LabelChange(BaseModel):
+    """What is left out stays as it is; `place`: in its list, from 0."""
+
+    name: str | None = Field(default=None, max_length=1000)
+    colour: Colour | None = None
+    place: int | None = Field(default=None, ge=0, le=1000)
+
+    _whole = field_validator("name", mode="before")(_whole_characters)
 
 
 class SummaryRequest(BaseModel):
@@ -245,7 +274,7 @@ class NewEntry(BaseModel):
     kind: EntryKind
     title: EntryTitle
     text: EntryText = ""
-    status: Status = "open"
+    status: LabelId = "open"
     links: list[ItemId] = Field(default_factory=list, max_length=200)
     asked_in: AskedIn | None = None
 
@@ -258,7 +287,7 @@ class EntryChange(BaseModel):
     kind: EntryKind | None = None
     title: EntryTitle | None = None
     text: EntryText | None = None
-    status: Status | None = None
+    status: LabelId | None = None
     seen: str | None = None
 
     _whole = field_validator("title", "text", mode="before")(_whole_characters)
@@ -1196,6 +1225,42 @@ def create_app(
             raise HTTPException(status_code=404, detail="This paper is not in your library.")
         return node.id
 
+    label_store = LabelStore(store.connect)
+
+    @contextmanager
+    def label_errors() -> Iterator[None]:
+        try:
+            yield
+        except (UnknownLabelError, LabelError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except LabelInUseError as exc:
+            detail = "Something has it by now. Choose what that gets instead."
+            raise HTTPException(status_code=409, detail=detail) from exc
+
+    @router.get("/labels")
+    def get_labels() -> dict[str, Any]:
+        """The highlight categories, the reading statuses and the statuses of questions, ideas and
+        decisions, each list in its order, and how many things have each (step 66a-3)."""
+        return label_store.all()
+
+    @router.post("/labels/{of}")
+    def add_label(of: LabelList, new: NewLabel) -> dict[str, str]:
+        with label_errors():
+            return {"id": label_store.add(of, new.name, new.colour, new.means)}
+
+    @router.patch("/labels/{of}/{label_id}")
+    def change_label(of: LabelList, label_id: str, change: LabelChange) -> dict[str, str]:
+        with label_errors():
+            label_store.change(of, label_id, **change.model_dump(exclude_none=True))
+        return {"id": label_id}
+
+    @router.delete("/labels/{of}/{label_id}")
+    def remove_label(of: LabelList, label_id: str, to: str | None = None) -> dict[str, str]:
+        """`to`: what everything that has it gets instead, in the same moment."""
+        with label_errors():
+            label_store.remove(of, label_id, to)
+        return {"id": label_id}
+
     summaries_under_way: set[str] = set()
     summaries_lock = threading.Lock()
 
@@ -1211,9 +1276,11 @@ def create_app(
         values = change.model_dump(exclude_none=True, exclude={"notes_before"})
         paper(source_id)
         try:
-            if values and not store.keep_paper_work(
-                source_id, notes_before=change.notes_before, **values
-            ):
+            with label_errors():
+                is_kept = not values or store.keep_paper_work(
+                    source_id, notes_before=change.notes_before, **values
+                )
+            if not is_kept:
                 raise HTTPException(status_code=404, detail="This paper is not in your library.")
         except NotesChangedError as exc:
             detail = "Your notes were changed in another window."
@@ -1271,7 +1338,8 @@ def create_app(
         # Marked before, perhaps in an older version of the paper: it only gets the new kind.
         for row in store.highlights(new.source_id):
             if shown_highlight(row, words)["place"] == new.place.model_dump():
-                store.change_highlight(row["id"], kind=new.kind)
+                with label_errors():
+                    store.change_highlight(row["id"], kind=new.kind)
                 return shown_highlight(row | {"kind": new.kind}, words)
         kept = {
             "text": marked.text,
@@ -1281,7 +1349,8 @@ def create_app(
             "version": marked.version,
             **new.place.model_dump(),
         }
-        highlight_id = store.add_highlight(new.source_id, new.kind, kept)
+        with label_errors():
+            highlight_id = store.add_highlight(new.source_id, new.kind, kept)
         row = store.highlight(highlight_id) if highlight_id else None
         if row is None:
             raise HTTPException(status_code=404, detail="This paper is not in your library.")
@@ -1292,7 +1361,8 @@ def create_app(
         values = change.model_dump(exclude_none=True, exclude={"note_before"})
         try:
             if values:
-                store.change_highlight(highlight_id, note_before=change.note_before, **values)
+                with label_errors():
+                    store.change_highlight(highlight_id, note_before=change.note_before, **values)
         except NotesChangedError as exc:
             detail = "This note was changed in another window."
             raise HTTPException(status_code=409, detail=detail) from exc
@@ -1394,6 +1464,7 @@ def create_app(
         source_id: str | None = None,
         tag: str | None = None,
         status: StatusFilter | None = None,
+        label: str | None = Query(default=None, max_length=100),
         item: str | None = None,
         start: int = Query(default=0, ge=0),
         limit: int = Query(default=50, ge=1, le=100_000),
@@ -1407,6 +1478,7 @@ def create_app(
             source_id=source_id,
             tag=tag,
             status=status,
+            label=label,
             item_id=item,
             start=start,
             limit=limit,

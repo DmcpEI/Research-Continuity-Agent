@@ -62,6 +62,21 @@ CREATE TABLE IF NOT EXISTS highlights (
     updated_at TEXT NOT NULL
 );
 
+-- The names the user can choose from and change (step 66a-3): highlight categories, reading
+-- statuses, and the statuses of each kind of entry. What has one holds its ID. `means`: of an
+-- entry, what the status counts as. One that is removed keeps its row, else the ones RCA comes
+-- with would be added again (rca/store/labels.py).
+CREATE TABLE IF NOT EXISTS labels (
+    list TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    colour TEXT NOT NULL DEFAULT '',
+    means TEXT NOT NULL DEFAULT '',
+    place INTEGER NOT NULL,
+    is_removed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (list, id)
+);
+
 -- What was asked and answered. Of a deleted conversation only the row stays, without its words.
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
@@ -93,7 +108,8 @@ CREATE TABLE IF NOT EXISTS entries (
     origin TEXT UNIQUE,
     created_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT '', -- added in step 72b, with the next
-    updated_at TEXT
+    updated_at TEXT,
+    label TEXT NOT NULL DEFAULT '' -- added in step 66a-3: which status; `status` is what it means
 );
 
 -- What a question, idea or decision rests on. `item`: as in `tags`, or "source:" (a paper or an

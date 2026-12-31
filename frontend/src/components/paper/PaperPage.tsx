@@ -6,14 +6,14 @@ import {
   changePaperWork,
   errorText,
   getPaperWork,
-  type ReadingStatus,
 } from '../../api/client';
-import { ENTRY_KINDS, STATUS_WORDS, useEntriesOn, useShowInNotebook } from '../entries/entries';
+import { ENTRY_KINDS, statusName, useEntriesOn, useShowInNotebook } from '../entries/entries';
 import { UseIn } from '../entries/UseIn';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { useIsWide } from '../../hooks/useIsWide';
 import { Icon } from '../Icon';
-import { sourceTitle, STATUS_TEXT } from '../library/SourceRow';
+import { LABELS_KEY, useLabels } from '../../hooks/useLabels';
+import { sourceTitle } from '../library/SourceRow';
 import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { PaperSummary } from './PaperSummary';
@@ -85,10 +85,12 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
     refetchInterval: ({ state }) => (state.data?.is_being_summarised ? 2000 : false),
   });
 
+  const labels = useLabels();
   const statusChange = useMutation({
     scope: { id: `status-${id}` }, // one after the other: the last choice is the one kept
-    mutationFn: (reading_status: ReadingStatus) => changePaperWork(id, { reading_status }),
+    mutationFn: (reading_status: string) => changePaperWork(id, { reading_status }),
     onSuccess: (_kept, reading_status) => showKept(queryClient, id, { reading_status }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: LABELS_KEY }), // one can be gone
   });
   const status = statusChange.isPending ? statusChange.variables : work?.reading_status;
 
@@ -123,17 +125,18 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
                 Read the paper
               </button>
             )}
-            {work ? (
+            {work && labels.reading.length > 0 ? (
               <label className="library-find">
                 Reading status
                 <span className="quiet-select">
                   <select
-                    onChange={(event) => statusChange.mutate(event.target.value as ReadingStatus)}
+                    onChange={(event) => statusChange.mutate(event.target.value)}
                     value={status ?? ''}
                   >
-                    {Object.entries(STATUS_TEXT).map(([value, text]) => (
+                    <option value="">None</option>
+                    {labels.reading.map(({ id: value, name }) => (
                       <option key={value} value={value}>
-                        {text}
+                        {name}
                       </option>
                     ))}
                   </select>
@@ -231,6 +234,7 @@ function Notes({ sourceId }: { sourceId: string }) {
 
 /** The way back from a paper: what rests on it, on words of it or on what cites it. */
 function Entries({ sourceId }: { sourceId: string }) {
+  const labels = useLabels();
   const show = useShowInNotebook();
   const { data: entries, isError, refetch } = useEntriesOn(sourceId);
   const item = `source:${sourceId}`;
@@ -250,11 +254,11 @@ function Entries({ sourceId }: { sourceId: string }) {
       ) : null}
       {entries && entries.length > 0 ? (
         <ul className="paper-questions">
-          {entries.map(({ id, kind, status, title }) => (
-            <li key={id}>
-              <button onClick={() => show(id)} type="button">
-                <span>{title}</span>
-                <small>{`${ENTRY_KINDS[kind]}, ${STATUS_WORDS[kind][status].toLowerCase()}`}</small>
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <button onClick={() => show(entry.id)} type="button">
+                <span>{entry.title}</span>
+                <small>{`${ENTRY_KINDS[entry.kind]}: ${statusName(labels, entry)}`}</small>
               </button>
             </li>
           ))}

@@ -150,7 +150,7 @@ CREATE TABLE source_revisions (              -- append-only revision history
 
 CREATE TABLE paper_work (                    -- what the user keeps about a paper (step 66)
     source_id       TEXT PRIMARY KEY,        -- no row: nothing kept
-    reading_status  TEXT NOT NULL DEFAULT '', -- '' | to_read | reading | read
+    reading_status  TEXT NOT NULL DEFAULT '', -- '' or labels.id (to_read, reading, read, or the user's own)
     notes           TEXT NOT NULL DEFAULT '',
     summary         TEXT,                    -- JSON: fields with their statements and cited passages, model, created_at
     notes_at        TEXT                     -- when the notes were last saved; empty for those from before step 72a
@@ -159,7 +159,7 @@ CREATE TABLE paper_work (                    -- what the user keeps about a pape
 CREATE TABLE highlights (                    -- words the user marked in a paper (step 66a-2)
     id              TEXT PRIMARY KEY,
     source_id       TEXT NOT NULL,           -- indexed
-    kind            TEXT NOT NULL,           -- important | method | result | limitation
+    kind            TEXT NOT NULL,           -- labels.id (important, method, result, limitation, or the user's own)
     note            TEXT NOT NULL DEFAULT '',
     text            TEXT NOT NULL,           -- the words, as the PDF had them
     text_before     TEXT NOT NULL,           -- up to 30 words before, and after: they tell it from the same words elsewhere
@@ -186,6 +186,18 @@ CREATE TABLE entries (                       -- what is kept and is not about on
     created_at      TEXT NOT NULL,
     status          TEXT NOT NULL DEFAULT '', -- open | done | dropped; empty for answers
     updated_at      TEXT                     -- when title or text was last changed; a save says which it read
+    label           TEXT NOT NULL DEFAULT '' -- labels.id: which status; `status` is what it means. Empty (before step 66a-3): the one whose id is `status`
+);
+
+CREATE TABLE labels (                        -- the names to choose from, which the user can change (step 66a-3)
+    list            TEXT NOT NULL,           -- highlight | reading | question | idea | decision
+    id              TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    colour          TEXT NOT NULL DEFAULT '', -- of a highlight category: orange | purple | green | pink | teal | indigo | brown | grey
+    means           TEXT NOT NULL DEFAULT '', -- of a question, idea or decision: open | done | dropped
+    place           INTEGER NOT NULL,        -- the user's order
+    is_removed      INTEGER NOT NULL DEFAULT 0, -- the row stays, else the ones RCA comes with would be added again
+    PRIMARY KEY (list, id)
 );
 
 CREATE TABLE looks (                         -- what was added after an open question, and searched for an answer to it (step 72b)

@@ -159,10 +159,10 @@ What it finds shows the words around the first match under the name, and opens a
   them, or why not, with "Try again"; what could not be saved is still there on the next visit, is named on the list (with its text, to copy, when what it was about is gone), and the browser asks
   before the tab closes. Notes changed in another window are not replaced: the page says so and offers "Keep both".
 - Selected words get a bar: Highlight, Ask about this, Copy quote. "Highlight" keeps them at once, and the bar becomes its card: the
-  four kinds by name, a note that saves itself like the others, the same two actions, Remove (asks only when there is a note; the
+  categories by name with a pencil that leads to where they are changed, a note that saves itself like the others, the same two actions, Remove (asks only when there is a note; the
   words stay selected, so Highlight brings them back). The card stands over the words when the view has room: what comes next is still to be read.
-- A highlight has the colour of its kind and, in the margin on its side of the page, the first letter of that kind on a 24 px button, with a
-  folded corner when there is a note. Names there would lie on the text: a margin is about 50 px in the panel. The colours are pale, differ from
+- A highlight has the colour of its category and, in the margin on its side of the page, the first letter of its name on a 24 px button (two
+  letters where two categories begin alike), with a folded corner when there is a note. Names there would lie on the text: a margin is about 50 px in the panel. The colours are pale, differ from
   the yellow of a citation and the blue of a selection, and are the same in both themes, because the page is white in both.
 - The reader opens where one stopped reading; a passage or a highlight opens at its words and leaves that place alone.
 - "My highlights" shows kind, words (three lines at most), note and page. Words that are not found in the PDF any more have no button
@@ -196,6 +196,10 @@ What it finds shows the words around the first match under the name, and opens a
   could not be saved the control goes back and the reason stands under the label.
 - Settings hold for new questions; the question box and the sidebar choose for one conversation. The
   first line of the page says so.
+- Categories and statuses: one list at a time under tabs. A row is the colour, the name (a field that looks like text until it is pressed),
+  what the status counts as, how many things have it, up, down and remove. Order goes by buttons, not by dragging, so also by keyboard,
+  and the focus stays on the button. One that is in use opens a line that asks where its things go. Eight colours by name, no free choice:
+  the letters stay readable on each, and yellow and light blue are taken.
 - Work that changes the library (reading papers again) says how many, how long, and offers Stop.
 
 ### Ask

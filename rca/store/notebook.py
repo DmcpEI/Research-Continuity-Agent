@@ -15,16 +15,14 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from rca.retrieval.own_notes import source_of
+from rca.store.labels import ENTRY_LABEL, own_name, status_of
 
 EntryKind = Literal["question", "idea", "decision"]
 Status = Literal["open", "done", "dropped"]
 # Also the open questions that something added since may answer.
 StatusFilter = Literal["open", "done", "dropped", "offered"]
-# "highlight" is all four kinds of it, "entry" all three.
-Kind = Literal[
-    "highlight", "important", "method", "result", "limitation", "note", "answer",
-    "entry", "question", "idea", "decision",
-]  # fmt: skip
+# "entry" is all of the last three.
+Kind = Literal["highlight", "note", "answer", "entry", "question", "idea", "decision"]
 
 # "[[1]]", "[[chk:pdf/a:0001]]" and "[src:pdf/a]" in an answer point at passages; nobody reads them.
 _MARKER = re.compile(r"\s*(?:\[\[[^\[\]]*\]\]|\[(?:src|chk):[^\[\]\s]+\])")
@@ -175,8 +173,9 @@ class NotebookStore:
                 text=row["text"],
             )
         for row in connection.execute(
-            "SELECT id, kind, title, text, status, created_at, updated_at FROM entries "
-            "WHERE kind <> 'answer'"
+            "SELECT e.id, e.kind, e.title, e.text, e.status, e.created_at, e.updated_at, "
+            f"{ENTRY_LABEL} AS own_label, l.name FROM entries AS e LEFT JOIN labels AS l "
+            f"ON l.list = e.kind AND l.id = {ENTRY_LABEL} WHERE e.kind <> 'answer'"
         ):
             add(
                 f"entry:{row['id']}",
@@ -186,6 +185,8 @@ class NotebookStore:
                 title=row["title"],
                 text=row["text"],
                 status=row["status"],
+                label=row["own_label"],
+                status_name=own_name(row["kind"], row["own_label"], row["name"]),
                 updated_at=row["updated_at"],
             )
         links = connection.execute("SELECT entry, item FROM links ORDER BY rowid")
@@ -241,7 +242,11 @@ class NotebookStore:
             "text": text[:_SEEN_LENGTH],  # none for a note file: its title says what it is
             "sources": item["sources"],
             "titles": item["titles"],
-            **{name: item[name] for name in ("page", "status", "highlight_kind") if name in item},
+            **{
+                name: item[name]
+                for name in ("page", "status", "label", "status_name", "highlight_kind")
+                if name in item
+            },
         }
 
     def _linked(
@@ -293,12 +298,14 @@ class NotebookStore:
         source_id: str | None = None,
         tag: str | None = None,
         status: StatusFilter | None = None,
+        label: str | None = None,
         item_id: str | None = None,
         start: int = 0,
         limit: int = 50,
         with_evidence: bool = False,
     ) -> dict[str, Any]:
-        """The entries that hold every word, and what there is to choose from. `with_evidence`:
+        """The entries that hold every word, and what there is to choose from. `label`: the
+        category of a highlight, or which status of an entry of this `kind`. `with_evidence`:
         after them also all that they rest on, through other entries too."""
         wanted = folded(words).split()
         offered = {offer["id"] for offer in self.offers()} if status == "offered" else set()
@@ -317,6 +324,7 @@ class NotebookStore:
                 for item in items
                 if (item_id is None or item["id"] == item_id)
                 and (kind is None or kind in self._kinds(item))
+                and (label in (None, item.get("highlight_kind"), item.get("label")))
                 and (status in (None, item.get("status")) or item["id"] in offered)
                 and (source_id is None or source_id in item["sources"])
                 and (tag is None or tag in item["tags"])
@@ -397,7 +405,7 @@ class NotebookStore:
     @staticmethod
     def _kinds(item: dict[str, Any]) -> tuple[str | None, ...]:
         is_entry = item["id"].startswith("entry:")
-        return item["kind"], item.get("highlight_kind"), "entry" if is_entry else None
+        return item["kind"], "entry" if is_entry else None
 
     @staticmethod
     def _holds(item: dict[str, Any], wanted: Sequence[str]) -> bool:
@@ -476,7 +484,7 @@ class NotebookStore:
         kind: EntryKind,
         title: str,
         text: str = "",
-        status: Status = "open",
+        status: str = "open",
         links: Sequence[str] = (),
         origin: tuple[str, str] | None = None,
         asked_at: datetime | None = None,
@@ -485,7 +493,8 @@ class NotebookStore:
         """Keep a question, an idea or a decision, and give its id. `origin`: the conversation and
         the message that did not answer it; kept again from there, it is the one there is.
         `asked_at`: what was added after it may answer it. `own`: an id chosen by who sends it;
-        sent again, it is the same entry, with the words of the last time."""
+        sent again, it is the same entry, with the words of the last time. `status`: a label, or
+        what it means."""
         own = (own or uuid4().hex).lower()  # as in the ID an answer cites it by
         now = datetime.now(UTC)
         at = min(asked_at.astimezone(UTC), now) if asked_at else now
@@ -495,9 +504,14 @@ class NotebookStore:
             row = connection.execute("SELECT id FROM entries WHERE origin = ?", (where,)).fetchone()
             if row:
                 return f"entry:{row['id']}"
+            label = status_of(connection, kind, status, status)
             connection.execute(
-                "INSERT INTO entries (id, kind, title, text, body, created_at, status, updated_at, "
-                "origin) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+                "INSERT INTO entries (id, kind, title, text, body, created_at, status, label, "
+                "updated_at, origin) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, ?) ON CONFLICT (id) DO "
+                "UPDATE SET "
+                # Another kind has other statuses; else the one it was given meanwhile stays.
+                "status = CASE WHEN kind = excluded.kind THEN status ELSE excluded.status END, "
+                "label = CASE WHEN kind = excluded.kind THEN label ELSE excluded.label END, "
                 "kind = excluded.kind, title = excluded.title, text = excluded.text, "
                 "updated_at = excluded.updated_at WHERE kind <> 'answer'",
                 (
@@ -506,7 +520,8 @@ class NotebookStore:
                     _one_line(title),
                     _whole(text),
                     at.isoformat(),
-                    status,
+                    label["means"],
+                    label["id"],
                     now.isoformat(),
                     where,
                 ),
@@ -516,7 +531,7 @@ class NotebookStore:
         return f"entry:{own}"
 
     def change_entry(self, item_id: str, seen: str | None = None, **values: str) -> None:
-        """Change its kind, status, title or text. `seen`: the `updated_at` with which its words
+        """Change its kind, status (a label, or what it means), title or text. `seen`: the `updated_at` with which its words
         were read; other words than those are not written over."""
         own = item_id.removeprefix("entry:")
         writes = {"title", "text"} & values.keys()
@@ -528,7 +543,16 @@ class NotebookStore:
             connection.execute("BEGIN IMMEDIATE")
             if not item_id.startswith("entry:") or not self._is_kept(connection, item_id):
                 raise UnknownItemError(item_id)
-            row = connection.execute("SELECT * FROM entries WHERE id = ?", (own,)).fetchone()
+            row = connection.execute(
+                f"SELECT *, {ENTRY_LABEL} AS own_label FROM entries WHERE id = ?", (own,)
+            ).fetchone()
+            kind = values.get("kind", row["kind"])
+            if "status" in values:
+                label = status_of(connection, kind, values["status"], values["status"])
+                values |= {"status": label["means"], "label": label["id"]}
+            elif kind != row["kind"]:  # it has other statuses: the one that means the same
+                label = status_of(connection, kind, row["own_label"], row["status"])
+                values |= {"status": label["means"], "label": label["id"]}
             if all(row[name] == value for name, value in values.items()):
                 return  # also when it is sent again after a reply that was lost
             if writes and seen is not None and row["updated_at"] != seen:

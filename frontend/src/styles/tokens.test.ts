@@ -197,7 +197,7 @@ describe.each([
         over(colours[tint], colours[s]),
       ]),
     );
-    const marks = ['important', 'method', 'result', 'limitation'].map((kind): [string, string, Rgba] => [
+    const marks = ['orange', 'purple', 'green', 'pink', 'teal', 'indigo', 'brown', 'grey'].map((kind): [string, string, Rgba] => [
       'mark-ink',
       `mark-${kind}`,
       colours[`mark-${kind}`],

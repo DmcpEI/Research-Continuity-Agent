@@ -1,15 +1,7 @@
 import { type QueryClient, useQuery } from '@tanstack/react-query';
-import { type ApiHighlight, type ApiHighlights, type ApiSourceSummary, changeHighlight, getHighlights, type HighlightKind } from '../../api/client';
+import { type ApiHighlight, type ApiHighlights, type ApiSourceSummary, changeHighlight, getHighlights } from '../../api/client';
 import type { NotesTarget } from '../paper/useNotes';
 import { inOrder, isSamePlace, type Place, type WordSelection } from './wordSelection';
-
-/** In the order they are offered. The first letters differ: they stand in the margin of the page. */
-export const KINDS: Record<HighlightKind, string> = {
-  important: 'Important',
-  method: 'Method',
-  result: 'Result',
-  limitation: 'Limitation',
-};
 
 export const highlightsKey = (sourceId: string) => ['highlights', sourceId];
 

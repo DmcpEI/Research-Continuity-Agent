@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addEntry, getSavedAnswers, removeSavedAnswer, saveAnswer } from '../api/client';
 import type { Message } from './useChat';
+import { LABELS_KEY } from './useLabels';
 
 const KEY = ['saved-answers'];
 /** Said before a saved answer goes that something rests on. */
@@ -10,7 +11,7 @@ const LONGEST = 500; // the most the server takes in one line
 
 /** Reads again what is in the notebook, on its page and under the answers in Ask. */
 export const refreshNotebook = (queryClient: QueryClient) =>
-  Promise.all([KEY, ['notebook'], ['offers']].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  Promise.all([KEY, ['notebook'], ['offers'], LABELS_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 
 /** The same after a change, as `onSettled`: a change that worked is done when it can be seen, and one that
  * failed is told at once, not when the list has been tried three times. */

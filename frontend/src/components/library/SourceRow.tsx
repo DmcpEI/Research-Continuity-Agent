@@ -1,5 +1,6 @@
 import { Icon } from '../Icon';
-import type { ApiSourceSummary, ReadingStatus } from '../../api/client';
+import type { ApiSourceSummary } from '../../api/client';
+import { labelOf, useLabels } from '../../hooks/useLabels';
 import { displayTitle } from '../chat/suggestions';
 
 type SourceRowProps = {
@@ -8,13 +9,6 @@ type SourceRowProps = {
   onOpen: (sourceId: string) => void;
   onRemove: (source: ApiSourceSummary) => void;
   onAddFiles: () => void;
-};
-
-export const STATUS_TEXT: Record<ReadingStatus, string> = {
-  '': 'None',
-  to_read: 'To read',
-  reading: 'Reading',
-  read: 'Read',
 };
 
 export const sourceTitle = (source: ApiSourceSummary) => displayTitle(source.title ?? '') || source.id;
@@ -28,6 +22,7 @@ function shortDate(value: string | null | undefined): string {
 
 export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFiles }: SourceRowProps) {
   const title = sourceTitle(source);
+  const reading = labelOf(useLabels(), 'reading', source.reading_status);
   const isPaper = source.kind === 'paper';
   return (
     <tr className={selected ? 'is-selected' : undefined}>
@@ -59,7 +54,7 @@ export function SourceRow({ source, selected = false, onOpen, onRemove, onAddFil
         ) : null}
       </td>
       {isPaper ? (
-        <td className="library-reading">{source.reading_status ? STATUS_TEXT[source.reading_status] : null}</td>
+        <td className="library-reading">{reading?.name}</td>
       ) : null}
       {isPaper ? <td className="library-number library-pages">{source.page_count ?? '–'}</td> : null}
       {/* A note or a run changes; what counts is when RCA last read it. */}

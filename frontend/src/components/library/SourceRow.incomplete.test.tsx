@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ApiSourceSummary } from '../../api/client';
+import { render } from '../../test/render';
 import { SourceRow } from './SourceRow';
 
 const source = (extra: Partial<ApiSourceSummary> = {}): ApiSourceSummary => ({

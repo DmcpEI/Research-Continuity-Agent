@@ -166,7 +166,7 @@ describe('A passage in its source (step 60)', () => {
     const fetched = serve({ '/source-pages/src:pdf/a': () => json({ ...PLACE, found: [] }) });
     const { container } = render(<SourcePanel onClose={vi.fn()} sourceId="src:pdf/a" />);
     expect(await screen.findAllByRole('img')).toHaveLength(5);
-    const asked = fetched.mock.calls.map(([url]) => String(url)).filter((url) => !/\/(source-words|highlights)\//.test(url));
+    const asked = fetched.mock.calls.map(([url]) => String(url)).filter((url) => !/\/(source-words|highlights|labels)\b/.test(url));
     expect(asked).toEqual(['/api/source-pages/src:pdf/a']); // nothing is looked for
     expect(container.querySelector('.source-note')).toBeEmptyDOMElement();
     expect(container.querySelector('iframe, .page-mark')).toBeNull();

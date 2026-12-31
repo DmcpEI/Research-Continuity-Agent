@@ -153,6 +153,7 @@ def test_whose_a_passage_is() -> None:
 def _highlight(number: int, note: str = "", kind: str = "method", text: str = "soft  foam\npads"):
     pages = {"first_page": 3, "last_page": 4}
     return {"id": f"h{number}", "source_id": PAPER, "title": "BoxBot", "kind": kind} | {
+        "kind_name": kind.capitalize(),
         "text": text,
         "note": note,
         **pages,
