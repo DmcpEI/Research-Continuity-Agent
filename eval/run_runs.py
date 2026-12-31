@@ -21,13 +21,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def _numbers(text: str) -> set[float]:
-    """The numbers in a text; "86%" also as 0.86."""
-    found = set()
+def _numbers(text: str) -> list[float]:
+    """The numbers in a text, in order; "86%" also as 0.86."""
+    found = []
     for number, percent in re.findall(r"(\d+(?:\.\d+)?(?:e-?\d+)?)\s*(%?)", text):
-        found.add(round(float(number), 6))
+        found.append(round(float(number), 6))
         if percent:
-            found.add(round(float(number) / 100, 6))
+            found.append(round(float(number) / 100, 6))
     return found
 
 
@@ -39,10 +39,13 @@ def named(text: str, names: list[str]) -> list[str]:
     return list(dict.fromkeys(known[name] for name in found))
 
 
-def says(text: str, run: str, value: str, names: list[str]) -> bool:
-    """Whether a part of a sentence, or a row of a table, has the run with its value."""
-    parts = re.split(r"\n|[,;]\s|\.\s|\bagainst\b|\bthan\b", text)
-    return any(run in named(p, names) and round(float(value), 6) in _numbers(p) for p in parts)
+def in_order(text: str, of: dict[str, str], names: list[str]) -> bool:
+    """Whether the values of runs come in the order of the runs, as they do in a sentence, in
+    "respectively", and in a table whichever way it stands: swapped ones do not."""
+    runs = [name for name in named(text, names) if name in of]
+    values = {round(float(value), 6): name for name, value in of.items()}
+    found = [values[number] for number in dict.fromkeys(_numbers(text)) if number in values]
+    return found == runs
 
 
 def grade(question: dict, reply: str, names: list[str], cited: list[str]) -> bool:
@@ -64,11 +67,7 @@ def grade(question: dict, reply: str, names: list[str], cited: list[str]) -> boo
         if question.get("ranked")
         else (set(first) == set(question["runs"]))
     )
-    return (
-        is_right
-        and has_values
-        and all(says(text, run, value, names) for run, value in question.get("of", {}).items())
-    )
+    return is_right and has_values and in_order(text, question.get("of", {}), names)
 
 
 def main() -> None:

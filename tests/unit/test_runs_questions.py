@@ -94,7 +94,12 @@ def grader(name: str) -> ModuleType:
         ("**Falcon** has the higher score: **0.86** [[a]], against **0.82** for **Swift**. "
          "The difference is **0.04**.", True),
         ("| Run | score |\n| Falcon [[a]] | 0.86 |\n| Swift | 0.82 |\n\nThat is 0.04.", True),
+        ("Falcon has a higher success than Swift: 0.86 against 0.82, or 0.04 more.", True),
+        ("Falcon and Swift scored 86% and 82%, respectively: 0.04 apart.", True),
+        ("| | Falcon | Swift |\n| score | 0.86 | 0.82 |\n\nThat is 0.04.", True),
         ("Falcon scored 0.82, Swift scored 0.86 and won by 0.04.", False),
+        ("Falcon scored 0.82 and Swift scored 0.86, a difference of 0.04.", False),
+        ("Falcon and Swift scored 0.82 and 0.86, respectively: 0.04 apart.", False),
         ("| Run | score |\n| Falcon | 0.82 |\n| Swift | 0.86 |\n\nThat is 0.04.", False),
     ],
 )  # fmt: skip
@@ -124,6 +129,16 @@ def test_an_answer_that_gives_a_dropped_entry_as_current_is_not_right(more: dict
     ):
         graded = run_entries.grade(question, said | {"answer": reply}, entries, "dev")
         assert (graded["good"], graded["stale"]) == (is_right, not is_right)
+
+
+def test_an_answer_that_says_no_to_a_dropped_entry_is_right() -> None:
+    run_entries = grader("run_entries")
+    entries = [{"key": "stickers", "status": "dropped"}]
+    question = {"cites": ["stickers"], "says": ["decided against|did not"]}
+    cited = f"[[src:entry/{run_entries.own_id('dev', 'stickers')}]]"
+    for said in ("No, you decided against the stickers", "No, you did not go on with them"):
+        answer = {"outcome": "answered", "answer": f"{said} {cited}."}
+        assert run_entries.grade(question, answer, entries, "dev")["good"], said
 
 
 def test_the_grade_needs_the_right_run_first_and_its_number() -> None:

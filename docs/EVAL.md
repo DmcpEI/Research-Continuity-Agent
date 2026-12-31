@@ -3053,6 +3053,10 @@ mAP50. The answer now says "Your question does not name mAP50: RCA took it as th
 shares a word with the question gets no such line, and neither does a condition that no run has ("on unseen mugs"). "Looked for"
 shows both cases. Answers about runs are in English, also for a question in Portuguese. The questions were written by the one who
 wrote the code.
+**A stricter grade (step 68a).** The grader took swapped values ("Falcon 0.82, Swift 0.86") and any order of a ranking as
+right. Eight questions now name the value of each run, which must come in the order of the runs, and two need the order of the
+runs (`of` and `ranked` in the file, so its hash is no longer the one above; no question or expected run was changed). Asked again with the fixes of step 68a: 20 of 20 on both
+sets. The replies of the earlier runs were not kept, so they were not graded again.
 
 Reproduce: `uv run python eval/run_runs.py --split dev --library /tmp/runs-lib --papers DIR --output /tmp/runs.json`
 
@@ -3087,6 +3091,12 @@ by an answer that does not say so. `qwen3.5:4b`.
 or names. One that is named in another language than its title is not recognised. Of more than 60 entries, the 60 that share most
 words with the question are ranked (30 of more than 500), so one in other words can be missed. A list in words that are not
 known goes to the model. The questions were written by the one who wrote the code.
+
+**A later note beside a decision (step 68a).** Three decisions that hold, and notes that bring the other choice back
+("Maybe the suction gripper is better after all"): six questions, one in Portuguese, asked once. All six give the decision as what holds and
+the note as a thought. One adds that it cannot tell whether the decision was given up since. The grader also counts an
+answer that gives a dropped entry as current as wrong now; there was none, so the numbers above stay. It knows such a word
+("dropped", "decided against") anywhere in the answer, so it can still be fooled by a sentence that uses it for something else.
 
 Reproduce: `uv run python eval/run_entries.py --split dev --library /tmp/entries-lib --papers DIR --output /tmp/entries.json`
 
