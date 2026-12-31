@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -291,7 +292,38 @@ def test_two_scales_are_said_before_the_answer(kind: str) -> None:
     assert text.startswith(
         "The values of score seem to be on two scales: New (0.89) against Old (82). "
     )
-    assert "82** [[" in text or "| 82 |" in text  # as written, not converted
+    assert "| 82 |" in text and "| 0.89 |" in text  # as written, not converted
+
+
+@pytest.mark.parametrize("kind", ["best", "average", "list", "compare"])
+@pytest.mark.parametrize("order", ["highest", "lowest"])
+def test_two_scales_have_no_winner_average_or_difference(kind: str, order: str) -> None:
+    """The answer warned of 82 and 0.89, and then gave 41.445 or a winner all the same."""
+    runs = make_runs(run("New", 0.89), run("Old", 82), run("Older", 80))
+    some = ["src:experiment/r0", "src:experiment/r1"] if kind == "compare" else None
+    found = runs.compare(RunQuery(kind=kind, measure="score", order=order, runs=some or []))
+    assert (found.best, found.average, found.apart) == ([], None, None)
+    text, cited = write_answer(found, runs)
+    assert not re.search(r"highest|lowest|higher|lower|difference is|average score", text)
+    assert "so RCA names no best run, average or difference" in text
+    assert is_answered(found) and len(cited) == (2 if some else 3)
+
+
+def test_a_limit_on_two_scales_leaves_no_winner_either() -> None:
+    """ "The fastest above 80%": 0.89 is left out for how it is written."""
+    runs = make_runs(run("Old", 82, latency_ms=300), run("New", 0.89, latency_ms=100))
+    where = [Condition(field="score", op=">", value="80")]
+    found = runs.compare(RunQuery(kind="best", measure="latency_ms", order="lowest", where=where))
+    text, _ = write_answer(found, runs)
+    assert not found.best and "lowest" not in text and "New (0.89) against Old (82)" in text
+
+
+def test_two_scales_beside_what_is_compared_keep_the_winner() -> None:
+    runs = make_runs(run("Old", 82, latency_ms=300), run("New", 0.89, latency_ms=100))
+    asked = RunQuery(kind="best", measure="latency_ms", order="lowest", show=["score"])
+    text, _ = write_answer(runs.compare(asked), runs)
+    assert "**New** has the lowest latency_ms" in text
+    assert "on two scales" in text and "names no best run" not in text
 
 
 def test_what_is_either_is_said_together_and_shown(runs: Runs) -> None:

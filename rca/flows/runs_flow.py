@@ -226,7 +226,7 @@ def write_answer(
             lines.append(f"No finished run{where} has a value for {field}.")
         else:
             lines.append(f"There is no run{where}, among your {_count(len(runs.runs))}.")
-    elif query.kind == "best" and measure:
+    elif query.kind == "best" and found.best:
         of = f"of {_count(len(rows))}{where}" if len(rows) > 1 else f"the only run{where}"
         if len(found.best) == 1:  # cited at the value: the app marks what a citation follows
             [best] = found.best
@@ -240,7 +240,7 @@ def write_answer(
         else:
             names = _listed([name(run) for run in found.best[:_MOST_ROWS]])
             lines.append(f"{names} have the {end} {field}, {of}: **{value(found.best[0])}**.")
-    elif query.kind == "average" and measure:
+    elif query.kind == "average" and not found.has_no_order:
         if len(rows) == 1:
             lines.append(
                 f"Only 1 {'finished ' if found.unfinished else ''}run{where} has a value for {field}, so there is no average: "
@@ -273,7 +273,7 @@ def write_answer(
         lines.append(f"{name(rows[0])}{where}: {said}.")
     elif len(rows) == 1:
         lines.append(f"{name(rows[0])}{where}:")
-    elif measure and query.order:
+    elif measure and query.order and not found.has_no_order:
         lines.append(f"{_count(len(rows))}{where}, {end} {field} first:")
     else:
         lines.append(f"{_count(len(rows))}{where}:")
@@ -328,7 +328,13 @@ def write_answer(
         lines.insert(
             0,
             f"The values of {_safe(scales.field)} seem to be on two scales: {small} against "
-            f"{large}. RCA takes them as they are written, so what follows may be wrong.",
+            f"{large}. "
+            + (
+                "RCA does not convert them, so RCA names no best run, average or difference: "
+                "these are the values as they are written."
+                if measure and found.is_mixed(scales.field)
+                else "RCA takes them as they are written, so what follows may be wrong."
+            ),
         )
     if query.left_out:
         said = _listed([f"“{_safe(text)}”" for text in query.left_out])

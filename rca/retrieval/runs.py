@@ -159,6 +159,16 @@ class Comparison(BaseModel):
     unknown: list[Run] = Field(default_factory=list)  # left out: no value for a condition
     scales: list[Scales] = Field(default_factory=list)
 
+    def is_mixed(self, field: str) -> bool:
+        """Whether the runs are ranked or left out by a value that is on two scales."""
+        decides = {self.query.measure, *(c.field for c in self.query.where)}
+        return field in decides and any(scales.field == field for scales in self.scales)
+
+    @property
+    def has_no_order(self) -> bool:
+        """No run is the best, and there is no average: that would mix two scales."""
+        return bool(self.query.measure) and any(self.is_mixed(one.field) for one in self.scales)
+
 
 def state_of(value: Any) -> State:
     """ "FAILED: OOM" and "timeout" are failed too; "0 errors" says nothing of it."""
@@ -555,19 +565,19 @@ class Runs:
 
         found.without = [run for run in chosen if place(run) is None]
         rows = [run for run in chosen if place(run) is not None]
-        if query.order or query.kind in ("best", "compare"):
+        if (query.order or query.kind in ("best", "compare")) and not found.has_no_order:
             rows.sort(key=place, reverse=query.order != "lowest")
         found.rows = rows
         if not rows:
             return found
-        if query.kind == "best":
+        if query.kind == "best" and not found.has_no_order:
             found.best = [run for run in rows if place(run) == place(rows[0])]
         if not is_date:
             values = [run.values[measure] for run in rows]
             numbers = [run.number(measure) for run in rows]
-            if query.kind == "average":
+            if query.kind == "average" and not found.has_no_order:
                 found.average = _written(sum(numbers) / len(numbers), values)
-            if query.kind == "compare" and len(rows) == 2:
+            if query.kind == "compare" and len(rows) == 2 and not found.has_no_order:
                 found.apart = _written(abs(numbers[0] - numbers[1]), values)
             if len(rows) > 1:
                 found.differ = self._differences(rows)

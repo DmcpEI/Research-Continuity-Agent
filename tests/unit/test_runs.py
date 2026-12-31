@@ -25,8 +25,8 @@ def make_runs(*files: dict, size: int = 10**9) -> Runs:
     return Runs(stored, overlap=40)
 
 
-def run(name: str, score: object = None, **more: object) -> dict:
-    metrics = {} if score is None else {"metrics": {"score": score}}
+def run(name: str, score: object = None, of: str = "score", **more: object) -> dict:
+    metrics = {} if score is None else {"metrics": {of: score}}
     return {"name": name, "status": "complete", **metrics, **more}
 
 
@@ -495,13 +495,15 @@ def test_more_is_better_for(name: str) -> None:
 
 
 def test_comparisons_equal_a_second_calculation() -> None:
-    """300 random sets of runs, worked out again with Decimal from the files' own text."""
+    """300 random sets of runs, worked out again with Decimal from the files' own text. Of a
+    reward, which can be 0.4 and 9: as a score those are two scales, and have no best."""
     chance = random.Random(68)
     for _ in range(300):
         files = [
             run(
                 f"Run {number}",
                 chance.choice([None, round(chance.random(), 3), chance.randint(0, 9)]),
+                "reward",
                 split=chance.choice(["a", "b"]),
                 status=chance.choice(["complete", "complete", "failed"]),
             )
@@ -510,17 +512,17 @@ def test_comparisons_equal_a_second_calculation() -> None:
         runs, order = make_runs(*files), chance.choice(["highest", "lowest"])
         where = [Condition(field="split", value="a")] if chance.random() < 0.5 else []
         good = {
-            data["name"]: Decimal(json.dumps(data["metrics"]["score"]))
+            data["name"]: Decimal(json.dumps(data["metrics"]["reward"]))
             for data in files
             if data["status"] == "complete" and "metrics" in data
             if not where or data["split"] == "a"
         }
-        found = runs.compare(RunQuery(kind="best", measure="score", order=order, where=where))
+        found = runs.compare(RunQuery(kind="best", measure="reward", order=order, where=where))
         end = (max if order == "highest" else min)(good.values(), default=None)
         assert set(names(found.best)) == {name for name, score in good.items() if score == end}
         values = [good[name] for name in names(found.rows)]
         assert values == sorted(good.values(), reverse=order == "highest")
-        average = runs.compare(RunQuery(kind="average", measure="score", where=where)).average
+        average = runs.compare(RunQuery(kind="average", measure="reward", where=where)).average
         if good:
             assert abs(Decimal(average) - sum(good.values()) / len(good)) <= Decimal("0.05")
         else:
