@@ -162,6 +162,12 @@ describe('The page of a paper (step 66)', () => {
     expect(within(screen.getByRole('row', { name: /^Bags/ })).getByRole('cell', { name: 'Reading' })).toBeInTheDocument();
   });
 
+  it('shows no other reading status when the names could not be loaded', async () => {
+    openApp(AT, { work: { ...NOTHING, reading_status: 'a1b2' }, on: { 'GET /api/labels': () => json({ detail: 'Busy.' }, 500) } });
+    const status = await screen.findByRole('combobox', { name: 'Reading status' });
+    await waitFor(() => expect(status).toHaveValue('a1b2'));
+  });
+
   it('puts the reading status back when it could not be saved, and says why', async () => {
     const { user } = openApp(AT, {
       work: { ...NOTHING, reading_status: 'to_read' },

@@ -30,7 +30,9 @@ const COLOURS: LabelColour[] = ['orange', 'purple', 'green', 'pink', 'teal', 'in
 /** Where a list can be changed. */
 export const toLabels = (of: LabelList) => `/settings?list=${of}`;
 
-type Change = { said: string; send: () => Promise<unknown> };
+/** `isMove`: its place is counted from the list as shown. `focus`: what has the focus afterwards, when the button
+ * pressed moves or goes; '' is the list. */
+type Change = { said: string; send: () => Promise<unknown>; isMove?: boolean; focus?: string };
 
 /** The user's names for categories and statuses: one list at a time, each change saved at once. */
 export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
@@ -40,13 +42,15 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [said, setSaid] = useState('');
+  const [problem, setProblem] = useState('');
+  const isMoving = useRef(false);
   // A row that moves or goes takes the focus with it: it is given back when the list has changed.
   const focusNext = useRef<string | null>(null);
 
   const { search, key } = useLocation();
   useEffect(() => {
     const asked = new URLSearchParams(search).get('list');
-    if (isOpen && asked && asked in LISTS) {
+    if (isOpen && asked && Object.keys(LISTS).includes(asked)) {
       setOf(asked as LabelList);
       heading.current?.scrollIntoView?.({ block: 'start' });
       heading.current?.focus({ preventScroll: true });
@@ -56,15 +60,39 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
   const change = useMutation({
     scope: { id: 'labels' }, // one after the other: the last choice is the one kept
     mutationFn: ({ send }: Change) => send(),
-    onMutate: () => setSaid(''),
-    onSuccess: (_reply, { said: done }) => setSaid(done),
-    onError: () => (focusNext.current = null),
+    onMutate: () => {
+      setSaid('');
+      setProblem('');
+    },
+    onSuccess: (_reply, { said: done, focus }) => {
+      setSaid(done);
+      focusNext.current = focus ?? null;
+    },
+    onError: (error) => setProblem(errorText(error)), // kept here: the next one in the queue has its own result
     onSettled: () => {
       // What has a name shows it, or got another one.
       ['notebook', 'highlights', 'sources', 'paper-work'].forEach((name) => void queryClient.invalidateQueries({ queryKey: [name] }));
       return queryClient.invalidateQueries({ queryKey: LABELS_KEY });
     },
   });
+
+  /** Whether it was saved; when it was not, that is said under the list. */
+  const save = (next: Change) =>
+    change.mutateAsync(next).then(
+      () => true,
+      () => false,
+    );
+  const saveRow = async (next: Change) => {
+    if (next.isMove && isMoving.current) {
+      return false;
+    }
+    isMoving.current ||= Boolean(next.isMove);
+    const isSaved = await save(next);
+    if (next.isMove) {
+      isMoving.current = false;
+    }
+    return isSaved;
+  };
 
   const rows = data?.[of];
   useEffect(() => {
@@ -89,7 +117,7 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
             onClick={() => {
               setOf(name);
               setSaid('');
-              change.reset();
+              setProblem(''); // a name that is being saved because its field was left can still be refused
             }}
             type="button"
           >
@@ -104,25 +132,20 @@ export function LabelsEditor({ isOpen }: { isOpen: boolean }) {
             {rows.map((label, index) => (
               <LabelRow
                 index={index}
-                key={label.id}
+                key={`${of}/${label.id}`} // the lists of questions, ideas and decisions share IDs
                 label={label}
                 of={of}
-                onChange={(next, focus) => {
-                  if (!change.isPending) {
-                    focusNext.current = focus ?? null;
-                    change.mutate(next);
-                  }
-                }}
+                onChange={saveRow}
                 rows={rows}
               />
             ))}
           </ul>
-          <AddLabel key={of} of={of} onAdd={(next) => change.mutateAsync(next)} rows={rows} />
+          <AddLabel key={of} of={of} onAdd={save} rows={rows} />
           <p className="label-state">
             <span role="status">{said}</span>
-            {change.isError ? (
+            {problem ? (
               <span className="is-problem" role="alert">
-                {`Not saved: ${errorText(change.error)}`}
+                {`Not saved: ${problem}`}
               </span>
             ) : null}
           </p>
@@ -146,34 +169,40 @@ type LabelRowProps = {
   label: ApiLabel;
   rows: ApiLabel[];
   index: number;
-  /** `focus`: what has the focus afterwards, when the button pressed moves or goes; '' is the list. */
-  onChange: (change: Change, focus?: string) => void;
+  onChange: (change: Change) => Promise<boolean>;
 };
 
 function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
   const { id, name, used, colour, means } = label;
   const [text, setText] = useState<string | null>(null); // null: nothing typed
+  const sent = useRef<string | null>(null); // Enter sends it, and then leaving the field would again
   const [opened, setOpened] = useState<'colour' | 'remove' | null>(null);
   const [to, setTo] = useState('');
   const others = rows.filter((other) => other.id !== id);
   const { one, used: inUse } = LISTS[of];
 
-  const rename = () => {
+  const rename = async () => {
     const typed = text?.trim();
-    setText(null);
-    if (typed && typed !== name) {
-      onChange({ said: `Renamed to “${typed}”.`, send: () => changeLabel(of, id, { name: typed }) });
+    if (!typed || typed === name) {
+      setText(null);
+    } else if (typed !== sent.current) {
+      sent.current = typed;
+      const isSaved = await onChange({ said: `Renamed to “${typed}”.`, send: () => changeLabel(of, id, { name: typed }) });
+      sent.current = null;
+      if (isSaved) {
+        setText((now) => (now?.trim() === typed ? null : now)); // a refused name stays, to be corrected
+      }
     }
   };
   const move = (by: 1 | -1) => {
     const place = index + by;
     if (place >= 0 && place < rows.length) {
       const focus = `[data-label="${id}"] [data-move="${by}"]`;
-      onChange({ said: `“${name}” is ${place + 1} of ${rows.length} now.`, send: () => changeLabel(of, id, { place }) }, focus);
+      void onChange({ said: `“${name}” is ${place + 1} of ${rows.length} now.`, send: () => changeLabel(of, id, { place }), isMove: true, focus });
     }
   };
   const remove = (instead?: string) =>
-    onChange({ said: `“${name}” removed.`, send: () => removeLabel(of, id, instead) }, '');
+    void onChange({ said: `“${name}” removed.`, send: () => removeLabel(of, id, instead), focus: '' });
 
   return (
     <li data-label={id}>
@@ -193,11 +222,11 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
         <input
           aria-label={`Name of the ${one} ${name}`}
           maxLength={40}
-          onBlur={rename}
+          onBlur={() => void rename()}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              rename();
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              void rename();
             } else if (event.key === 'Escape') {
               setText(null);
             }
@@ -238,7 +267,7 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
               aria-pressed={next === colour}
               className="text-button"
               key={next}
-              onClick={() => next !== colour && onChange({ said: `“${name}” is ${next} now.`, send: () => changeLabel(of, id, { colour: next }) })}
+              onClick={() => next !== colour && void onChange({ said: `“${name}” is ${next} now.`, send: () => changeLabel(of, id, { colour: next }) })}
               type="button"
             >
               <span className={`highlight-dot is-${next}`} />
@@ -278,24 +307,26 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
 
 const NONE = 'none'; // no ID: those of the user are 32 characters
 
-function AddLabel({ of, rows, onAdd }: { of: LabelList; rows: ApiLabel[]; onAdd: (change: Change) => Promise<unknown> }) {
+function AddLabel({ of, rows, onAdd }: { of: LabelList; rows: ApiLabel[]; onAdd: (change: Change) => Promise<boolean> }) {
   const [name, setName] = useState('');
   const [means, setMeans] = useState<EntryStatus>('open');
+  const isAdding = useRef(false);
   const { one } = LISTS[of];
-  const add = (event: FormEvent) => {
+  const add = async (event: FormEvent) => {
     event.preventDefault();
     const typed = name.trim();
     const free = COLOURS.find((colour) => rows.every((row) => row.colour !== colour)) ?? COLOURS[rows.length % COLOURS.length];
     const more = of === 'highlight' ? { colour: free } : of === 'reading' ? {} : { means };
-    if (typed) {
-      onAdd({ said: `“${typed}” added.`, send: () => addLabel(of, { name: typed, ...more }) }).then(
-        () => setName(''),
-        () => undefined, // said under the list; what was typed stays
-      );
+    if (typed && !isAdding.current) {
+      isAdding.current = true;
+      if (await onAdd({ said: `“${typed}” added.`, send: () => addLabel(of, { name: typed, ...more }) })) {
+        setName('');
+      }
+      isAdding.current = false;
     }
   };
   return (
-    <form className="label-add" onSubmit={add}>
+    <form className="label-add" onSubmit={(event) => void add(event)}>
       <input aria-label={`New ${one}`} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={`New ${one}`} value={name} />
       {of === 'highlight' || of === 'reading' ? null : (
         <label className="library-find">

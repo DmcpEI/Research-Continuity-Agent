@@ -113,6 +113,7 @@ class GraphStore:
                     if "duplicate column" not in str(exc):  # another process added it just now
                         raise
             labels.add_defaults(connection)
+            labels.repair(connection)
             # The triggers keep the index current on every write, so a full rebuild (6.8 s at
             # 2,492 papers) is only needed when the table or a trigger was missing, or the index
             # no longer holds exactly the nodes' rowids (damaged, or restored from a dump).

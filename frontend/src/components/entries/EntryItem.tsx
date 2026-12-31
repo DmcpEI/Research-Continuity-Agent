@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ApiLinked, type ApiOffer, changeEntry, changeLinks, errorText, removeEntry, turnDownOffer } from '../../api/client';
 import { refreshAfter } from '../../hooks/useSavedAnswers';
 import { useChatLinks } from '../../hooks/useChatLinks';
-import { useLabels } from '../../hooks/useLabels';
+import { labelOf, useLabels } from '../../hooks/useLabels';
 import { useSources } from '../../hooks/useSources';
 import { displayTitle } from '../chat/suggestions';
 import { Icon } from '../Icon';
@@ -157,6 +157,8 @@ function Opened({ entry, onEdit, onExport, onOpenLinked }: Pick<EntryItemProps, 
               onChange={(event) => setStatus.mutate(event.target.value)}
               value={setStatus.isPending ? setStatus.variables : (label ?? status)}
             >
+              {/* Its own, when the list is not loaded: else another would be shown as chosen. */}
+              {labelOf(labels, kind, label ?? status) ? null : <option value={label ?? status}>{statusName(labels, entry)}</option>}
               {labels[kind].map(({ id: value, name }) => (
                 <option key={value} value={value}>
                   {name}

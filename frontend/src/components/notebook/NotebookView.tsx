@@ -275,9 +275,9 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
                 }}
                 options={[
                   ...STATUS_OPTIONS,
-                  // By name where more than one counts as the same: else it is the option above.
+                  // By name where more than one counts as the same, or when chosen before: else it is the option above.
                   ...(listOf ? labels[listOf] : [])
-                    .filter(({ means }, _, all) => all.filter((other) => other.means === means).length > 1)
+                    .filter(({ id, means }, _, all) => id === label?.id || all.filter((other) => other.means === means).length > 1)
                     .map(({ id, name }): [string, string] => [OF + id, name]),
                 ]}
                 value={label ? OF + label.id : filters.status}

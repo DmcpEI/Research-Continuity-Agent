@@ -504,14 +504,17 @@ class NotebookStore:
             row = connection.execute("SELECT id FROM entries WHERE origin = ?", (where,)).fetchone()
             if row:
                 return f"entry:{row['id']}"
-            label = status_of(connection, kind, status, status)
+            kept = connection.execute(
+                f"SELECT {ENTRY_LABEL}, status FROM entries WHERE id = ? AND kind <> 'answer'",
+                (own,),
+            ).fetchone()
+            # The status it was given meanwhile stays; of another kind, the one that means the same.
+            label = status_of(connection, kind, *(kept or (status, status)))
             connection.execute(
                 "INSERT INTO entries (id, kind, title, text, body, created_at, status, label, "
                 "updated_at, origin) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, ?) ON CONFLICT (id) DO "
                 "UPDATE SET "
-                # Another kind has other statuses; else the one it was given meanwhile stays.
-                "status = CASE WHEN kind = excluded.kind THEN status ELSE excluded.status END, "
-                "label = CASE WHEN kind = excluded.kind THEN label ELSE excluded.label END, "
+                "status = excluded.status, label = excluded.label, "
                 "kind = excluded.kind, title = excluded.title, text = excluded.text, "
                 "updated_at = excluded.updated_at WHERE kind <> 'answer'",
                 (

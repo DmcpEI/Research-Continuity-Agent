@@ -12,7 +12,7 @@ import { UseIn } from '../entries/UseIn';
 import { useChatLinks } from '../../hooks/useChatLinks';
 import { useIsWide } from '../../hooks/useIsWide';
 import { Icon } from '../Icon';
-import { LABELS_KEY, useLabels } from '../../hooks/useLabels';
+import { labelOf, LABELS_KEY, useLabels } from '../../hooks/useLabels';
 import { sourceTitle } from '../library/SourceRow';
 import type { OpenPassage } from '../viewer/openPassage';
 import { SourcePanel } from '../viewer/SourcePanel';
@@ -134,6 +134,7 @@ function OpenPaper({ paper, onBack, onAddFiles }: { paper: ApiSourceSummary; onB
                     value={status ?? ''}
                   >
                     <option value="">None</option>
+                    {status && !labelOf(labels, 'reading', status) ? <option value={status}>…</option> : null}
                     {labels.reading.map(({ id: value, name }) => (
                       <option key={value} value={value}>
                         {name}

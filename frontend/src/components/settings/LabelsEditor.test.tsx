@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApiLabel, ApiLabels } from '../../api/client';
@@ -171,6 +171,81 @@ describe('Categories and statuses (step 66a-3)', () => {
     await user.dblClick(button('Move Important down'));
     expect(calls).toHaveLength(1);
     answer(json({}));
+  });
+
+  it('drops no name that is written while another change is being saved', async () => {
+    const { calls, names, refuse, user } = open();
+    const method = await field('Method');
+    let answer: () => void = () => undefined;
+    refuse.with = () => new Promise<Response>((resolve) => (answer = () => resolve(json({}))));
+    await user.type(method, ' used{Enter}');
+    await user.type(await field('Result'), ' found');
+    await user.click(button('Remove Limitation')); // which leaves the field
+    expect(names()).toEqual(['Important', 'Method used', 'Result found', 'Limitation']); // not back to the old ones
+    refuse.with = undefined;
+    answer();
+    await waitFor(() => expect(names()).toEqual(['Important', 'Method', 'Result found']));
+    expect(calls.map(([call]) => call)).toEqual([
+      'PATCH /api/labels/highlight/method', // once, though the field was left after Enter
+      'PATCH /api/labels/highlight/result',
+      'DELETE /api/labels/highlight/limitation',
+    ]);
+  });
+
+  it('keeps a refused name in its field, and says so when another list is open by then', async () => {
+    const { refuse, user } = open();
+    refuse.with = () => json({ detail: 'There is one with the name “Result” already.' }, 422);
+    const method = await field('Method');
+    await user.clear(method);
+    await user.type(method, 'Result{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: There is one with the name “Result” already.');
+    expect(method).toHaveValue('Result');
+    await user.type(method, 's');
+    await user.click(button('Ideas')); // the field is left, so it is sent
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved');
+  });
+
+  it('forgets in another list what was about to be removed in this one', async () => {
+    const { user } = open('/settings?list=question', (labels) => {
+      labels.question[2].used = 2;
+      labels.idea[2].used = 3; // the same ID
+    });
+    await field('Answered', 'status');
+    await user.click(button('Remove Dropped'));
+    await user.selectOptions(screen.getByRole('combobox', { name: /Move them to/ }), 'Answered');
+    await user.click(button('Ideas'));
+    expect(await field('Worked', 'status')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Move them to/ })).not.toBeInTheDocument();
+  });
+
+  it('opens on the first list when the address names none', async () => {
+    open('/settings?list=constructor');
+    expect(await field('Method')).toBeInTheDocument();
+  });
+
+  it('adds one once, however often Enter is pressed', async () => {
+    const { calls, refuse, user } = open();
+    await field('Method');
+    let answer: () => void = () => undefined;
+    refuse.with = () => new Promise<Response>((resolve) => (answer = () => resolve(json({}))));
+    const typed = screen.getByRole('textbox', { name: 'New category' });
+    await user.type(typed, 'To cite{Enter}{Enter}');
+    answer();
+    await waitFor(() => expect(typed).toHaveValue(''));
+    await user.type(typed, 'Next{Enter}'); // the first is done
+    expect(calls.map(([, body]) => (body as { name: string }).name)).toEqual(['To cite', 'Next']);
+    answer();
+  });
+
+  it('waits for the end of a word that is being composed', async () => {
+    const { calls } = open();
+    const method = await field('Method');
+    fireEvent.change(method, { target: { value: 'ほう' } });
+    fireEvent.keyDown(method, { key: 'Enter', isComposing: true });
+    fireEvent.change(method, { target: { value: '方法' } });
+    fireEvent.keyDown(method, { key: 'Enter' });
+    expect(await field('方法')).toBeInTheDocument();
+    expect(calls.map(([, body]) => body)).toEqual([{ name: '方法' }]);
   });
 });
 

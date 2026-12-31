@@ -285,6 +285,12 @@ describe('Questions, ideas and decisions (step 72b)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Bags' })).toBeInTheDocument();
   });
 
+  it('shows no other status when it does not know the one an entry has', async () => {
+    const { user } = openApp([entry('d1', { title: 'Use 512 px', status: 'dropped', label: 'a1b2' })]);
+    await user.click(await book().findByRole('button', { name: /Decision.*Use 512 px/ }));
+    expect(book().getByRole('combobox', { name: 'Status' })).toHaveDisplayValue('Dropped');
+  });
+
   it('changes the status in the words of its kind, and removes only after a yes', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { sent, user } = openApp([entry('i1', { kind: 'idea', title: 'Try rubber' })]);

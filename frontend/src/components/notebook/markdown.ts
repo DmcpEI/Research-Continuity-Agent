@@ -134,7 +134,7 @@ ${fence}`;
 /** Everything given, as one Markdown file: what was decided and asked, by paper, then the answers. `texts`: of notes that were
  * added as files, by their source, because the list has only a part of each; and of experiments to give in full. */
 export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, string>, about: string, labels = DEFAULT_LABELS): string {
-  const parts = ['# Research notebook', about];
+  const parts = ['# Research notebook', asWords(about)];
   const papers = new Map<string, ApiNotebookItem[]>();
   for (const [kind, heading] of ENTRY_PARTS) {
     const own = items.filter(isEntry).filter((item) => item.kind === kind);

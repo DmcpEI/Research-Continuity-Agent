@@ -180,6 +180,17 @@ def test_what_is_no_name_is_refused(library, of, body) -> None:  # noqa: F811
 def test_names_are_kept_as_written_and_limited(library) -> None:  # noqa: F811
     added(library, "À citer 📌 <b>&\x00")
     assert names(library)[-1] == "À citer 📌 <b>&"
+    # Nothing in it that cannot be seen; the joiner of an emoji stays, and か is not が.
+    for typed, kept in (
+        ("\x00 Met\u200bhods", "Methods"),
+        ("\u202e\ufeffCheck", "Check"),
+        ("👩\u200d🔬 lab", "👩\u200d🔬 lab"),
+        ("か", "か"),
+        ("が", "が"),
+    ):
+        added(library, typed)
+        assert names(library)[-1] == kept
+    assert add(library, "\u200bmethod\u200b").status_code == 422
     added(library, "x" * 40)
     half = '{"name": "\\ud83d half", "colour": "teal"}'  # of an emoji, which could not be sent back
     assert library.client.post("/labels/highlight", content=half, headers=JSON).status_code == 200
@@ -286,6 +297,39 @@ def test_sent_again_an_entry_keeps_the_status_it_got(library, book) -> None:  # 
     assert book(item=entry)["items"][0]["label"] == waiting
     keep(library, "question", "Other words?", id="entry-00000001")  # which has no "Waiting"
     assert book(item=entry)["items"][0]["label"] == "open"
+    change(library, entry, status="done")
+    keep(library, "idea", "Other words", id="entry-00000001")  # as what it means
+    (item,) = book(item=entry)["items"]
+    assert (item["kind"], item["status"], item["label"]) == ("idea", "done", "done")
+
+
+def test_what_an_earlier_version_wrote_is_put_right(library, book) -> None:  # noqa: F811
+    """It knows its own names only, and not the label of an entry."""
+    paper = library.add("boxbot.pdf", LONGER)
+    marked = mark(library, paper, kind="result").json()["id"]
+    read_as(library, paper, "reading")
+    waiting = added(library, "Waiting", "decision", means="open")
+    final = added(library, "Final", "decision", means="done")
+    decision = keep(library, status=waiting)
+    question = keep(library, "question", "Why?", status="dropped")
+    for of, label, to in (
+        ("highlight", "method", None),
+        ("highlight", "important", None),
+        ("reading", "read", None),
+        ("decision", "done", final),
+    ):
+        assert remove(library, label, of, **({"to": to} if to else {})).status_code == 200
+    with sqlite3.connect(library.settings.graph_db_path) as db:
+        db.execute("UPDATE highlights SET kind = 'method'")
+        db.execute("UPDATE paper_work SET reading_status = 'read'")
+        db.execute("UPDATE entries SET status = 'done' WHERE kind = 'decision'")
+    GraphStore(library.settings.graph_db_path)
+    assert names(library) == ["Method", "Result", "Limitation"]  # not the other that was removed
+    assert [one["kind"] for one in listed(library, paper) if one["id"] == marked] == ["method"]
+    assert {one["id"]: one["used"] for one in labels(library, "reading")}["read"] == 1
+    (item,) = book(item=decision)["items"]
+    assert (item["status"], item["label"]) == ("done", final)
+    assert book(item=question)["items"][0]["label"] == "dropped"
 
 
 def test_a_library_of_before_opens_with_all_it_had(library, book) -> None:  # noqa: F811

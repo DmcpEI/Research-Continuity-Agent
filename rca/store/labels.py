@@ -3,6 +3,7 @@ statuses of questions, ideas and decisions (step 66a-3)."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import unicodedata
 from collections.abc import Callable
@@ -38,6 +39,11 @@ DEFAULTS = (
 )
 # Of an entry from before they had one: then it is RCA's own, whose ids are the meanings.
 ENTRY_LABEL = "coalesce(nullif(label, ''), status)"
+# Control characters but the white space, and those without width or that turn the direction round;
+# not the joiners, which emoji and some scripts need.
+_UNSEEN = re.compile(
+    "[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]"
+)
 _DEFAULT_NAMES = {(of, own): name for of, own, name, _, _ in DEFAULTS}
 
 
@@ -66,6 +72,26 @@ def add_defaults(connection: sqlite3.Connection) -> None:
     )
 
 
+def repair(connection: sqlite3.Connection) -> None:
+    """An earlier version of RCA knows only its own names: it can put a removed one on a paper or a
+    highlight, and change what an entry's status means without its label. A removed one that is in
+    use comes back; an entry gets the first status that means what it says. No lock when all is
+    well."""
+    in_use = (
+        "is_removed AND (list = 'highlight' AND id IN (SELECT kind FROM highlights) "
+        "OR list = 'reading' AND id IN (SELECT reading_status FROM paper_work))"
+    )
+    if connection.execute(f"SELECT 1 FROM labels WHERE {in_use} LIMIT 1").fetchone():
+        connection.execute(f"UPDATE labels SET is_removed = 0 WHERE {in_use}")
+    fits = "FROM labels WHERE list = entries.kind AND means = entries.status AND NOT is_removed"
+    wrong = f"kind <> 'answer' AND {ENTRY_LABEL} NOT IN (SELECT id {fits})"
+    if connection.execute(f"SELECT 1 FROM entries WHERE {wrong} LIMIT 1").fetchone():
+        connection.execute(
+            "UPDATE entries SET label = "
+            f"coalesce((SELECT id {fits} ORDER BY place, rowid LIMIT 1), '') WHERE {wrong}"
+        )
+
+
 def own_name(of: str, label_id: str, name: str | None) -> str | None:
     """The name when it is the user's: None for one that RCA came with and nobody renamed."""
     return None if name in (None, _DEFAULT_NAMES.get((of, label_id))) else name
@@ -73,11 +99,12 @@ def own_name(of: str, label_id: str, name: str | None) -> str | None:
 
 def _folded(name: str) -> str:
     plain = unicodedata.normalize("NFKD", name)
-    return "".join(c for c in plain if not unicodedata.combining(c)).casefold()
+    # From 200 on they are accents; those below make another letter, as the one of Japanese "ga".
+    return "".join(c for c in plain if unicodedata.combining(c) < 200).casefold()
 
 
 def _clean(name: str) -> str:
-    name = "".join(c for c in " ".join(name.split()) if unicodedata.category(c) != "Cc")
+    name = " ".join(_UNSEEN.sub("", name).split())
     if all(unicodedata.category(c)[0] in "CZ" for c in name):  # nothing that can be seen
         raise LabelError("Give it a name.")
     if len(name) > NAME_LENGTH:
