@@ -71,14 +71,15 @@ function openApp(path = '/library', held: Record<string, string> = {}) {
       return json({});
     }),
   );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { server, user: userEvent.setup(), ...view };
+  return { client, server, user: userEvent.setup(), ...view };
 }
 const body = () => screen.getByRole('textbox', { name: 'Text of the note' });
 const title = () => screen.getByRole('textbox', { name: 'Title' });
@@ -243,6 +244,67 @@ describe('A note written in RCA (step 72d)', () => {
     expect(confirm.mock.lastCall?.[0]).toMatch(/no other copy/);
     await user.click(screen.getByRole('button', { name: 'Remove “Log”' }));
     expect(confirm.mock.lastCall?.[0]).toMatch(/with what you changed in it here; your own file stays/);
+  });
+
+  it('opens with its text long after it was written', async () => {
+    const { client, server, user } = openApp();
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'New note' }));
+    await user.keyboard('Foam cups{Enter}The gripper slips.');
+    await screen.findByText('Saved', undefined, { timeout: 3000 });
+    ids.push(...server.texts.keys());
+    await user.click(page().getByRole('button', { name: 'Library' }));
+    client.removeQueries({ queryKey: ['note-text'] }); // as five minutes after the page was left
+    await user.click(await screen.findByRole('button', { name: 'Foam cups' }));
+    expect(await screen.findByText('The gripper slips.')).toBeInTheDocument();
+  });
+
+  it('keeps a heading that is typed in the text where it is typed', async () => {
+    const { server, user } = openApp();
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'New note' }));
+    await user.click(body());
+    await user.keyboard('# Hello');
+    expect([title(), body()].map((field) => (field as HTMLInputElement).value)).toEqual(['', '# Hello']);
+    fireEvent.blur(body());
+    await waitFor(() => expect([...server.texts.values()]).toEqual(['\n# Hello']));
+    ids.push(...server.texts.keys());
+  });
+
+  it('that never reached the server is named by its title in the Library', async () => {
+    const { server, user } = openApp();
+    server.isDown = true;
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'New note' }));
+    await user.keyboard('Foam cups');
+    await user.click(page().getByRole('button', { name: 'Library' }));
+    expect(await screen.findByText(/Your note “Foam cups” is not saved/)).toBeInTheDocument();
+    server.isDown = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(server.texts.size).toBe(1));
+    ids.push(...server.texts.keys());
+  });
+
+  it('goes back to a version after another window saved, once that is on the page', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\nNow.' });
+    server.versions.push({ id: 1, of: LOG, text: '# Log\n\nBefore.' });
+    await user.click(await screen.findByRole('button', { name: /14 characters/ }));
+    const back = await screen.findByRole('button', { name: 'Go back to this version' });
+    server.texts.set(LOG, '# Log\n\nFrom elsewhere.');
+    await user.click(back);
+    expect(await screen.findByText(/Not changed: This note was changed in another window/)).toBeInTheDocument();
+    expect(await screen.findByText('From elsewhere.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Go back to this version' }));
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\nBefore.'));
+    expect(server.versions.map(({ text }) => text)).toContain('# Log\n\nFrom elsewhere.');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Log' })).toHaveFocus());
+  });
+
+  it('gives the focus back when no template is saved after all', async () => {
+    const { user } = openApp(openLog, { [LOG]: '# Log\n\nNow.' });
+    await user.click(await screen.findByRole('button', { name: 'Save as a template' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Save as a template' })).toHaveFocus();
   });
 
   it('that is not there says so', async () => {

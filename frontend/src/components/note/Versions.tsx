@@ -75,6 +75,8 @@ function OpenVersion({ id, version, onRestored }: { id: string; version: number;
       await keepNote(queryClient, id, text, now, true);
     },
     onSuccess: onRestored,
+    // Changed in another window: that text comes on the page, and can be gone back from.
+    onError: () => queryClient.invalidateQueries({ queryKey: noteTextKey(id) }),
   });
   if (!data) {
     return <p className="paper-empty">{error ? `Not opened: ${errorText(error)}` : 'Loading…'}</p>;

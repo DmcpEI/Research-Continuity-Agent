@@ -3227,11 +3227,14 @@ button.note-number {
 }
 
 .label-text {
+  margin-bottom: var(--s-3);
+}
+
+.label-text textarea {
   display: block;
   width: 100%;
   min-height: 10em;
   max-height: 60vh;
-  margin: 0 0 var(--s-3);
   padding: var(--s-2) var(--s-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);

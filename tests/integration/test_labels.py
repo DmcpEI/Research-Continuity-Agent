@@ -440,7 +440,12 @@ def test_templates_are_the_users(library) -> None:  # noqa: F811
     put(library, mine, "template", place=0)
     assert put(library, "method", text="x").status_code == 422
     assert put(library, mine, "template", text="x" * 20_001).status_code == 422
-    assert put(library, "meeting", "template", text="x").status_code == 422
+    assert put(library, "meeting", "template", text="x").status_code == 404
+    # Another window changed it: not replaced unseen.
+    assert put(library, mine, "template", text="b", text_before="a").status_code == 409
+    assert put(library, mine, "template", text=text, text_before="a").status_code == 200
+    assert put(library, mine, "template", text="b", text_before=text).status_code == 200
+    assert put(library, mine, "template", text=text, text_before="b").status_code == 200
     GraphStore(library.settings.graph_db_path)  # a restart
     rows = [(row["id"], row["name"], row["used"]) for row in labels(library, "template")]
     assert rows == [

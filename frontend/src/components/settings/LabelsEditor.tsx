@@ -5,6 +5,9 @@ import { addLabel, type ApiLabel, changeLabel, type EntryStatus, errorText, getL
 import { LABELS_KEY } from '../../hooks/useLabels';
 import { MEANINGS } from '../entries/entries';
 import { Icon } from '../Icon';
+import { textOfTemplate } from '../note/notes';
+import { NotesState } from '../paper/NotesState';
+import { forgetNotes, hasDraft, useNotes } from '../paper/useNotes';
 
 type ListAbout = { tab: string; one: string; about: string; used: (count: number) => string };
 
@@ -182,8 +185,8 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
   const { id, name, used, colour, means } = label;
   const [text, setText] = useState<string | null>(null); // null: nothing typed
   const sent = useRef<string | null>(null); // Enter sends it, and then leaving the field would again
-  const [opened, setOpened] = useState<'colour' | 'remove' | 'text' | null>(null);
-  const [draft, setDraft] = useState<string | null>(null); // the text of a template; null: nothing typed
+  // The text of a template that could not be saved is shown, with the reason, wherever one went meanwhile.
+  const [opened, setOpened] = useState<'colour' | 'remove' | 'text' | null>(of === 'template' && hasDraft(`template ${id}`) ? 'text' : null);
   const [to, setTo] = useState('');
   const others = rows.filter((other) => other.id !== id);
   const { one, used: inUse } = LISTS[of];
@@ -208,23 +211,11 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
       void onChange({ said: `“${name}” is ${place + 1} of ${rows.length} now.`, send: () => changeLabel(of, id, { place }), isMove: true, focus });
     }
   };
-  const saveText = () => {
-    if (draft !== null && draft !== label.text) {
-      const sentText = draft;
-      void onChange({ said: `Text of “${name}” saved.`, send: () => changeLabel(of, id, { text: sentText }) }).then(
-        (isSaved) => isSaved && setDraft((now) => (now === sentText ? null : now)),
-      );
+  const remove = async (instead?: string) => {
+    if ((await onChange({ said: `“${name}” removed.`, send: () => removeLabel(of, id, instead), focus: '' })) && of === 'template') {
+      forgetNotes(`template/${id}`);
     }
   };
-  useEffect(() => {
-    if (draft !== null && draft !== label.text) {
-      const ask = (event: BeforeUnloadEvent) => event.preventDefault(); // it is saved on leaving the field
-      window.addEventListener('beforeunload', ask);
-      return () => window.removeEventListener('beforeunload', ask);
-    }
-  }, [draft, label.text]);
-  const remove = (instead?: string) =>
-    void onChange({ said: `“${name}” removed.`, send: () => removeLabel(of, id, instead), focus: '' });
 
   return (
     <li data-label={id}>
@@ -292,7 +283,7 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
             if (used > 0) {
               setOpened(opened === 'remove' ? null : 'remove');
             } else if (of !== 'template' || window.confirm(`Remove the template “${name}”? Its text goes with it; the notes you made from it stay.`)) {
-              remove();
+              void remove();
             }
           }}
           title="Remove"
@@ -317,19 +308,7 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
           ))}
         </div>
       ) : null}
-      {opened === 'text' ? (
-        <textarea
-          aria-label={`Text of the template ${name}`}
-          autoFocus
-          className="label-text"
-          maxLength={20_000}
-          onBlur={saveText}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="# Title&#10;&#10;Text"
-          rows={8}
-          value={draft ?? label.text ?? ''}
-        />
-      ) : null}
+      {opened === 'text' ? <TemplateText id={id} name={name} /> : null}
       {opened === 'remove' && used > 0 ? (
         <div className="label-more">
           <label className="library-find">
@@ -347,7 +326,7 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
               <Icon name="down" />
             </span>
           </label>
-          <button className="chip-button" disabled={!to} onClick={() => remove(to === NONE ? '' : to)} type="button">
+          <button className="chip-button" disabled={!to} onClick={() => void remove(to === NONE ? '' : to)} type="button">
             Remove
           </button>
           <button className="chip-button" onClick={() => setOpened(null)} type="button">
@@ -356,6 +335,26 @@ function LabelRow({ of, label, rows, index, onChange }: LabelRowProps) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+function TemplateText({ id, name }: { id: string; name: string }) {
+  const notes = useNotes(textOfTemplate(useQueryClient(), id));
+  return (
+    <div className="label-text">
+      <textarea
+        aria-label={`Text of the template ${name}`}
+        autoFocus
+        maxLength={20_000}
+        onBlur={() => (notes.problem ? undefined : notes.save())}
+        onChange={(event) => notes.type(event.target.value)}
+        placeholder="# Title&#10;&#10;Text"
+        value={notes.text}
+      />
+      <div className="paper-notes-foot">
+        <NotesState {...notes} />
+      </div>
+    </div>
   );
 }
 

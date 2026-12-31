@@ -21,7 +21,7 @@ from uuid import uuid4
 from rca.api.scheduler import Scheduler
 from rca.contracts.nodes import Node, NodeKind
 from rca.extractors.note_extractor import WRITTEN_HERE, title_of
-from rca.extractors.plain_files import read_text
+from rca.extractors.plain_files import UnreadableFileError, read_text
 from rca.flows.ingest_flow import IngestFlow
 from rca.store.graph_store import GraphStore
 
@@ -32,6 +32,16 @@ _NEW_ID = re.compile(rf"src:note/({WRITTEN_HERE.pattern})")
 _KEEP_AFTER = timedelta(minutes=10)
 _MANY = 200  # letters: half of fewer than these is no loss worth a version
 _AFTER_FAILURE_S = 60.0
+
+
+def as_kept(text: str) -> str:
+    """A text as its file gives it back, or the next save would find another one there."""
+    text = text.replace("\0", "").lstrip("\ufeff")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _text_in(path: Path) -> str:
+    return as_kept(read_text(path))
 
 
 class NoteMissingError(LookupError):
@@ -59,8 +69,11 @@ class WrittenNotes:
         # Held for a look at a note and the change that follows from it; never while one is read.
         self.lock = threading.Lock()
         self._changed = threading.Condition()
-        self._due: dict[str, float] = {}  # when each note that was saved is to be read
+        # When each note that was saved is to be read, and its length: the shortest goes first when
+        # a question waits, so that one long note does not keep the others from it.
+        self._due: dict[str, tuple[float, int]] = {}
         self._is_running = False
+        self._is_reading = False
         self._is_asked = False  # a question waits for them
 
     def file_of(self, raw_path: object) -> Path | None:
@@ -96,7 +109,7 @@ class WrittenNotes:
     def text(self, source_id: str) -> dict[str, Any]:
         with self.lock:
             node, path = self._find(source_id)
-            return self._shown(node.id, path, read_text(path))
+            return self._shown(node.id, path, _text_in(path))
 
     @staticmethod
     def _shown(source_id: str, path: Path, text: str) -> dict[str, Any]:
@@ -121,7 +134,7 @@ class WrittenNotes:
                 self._store.upsert_node(node)
             else:
                 node, path = self._find(source_id)
-                now = read_text(path)
+                now = _text_in(path)
                 if now not in (before, text):
                     raise NoteChangedError(source_id)
                 if now != text:
@@ -130,7 +143,7 @@ class WrittenNotes:
                     self._write(path, text)
                     self._store.set_title(source_id, title_of(path, text))
             saved = self._shown(source_id, path, text)
-        self.read_later(source_id)
+        self.read_later(source_id, len(text))
         return saved
 
     def _is_worth_keeping(self, node: Node, now: str, text: str) -> bool:
@@ -144,6 +157,21 @@ class WrittenNotes:
         if text.strip():
             at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
             self._store.keep_note_version(source_id, text, at)
+
+    def keep_replaced(self, path: Path, by: Path) -> None:
+        """Before an added file takes the place of a note: keeps the text that goes."""
+        try:
+            text = _text_in(path)
+        except (OSError, UnreadableFileError):  # never one that was written here
+            return
+        try:
+            if text == _text_in(by):
+                return
+        except UnreadableFileError:  # it will be refused, and the note put back
+            pass
+        for source_id, raw_path, _ in self._store.note_files():
+            if raw_path == str(path):
+                self.keep_version(source_id, text, path)
 
     def _write(self, path: Path, text: str) -> None:
         self._folder.mkdir(parents=True, exist_ok=True)
@@ -166,13 +194,13 @@ class WrittenNotes:
                 continue
             try:
                 if IngestFlow._file_sha256(path) != file_sha256:
-                    self.read_later(source_id)
+                    self.read_later(source_id, path.stat().st_size)
             except OSError as exc:
                 LOGGER.warning("Could not look at %s: %s", path.name, exc)
 
-    def read_later(self, source_id: str) -> None:
+    def read_later(self, source_id: str, length: int) -> None:
         with self._changed:
-            self._due[source_id] = monotonic() + self._pause_s
+            self._due[source_id] = (monotonic() + self._pause_s, length)
             if not self._is_running:
                 threading.Thread(target=self._read_all, daemon=True).start()
                 self._is_running = True
@@ -181,9 +209,11 @@ class WrittenNotes:
     def read_now(self, wait_s: float = 3.0) -> None:
         """Before an answer: what was just written is read first, if that does not take long."""
         with self._changed:
-            if self._due:
+            if self._due or self._is_reading:
                 self._is_asked = True
-                self._due = dict.fromkeys(self._due, 0.0)
+                self._due = {
+                    source_id: (0.0, length) for source_id, (_, length) in self._due.items()
+                }
                 self._changed.notify_all()
                 self._changed.wait_for(lambda: not self._is_asked, timeout=wait_s)
 
@@ -194,13 +224,16 @@ class WrittenNotes:
                     self._is_running = self._is_asked = False
                     self._changed.notify_all()
                     return
-                source_id, due = min(self._due.items(), key=lambda item: item[1])
+                source_id, (due, length) = min(self._due.items(), key=lambda item: item[1])
                 wait_s = due - monotonic()
                 if wait_s > 0:
                     self._is_asked = False  # those left failed, or were saved since
                     self._changed.notify_all()
                     self._changed.wait(wait_s)
                     continue
+                # Taken out before it is read: a save meanwhile puts it back.
+                del self._due[source_id]
+                self._is_reading = True
                 turn = (
                     self._scheduler.between_ingests if self._is_asked else self._scheduler.ingesting
                 )
@@ -212,12 +245,9 @@ class WrittenNotes:
                 LOGGER.warning("Could not read the note %s", source_id, exc_info=True)
                 again = monotonic() + _AFTER_FAILURE_S
             with self._changed:
-                if self._due.get(source_id) != due:
-                    continue  # saved meanwhile
-                if again is None:
-                    del self._due[source_id]
-                else:
-                    self._due[source_id] = again
+                self._is_reading = False
+                if again is not None:
+                    self._due.setdefault(source_id, (again, length))
 
     def _read(self, source_id: str) -> None:
         try:

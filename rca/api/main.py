@@ -42,7 +42,13 @@ from pydantic import (
 from rca.agent.loop import AgentLoop
 from rca.api.open_questions import OpenQuestions
 from rca.api.scheduler import IngestQueueFull, Scheduler
-from rca.api.written_notes import LONGEST, NoteChangedError, NoteMissingError, WrittenNotes
+from rca.api.written_notes import (
+    LONGEST,
+    NoteChangedError,
+    NoteMissingError,
+    WrittenNotes,
+    as_kept,
+)
 from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
@@ -50,7 +56,7 @@ from rca.contracts.revisions import IngestStatus
 from rca.extractors.marks import PaperWords, Place, file_version, letters, paper_words, place_now
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
-from rca.extractors.plain_files import UnreadableFileError, read_text
+from rca.extractors.plain_files import UnreadableFileError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, SelectedText, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
@@ -78,6 +84,7 @@ from rca.store.conversations import (
 from rca.store.graph_store import GraphStore, NotesChangedError
 from rca.store.labels import (
     Colour,
+    LabelChangedError,
     LabelError,
     LabelInUseError,
     LabelList,
@@ -147,11 +154,7 @@ class PaperWorkChange(BaseModel):
 
 
 def _as_kept(value: object) -> object:
-    """A text as its file gives it back, or the next save would find another one there."""
-    if not isinstance(value, str):
-        return value
-    text = _whole_characters(value).replace("\0", "").lstrip("\ufeff")
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    return as_kept(_whole_characters(value)) if isinstance(value, str) else value
 
 
 class NoteText(BaseModel):
@@ -213,9 +216,11 @@ class LabelChange(BaseModel):
     colour: Colour | None = None
     place: int | None = Field(default=None, ge=0, le=1000)
     text: str | None = Field(default=None, max_length=1_000_000)
+    # What the text was when typing began. Another one is not replaced.
+    text_before: str | None = Field(default=None, max_length=1_000_000)
 
     _whole = field_validator("name", mode="before")(_whole_characters)
-    _kept = field_validator("text", mode="before")(_as_kept)
+    _kept = field_validator("text", "text_before", mode="before")(_as_kept)
 
 
 class SummaryRequest(BaseModel):
@@ -403,14 +408,22 @@ class ModelSelectionRequest(BaseModel):
 def _follow_uploads(store: GraphStore, upload_dir: Path) -> None:
     """A library put back in another folder (a new computer) names its uploads where they were:
     point each at the file of its name here, if that is the file that was read."""
-    for source_id, path, file_sha256 in store.list_files():
+    notes = store.note_files()  # those that were never read too: they have no revision
+    is_note = {source_id for source_id, _, _ in notes}
+    for source_id, path, file_sha256 in [*store.list_files(), *notes]:
+        if not path:
+            continue
         stored, here = Path(path), upload_dir / Path(path).name
         if stored.parent.parts[-2:] != (".rca", "uploads") or stored.parent == upload_dir:
             continue
         try:
             # By its bytes: another paper's file can have the name, and would go when this one is
             # removed. A paper read before these were kept is listed without its PDF instead.
-            if file_sha256 and here.is_file() and IngestFlow._file_sha256(here) == file_sha256:
+            # The name of a note is its own, and its file can have been changed since (step 72d).
+            if here.is_file() and (
+                source_id in is_note
+                or (file_sha256 and IngestFlow._file_sha256(here) == file_sha256)
+            ):
                 store.move_file(source_id, path, str(here))
         except (OSError, sqlite3.Error) as exc:  # the library still opens
             logger.warning("Could not look for %s in %s: %s", stored.name, upload_dir, exc)
@@ -661,6 +674,8 @@ def create_app(
         node = store.get_node(source_id)
         if node is None or node.kind == NodeKind.chunk:
             raise HTTPException(status_code=404, detail="Source not found")
+        if node.kind is NodeKind.note:
+            notes.read_now()  # an export has what was written a moment ago
         text = ""
         for chunk_id in store.list_source_chunk_ids(node.id):
             chunk = store.get_node(chunk_id)
@@ -708,7 +723,9 @@ def create_app(
         return {"versions": store.note_versions(source_id)}
 
     @router.get("/note-version/{version_id}/{source_id:path}")
-    def get_note_version(version_id: int, source_id: str) -> dict[str, str]:
+    def get_note_version(
+        version_id: Annotated[int, PathParam(le=2**63 - 1)], source_id: str
+    ) -> dict[str, str]:
         text = store.note_version(source_id, version_id)
         if text is None:
             raise HTTPException(status_code=404, detail="This version is no longer there.")
@@ -1194,10 +1211,10 @@ def create_app(
             (upload_dir / f"{stem}-{n}{suffix}" for n in itertools.count(1)),
         )
         earlier: Path | None = None
+        is_placed = False
         for candidate in candidates:
             if suffix != ".pdf" and candidate.is_file() and not candidate.is_symlink():
                 earlier = upload_dir / f".earlier-{uuid.uuid4().hex}{suffix}"
-                shutil.copy2(candidate, earlier)  # with the time it was saved
                 break
             try:
                 # Claim the name atomically, so nothing already there is overwritten.
@@ -1207,27 +1224,31 @@ def create_app(
                 continue
 
         def undo() -> None:
+            if is_placed and candidate.is_file():
+                if IngestFlow._file_sha256(candidate) != file_sha256:
+                    return  # changed in RCA meanwhile: that is the note now
             if earlier is None:
                 candidate.unlink(missing_ok=True)
-            else:
+            elif is_placed:
                 os.replace(earlier, candidate)
 
         try:
             try:
-                os.replace(incoming, candidate)
+                with notes.lock:  # no save between the look at the old text and its end
+                    if earlier is not None:
+                        shutil.copy2(candidate, earlier)
+                        notes.keep_replaced(candidate, by=incoming)
+                    os.replace(incoming, candidate)
+                    is_placed = True
                 result = ingester.ingest_path(candidate)
             except Exception:
                 # Keep the file only if the graph already points at it (a later step failed);
                 # uploading it again then repairs the source.
                 written = store.find_source_by_file_hash(file_sha256)
                 if written is None or written.metadata.get("latest_path") != str(candidate):
-                    undo()
+                    with notes.lock:
+                        undo()
                 raise
-            # By the texts: what was changed in RCA may not have been read yet.
-            if earlier is not None and result.source_id.startswith("src:note/"):
-                replaced = read_text(earlier)
-                if replaced != read_text(candidate):
-                    notes.keep_version(result.source_id, replaced, earlier)
         finally:
             if earlier is not None:
                 earlier.unlink(missing_ok=True)
@@ -1311,11 +1332,16 @@ def create_app(
     label_store = LabelStore(store.connect)
 
     @contextmanager
-    def label_errors() -> Iterator[None]:
+    def label_errors(gone: int = 422) -> Iterator[None]:
         try:
             yield
-        except (UnknownLabelError, LabelError) as exc:
+        except UnknownLabelError as exc:
+            raise HTTPException(status_code=gone, detail=str(exc)) from exc
+        except LabelError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except LabelChangedError as exc:
+            detail = "This was changed in another window."
+            raise HTTPException(status_code=409, detail=detail) from exc
         except LabelInUseError as exc:
             detail = "Something has it by now. Choose what that gets instead."
             raise HTTPException(status_code=409, detail=detail) from exc
@@ -1333,7 +1359,8 @@ def create_app(
 
     @router.patch("/labels/{of}/{label_id}")
     def change_label(of: LabelList, label_id: str, change: LabelChange) -> dict[str, str]:
-        with label_errors():
+        # As for a note: what was typed can then be copied, not saved again.
+        with label_errors(gone=404 if of == "template" else 422):
             label_store.change(of, label_id, **change.model_dump(exclude_none=True))
         return {"id": label_id}
 
@@ -1555,6 +1582,8 @@ def create_app(
     ) -> dict[str, Any]:
         """All that is kept and holds every word of `q`, newest first; `item`: only that one;
         `evidence`: after these, what they rest on."""
+        if kind in (None, "note"):
+            notes.read_now()
         return notebook.find(
             q,
             kind=kind,

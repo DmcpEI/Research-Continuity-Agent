@@ -176,7 +176,10 @@ function OpenNote({ id, isNew, note, onBack }: OpenNoteProps) {
               </button>
               <SaveAsTemplate text={notes.text} title={title || called} />
             </div>
-            <Versions id={id} onRestored={() => setReading(true)} />
+            <Versions id={id} onRestored={() => {
+              flushSync(() => setReading(true));
+              heading.current?.focus();
+            }} />
           </>
         )}
       </div>

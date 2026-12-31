@@ -7,7 +7,9 @@ import { paperWorkKey, showKept } from './paperWork';
 export type NotesTarget = {
   key: string;
   sourceId: string;
-  what: 'paper' | 'words' | 'note';
+  what: 'paper' | 'words' | 'note' | 'template';
+  /** Its name, when that is not the title of the source. */
+  called?: (text: string) => string | undefined;
   /** What the app shows as kept. */
   kept: () => string;
   /** What the server has, when the app shows something that is not saved yet. */

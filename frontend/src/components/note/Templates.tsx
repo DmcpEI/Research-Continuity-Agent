@@ -1,4 +1,5 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { addLabel, errorText } from '../../api/client';
@@ -38,10 +39,16 @@ export function StartFrom({ onStart }: { onStart: (text: string) => void }) {
 export function SaveAsTemplate({ title, text }: { title: string; text: string }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState<string | null>(null); // null: not asked for
+  const opener = useRef<HTMLButtonElement>(null);
+  /** The form goes, and the focus with it: back to the button that opened it. */
+  const close = () => {
+    flushSync(() => setName(null));
+    opener.current?.focus();
+  };
   const add = useMutation({
     mutationFn: (typed: string) => addLabel('template', { name: typed, text }),
     onSuccess: () => {
-      setName(null);
+      close();
       return queryClient.invalidateQueries({ queryKey: LABELS_KEY });
     },
   });
@@ -60,6 +67,7 @@ export function SaveAsTemplate({ title, text }: { title: string; text: string })
             add.reset();
             setName(title.trim().slice(0, 40));
           }}
+          ref={opener}
           type="button"
         >
           Save as a template
@@ -83,7 +91,7 @@ export function SaveAsTemplate({ title, text }: { title: string; text: string })
       <button className="chip-button" disabled={!name.trim() || add.isPending} type="submit">
         Save template
       </button>
-      <button className="chip-button" onClick={() => setName(null)} type="button">
+      <button className="chip-button" onClick={close} type="button">
         Cancel
       </button>
       {add.isError ? (

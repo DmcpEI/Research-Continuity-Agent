@@ -10,13 +10,14 @@ describe('A note as a title and a body', () => {
     ['Text.\n\n# Not a title', '', 'Text.\n\n# Not a title'],
     ['## Smaller', '', '## Smaller'],
     ['#tag', '', '#tag'],
+    ['\n# A heading\n\nText.', '', '# A heading\n\nText.'], // of the text: only a first line is a title
     ['', '', ''],
   ])('%j', (text, title, body) => {
     expect(splitNote(text)).toEqual({ title, body });
   });
 
   it('comes back the same from the page', () => {
-    for (const [title, body] of [['A', ''], ['A', '\n\nx'], ['', 'x'], ['A ', ' x\n'], ['# A', '# x']]) {
+    for (const [title, body] of [['A', ''], ['A', '\n\nx'], ['', 'x'], ['A ', ' x\n'], ['# A', '# x'], ['', '# x'], ['', '\n# x'], ['', '# ']]) {
       expect(splitNote(joinNote(title, body))).toEqual({ title, body });
     }
   });

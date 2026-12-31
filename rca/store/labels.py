@@ -72,6 +72,10 @@ class LabelError(ValueError):
     """What was asked for is against the rules of a list; the message says which."""
 
 
+class LabelChangedError(Exception):
+    """The text of a template is not what the writer had before them."""
+
+
 class LabelInUseError(Exception):
     """It cannot be removed before what has it goes somewhere."""
 
@@ -242,12 +246,16 @@ class LabelStore:
         colour: str | None = None,
         place: int | None = None,
         text: str | None = None,
+        text_before: str | None = None,
     ) -> None:
-        """Its name, its colour, its place in the list, from 0, or the text of a template."""
+        """Its name, its colour, its place in the list, from 0, or the text of a template, which
+        replaces no other text than `text_before`."""
         self._check_text(of, text or "")
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            check(connection, of, label_id)
+            now = check(connection, of, label_id)["text"]
+            if text is not None and text_before is not None and now not in (text_before, text):
+                raise LabelChangedError(label_id)
             rows = rows_of(connection, of)
             if name is not None:
                 name = _clean(name)

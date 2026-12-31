@@ -17,6 +17,7 @@ const ABOUT = {
   paper: (title: string) => `Your notes about ${title} are`,
   words: (title: string) => `Your note on a highlight in ${title} is`,
   note: (title: string) => `Your note ${title} is`,
+  template: (title: string) => `The text of your template ${title} is`,
 };
 
 function UnsavedNote({ note: { target, text, reason, isConflict, isGone }, titleOf }: { note: Unsaved; titleOf?: UnsavedNotesProps['titleOf'] }) {
@@ -29,7 +30,8 @@ function UnsavedNote({ note: { target, text, reason, isConflict, isGone }, title
       setCopied('Your browser did not allow copying.');
     }
   };
-  const title = titleOf ? `“${titleOf(target.sourceId)}”` : 'this paper';
+  const called = target.called?.(text) ?? titleOf?.(target.sourceId);
+  const title = called ? `“${called}”` : 'this paper';
   return (
     <div className="library-problem unsaved-note" role="alert">
       {`${ABOUT[target.what](title)} not saved: ${reason} `}

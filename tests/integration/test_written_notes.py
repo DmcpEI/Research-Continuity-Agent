@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import io
+import shutil
+import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from rca.api import written_notes
 from tests.unit.test_api_uploads import Library
 
 NEW = "src:note/note-" + "0a" * 16
 OTHER = "src:note/note-" + "0b" * 16
+LOG = "src:note/log"
 
 
 @pytest.fixture
@@ -63,6 +69,15 @@ def test_a_note_is_written_found_and_changed(library) -> None:
     assert "tape" in library.text(NEW)
     assert "slips" not in library.text(NEW)
     assert in_notebook(library, "slips") == []
+
+
+def test_the_notebook_and_an_export_have_what_was_just_written(library) -> None:
+    library.client.app.state.notes._pause_s = 60
+    save(library, "# Cups\n\nFoam.")
+    assert in_notebook(library, "foam") == [f"file:{NEW}"]
+    save(library, "# Cups\n\nPaper.", "# Cups\n\nFoam.")
+    exported = library.client.get(f"/source-text/{NEW}").json()["text"]
+    assert exported.endswith("Paper.")
 
 
 def test_saving_does_not_wait_for_an_answer_that_is_being_written(library) -> None:
@@ -254,7 +269,8 @@ def test_what_was_not_read_before_a_restart_is_read_after_it(library, tmp_path: 
     save(library, "# A\n\nThe gripper slips.")
     save(library, "# B\n\nNot looked at.", source_id=OTHER)
     library.client.delete(f"/sources/{OTHER}")
-    assert library.text(NEW) == ""  # its passages come later
+    store = library.client.app.state.notes._store
+    assert store.list_source_chunk_ids(NEW) == []  # its passages come later
     again = Library(tmp_path)  # as a second start; the first never got to it
     read(again)
     assert "slips" in again.text(NEW)
@@ -284,3 +300,140 @@ def test_a_long_note_is_saved_quickly(library) -> None:
     started = time.monotonic()
     save(library, text + "More.", text)
     assert time.monotonic() - started < 0.1
+
+
+# What an independent review of the step found: each lost a text, or kept one from being used.
+
+
+def anywhere(library, words: str, source_id=LOG) -> bool:
+    """Whether the note, or an earlier version of it, has the words."""
+    return any(words in text for text in [saved(library, source_id), *versions(library, source_id)])
+
+
+def broken(*_args, **_kwargs):
+    raise RuntimeError("the disk is full")
+
+
+def test_an_added_file_that_fails_late_does_not_take_the_text_with_it(library, monkeypatch) -> None:
+    library.add("log.md", b"# Log\n\nFrom my editor.")
+    save(library, "# Log\n\nWritten in RCA.", "# Log\n\nFrom my editor.", LOG)
+    read(library)
+    monkeypatch.setattr(library.flow.vector_store, "upsert_texts", broken)
+    library.client = TestClient(library.client.app, raise_server_exceptions=False)
+    library.add("log.md", b"# Log\n\nNewer from my editor.")
+    assert anywhere(library, "Written in RCA")
+
+
+def test_an_added_file_that_fails_does_not_put_the_old_text_over_a_save(
+    library, monkeypatch
+) -> None:
+    library.add("log.md", b"# Log\n\nFrom my editor.")
+    inside, go_on = threading.Event(), threading.Event()
+
+    def fail(*_args, **_kwargs):
+        inside.set()
+        go_on.wait(10)
+        broken()
+
+    monkeypatch.setattr(library.flow.graph_store, "replace_source_chunks_atomic", fail)
+    library.client = TestClient(library.client.app, raise_server_exceptions=False)
+    adding = threading.Thread(target=lambda: library.add("log.md", b"# Log\n\nNewer."))
+    adding.start()
+    try:
+        assert inside.wait(5)
+        now = saved(library, LOG)
+        assert save(library, "# Log\n\nTyped here.", now, LOG, keep=True).status_code == 200
+    finally:
+        go_on.set()
+        adding.join()
+    assert saved(library, LOG) == "# Log\n\nTyped here."
+    assert anywhere(library, "From my editor")
+
+
+def test_a_save_while_a_file_of_its_name_is_added_is_kept(library, monkeypatch) -> None:
+    library.add("log.md", b"# Log\n\nFrom my editor.")
+    copy, saving = shutil.copy2, []
+
+    def copy_and_save(*args, **kwargs):
+        done = copy(*args, **kwargs)
+        body = ("# Log\n\nTyped just now.", "# Log\n\nFrom my editor.", LOG)
+        saving.append(threading.Thread(target=lambda: replies.append(save(library, *body))))
+        saving[0].start()
+        saving[0].join(0.5)  # it lands here, or has to wait
+        return done
+
+    replies: list = []
+    monkeypatch.setattr(shutil, "copy2", copy_and_save)
+    library.add("log.md", b"# Log\n\nNewer.")
+    saving[0].join(10)
+    assert replies[0].status_code == 409 or anywhere(library, "Typed just now")
+
+
+@pytest.mark.parametrize("was_read", [True, False])
+def test_a_backup_has_what_was_not_read_yet(library, tmp_path: Path, was_read) -> None:
+    library.client.app.state.notes._pause_s = 60
+    save(library, "# A\n\nFirst.")
+    if was_read:
+        read(library)
+        save(library, "# A\n\nFirst. Second.", "# A\n\nFirst.")
+    now = saved(library)
+    elsewhere = tmp_path / "new computer"
+    elsewhere.mkdir()
+    with zipfile.ZipFile(io.BytesIO(library.client.get("/library/backup").content)) as backup:
+        backup.extractall(elsewhere)
+    [root] = {path.parent.parent for path in elsewhere.rglob("uploads/*.md")}
+    if root.name != ".rca":
+        root = root.rename(root.parent / ".rca")
+    shutil.rmtree(tmp_path / ".rca" / "uploads")
+    there = Library(root.parent)
+    assert there.listed()[NEW]["can_be_edited"] is True
+    assert saved(there) == now
+    read(there)
+    assert there.text(NEW) == now
+
+
+def test_a_save_between_two_questions_is_read(library, monkeypatch) -> None:
+    notes, graph = library.client.app.state.notes, library.flow.graph_store
+    really, inside, go_on = graph.replace_source_chunks_atomic, threading.Event(), threading.Event()
+
+    def slowly(*args, **kwargs):
+        inside.set()
+        go_on.wait(10)
+        return really(*args, **kwargs)
+
+    monkeypatch.setattr(graph, "replace_source_chunks_atomic", slowly)
+    save(library, "alpha")
+    notes.read_now(0.1)
+    assert inside.wait(5)
+    save(library, "beta", "alpha")
+    notes.read_now(0.1)
+    go_on.set()
+    notes.read_now(10)
+    assert library.text(NEW) == "beta"
+
+
+def test_the_shortest_note_is_read_first(library, monkeypatch) -> None:
+    """An emptied one before all: a question waits three seconds at most."""
+    save(library, "Gone soon.", source_id=OTHER)
+    read(library)
+    order, really = [], library.flow.ingest_path
+    monkeypatch.setattr(
+        library.flow,
+        "ingest_path",
+        lambda path, **more: order.append(more["source_id"]) or really(path, **more),
+    )
+    library.client.app.state.notes._pause_s = 60
+    save(library, "Long. " * 100)
+    save(library, "", "Gone soon.", OTHER)
+    read(library)
+    assert order == [OTHER, NEW]
+
+
+def test_a_file_with_marks_that_cannot_be_seen_can_be_changed(library) -> None:
+    library.add("log.md", b"\xef\xbb\xbf\xef\xbb\xbf# Log\n\nText.")
+    assert save(library, "New.", saved(library, LOG), LOG).status_code == 200
+
+
+def test_a_version_that_cannot_be_is_not_there(library) -> None:
+    save(library, "A")
+    assert library.client.get(f"/note-version/{2**70}/{NEW}").status_code in (404, 422)

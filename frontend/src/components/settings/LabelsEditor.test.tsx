@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApiLabel, ApiLabels } from '../../api/client';
 import { DEFAULT_LABELS, tagsOf } from '../../hooks/useLabels';
+import { forgetNotes } from '../paper/useNotes';
 import { LabelsEditor } from './LabelsEditor';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -56,7 +57,10 @@ const field = (name: string, one = 'category') => screen.findByRole('textbox', {
 const button = (name: string) => screen.getByRole('button', { name });
 
 describe('Categories and statuses (step 66a-3)', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    forgetNotes('template/meeting');
+    vi.unstubAllGlobals();
+  });
 
   it('renames on Enter or when the field is left, once, and goes back on Escape', async () => {
     const { calls, names, user } = open();
@@ -270,15 +274,25 @@ describe('The letters in the margin', () => {
     expect(text()).toHaveFocus();
     fireEvent.change(text(), { target: { value: '# Talk {date}' } });
     refuse.with = () => json({ detail: 'Busy.' }, 503);
-    fireEvent.blur(text());
-    expect(await screen.findByText('Not saved: Busy.')).toBeInTheDocument();
-    expect(text()).toHaveValue('# Talk {date}'); // still there, and asked about before the page goes
+    await user.click(button('Ideas')); // leaves the field and the list
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await user.click(button('Templates'));
+    await waitFor(() => expect(calls).toHaveLength(2)); // tried again by itself
+    // Still there, open and with the reason, and asked about before the page goes.
+    expect(await screen.findByText(/Not saved: Busy\./)).toBeInTheDocument();
+    expect(text()).toHaveValue('# Talk {date}');
     expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+    // Another window changed it meanwhile: both stay.
+    refuse.with = () => json({ detail: 'This was changed in another window.' }, 409);
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
     refuse.with = undefined;
-    fireEvent.blur(text());
-    expect(await screen.findByText('Text of “Meeting” saved.')).toBeInTheDocument();
-    expect(calls[calls.length - 1]).toEqual(['PATCH /api/labels/template/meeting', { text: '# Talk {date}' }]);
-    await waitFor(() => expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(true));
+    await user.click(await screen.findByRole('button', { name: 'Keep both' }));
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(calls[calls.length - 1]).toEqual([
+      'PATCH /api/labels/template/meeting',
+      { text: '# Meeting\n\n# Talk {date}', text_before: '# Meeting' },
+    ]);
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(true);
     const sent = calls.length;
     fireEvent.blur(text());
     expect(calls).toHaveLength(sent); // nothing new

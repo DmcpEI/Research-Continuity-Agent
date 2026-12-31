@@ -164,7 +164,7 @@ export async function addLabel(of: LabelList, label: { name: string; colour?: La
 export async function changeLabel(
   of: LabelList,
   id: string,
-  change: { name?: string; colour?: LabelColour; place?: number; text?: string },
+  change: { name?: string; colour?: LabelColour; place?: number; text?: string; text_before?: string },
 ): Promise<{ id: string }> {
   return parseJson<{ id: string }>(await sendJson(`/api/labels/${of}/${id}`, 'PATCH', change));
 }
