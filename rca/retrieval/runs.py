@@ -161,7 +161,8 @@ class Comparison(BaseModel):
 
     def is_mixed(self, field: str) -> bool:
         """Whether the runs are ranked or left out by a value that is on two scales."""
-        decides = {self.query.measure, *(c.field for c in self.query.where)}
+        # "Above 0" is met on either scale.
+        decides = {self.query.measure, *(c.field for c in self.query.where if as_number(c.value))}
         return field in decides and any(scales.field == field for scales in self.scales)
 
     @property
@@ -555,6 +556,8 @@ class Runs:
             ]  # they are shown beside each other, with all they have
         for field in filter(_is_share, dict.fromkeys(fields)):
             some = [run for run in named if run.state not in left_out and meets(run, but=field)]
+            if measure and not is_date:  # without it, a run is not compared
+                some = [run for run in some if run.number(measure) is not None]
             if scales := _scales(field, some):
                 found.scales.append(scales)
         if not measure:

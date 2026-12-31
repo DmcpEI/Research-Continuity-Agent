@@ -330,10 +330,12 @@ def write_answer(
             f"The values of {_safe(scales.field)} seem to be on two scales: {small} against "
             f"{large}. "
             + (
-                "RCA does not convert them, so RCA names no best run, average or difference: "
+                "RCA takes them as they are written, so what follows may be wrong."
+                if found.is_mixed(scales.field) and not (measure and rows)
+                else "RCA does not convert them, so RCA names no best run, average or difference: "
                 "these are the values as they are written."
-                if measure and found.is_mixed(scales.field)
-                else "RCA takes them as they are written, so what follows may be wrong."
+                if found.is_mixed(scales.field)
+                else "They are shown as they are written."
             ),
         )
     if query.left_out:

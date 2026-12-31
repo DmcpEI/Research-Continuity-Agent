@@ -318,6 +318,31 @@ def test_a_limit_on_two_scales_leaves_no_winner_either() -> None:
     assert not found.best and "lowest" not in text and "New (0.89) against Old (82)" in text
 
 
+@pytest.mark.parametrize(
+    "limit", [("score", ">", "0.8"), ("score", ">", "0"), ("score", "!=", "0")]
+)
+def test_scales_that_decide_nothing_keep_the_winner(limit: tuple[str, str, str]) -> None:
+    """The other scale is only in a run that has no latency; or the limit is met on either."""
+    odd = {} if limit[2] == "0.8" else {"latency_ms": 300}
+    runs = make_runs(
+        run("Old", 82, **odd), run("New", 0.89, latency_ms=100), run("Z", 0, latency_ms=50)
+    )
+    where = [Condition(field=limit[0], op=limit[1], value=limit[2])]
+    found = runs.compare(RunQuery(kind="best", measure="latency_ms", order="lowest", where=where))
+    assert [one.name for one in found.best] == ["New"]
+    assert "names no best run" not in write_answer(found, runs)[0]
+
+
+def test_two_scales_are_said_once_and_without_contradiction() -> None:
+    runs = make_runs(run("Old", 82, recall=80), run("New", 0.89, recall=0.7))
+    asked = RunQuery(kind="best", measure="score", order="highest", show=["recall"])
+    text, _ = write_answer(runs.compare(asked), runs)
+    assert text.count("on two scales") == 2 and "may be wrong" not in text
+    none = asked.model_copy(update={"where": [Condition(field="score", op=">", value="95")]})
+    text, _ = write_answer(runs.compare(none), runs)
+    assert "There is no run" in text and "these are the values" not in text
+
+
 def test_two_scales_beside_what_is_compared_keep_the_winner() -> None:
     runs = make_runs(run("Old", 82, latency_ms=300), run("New", 0.89, latency_ms=100))
     asked = RunQuery(kind="best", measure="latency_ms", order="lowest", show=["score"])
