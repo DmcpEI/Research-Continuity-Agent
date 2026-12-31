@@ -5,6 +5,7 @@ All notable changes to RCA. Format follows [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Notes can be written in RCA (step 72d). "New note" under Library, Notes opens a page to write on: a title, a text, saved while you type, shown formatted under "Read". A note you added as a file in the browser can be changed there too; a file RCA read from your own folder is never written to. Questions use a note a few seconds after the last key, or at once when you ask right after writing. Earlier versions are kept every ten minutes, and when much of the text goes at once, and you can go back to each. When another window changed the note, RCA says so and keeps both texts. RCA 1.7 can still open the library, and shows the notes without the page. New in the API: `/note-text`, `/note-versions`, `/note-version`, and `can_be_edited` in `/sources`.
 - The README shows the way from a question RCA cannot answer to an exported decision, in six pictures taken from the real app (step 77). `scripts/readme_workflow.py` takes them again, so that the pictures can follow the app; the ones there were from 1.6.
 
 ### Fixed

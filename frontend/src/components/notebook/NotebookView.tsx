@@ -170,8 +170,12 @@ export function NotebookView({ isOpen, itemId, onOpenPaper }: NotebookViewProps)
     if (item.kind === 'highlight') {
       void openHighlight(item);
     } else if (item.id.startsWith('file:')) {
-      // The part that was found is marked in it, when something was looked for.
-      openSource(item.id, sourceId, filters.q.trim() ? { text: item.text, quote: '', page: null } : undefined);
+      if (!filters.q.trim() && sources?.find(({ id }) => id === sourceId)?.can_be_edited) {
+        onOpenPaper(sourceId);
+      } else {
+        // The part that was found is marked in it, when something was looked for.
+        openSource(item.id, sourceId, filters.q.trim() ? { text: item.text, quote: '', page: null } : undefined);
+      }
     } else {
       onOpenPaper(sourceId);
     }
@@ -428,6 +432,7 @@ function OpenedSource({ opened, onClose, onOpenPaper }: { opened: Opened; onClos
   const { sourceId, title, passage, mark } = opened;
   return (
     <SourcePanel
+      canBeEdited={sources?.find(({ id }) => id === sourceId)?.can_be_edited}
       fileMissing={sources?.find(({ id }) => id === sourceId)?.file_missing}
       mark={mark}
       onAsk={(about) => ask(sourceId, about)}

@@ -1951,6 +1951,8 @@ def _sources_the_slow_way(store: GraphStore) -> list[dict]:
                 "reading_status": store.paper_work(row["id"])["reading_status"],
                 "has_notes": bool(store.paper_work(row["id"])["notes"]),
                 "highlight_count": len(store.highlights(row["id"])),
+                # The only note here has no file; test_written_notes.py has those that do.
+                "can_be_edited": False,
             }
         )
     return expected

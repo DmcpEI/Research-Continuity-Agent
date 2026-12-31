@@ -227,6 +227,7 @@ export function ChatView({ chats, defaultAnswerLength, onAddFiles, onAddDemo, on
       ) : null}
       {openSourceId ? (
         <SourcePanel
+          canBeEdited={sources?.find(({ id }) => id === openSourceId)?.can_be_edited}
           isOverPassages={hasPanel}
           key={active.id} // each conversation opens beside its paper, not under it
           onAsk={(about) => {

@@ -167,7 +167,14 @@ What it finds shows the words around the first match under the name, and opens a
 - The reader opens where one stopped reading; a passage or a highlight opens at its words and leaves that place alone.
 - "My highlights" shows kind, words (three lines at most), note and page. Words that are not found in the PDF any more have no button
   to the paper but their full text, Copy and Remove.
-- Notes and experiments have no page: they open beside the list.
+- Experiments have no page: they open beside the list. So does a note that RCA read from the user's own folder, which it never writes to.
+
+### Note (step 72d)
+- A page to write on, not a form: the title and the text have no boxes. Enter in the title goes to the text, and the text grows with what is written.
+- The bar at the top stays in view: back to the Library, "Write" and "Read", and whether it is saved. A new note opens to be written, one that is there to be read, formatted. "Write" puts the caret at the end.
+- Nothing is kept before something is typed. There is no Save button, as for the notes on a paper. When another window changed the note, "Save mine" saves this text and keeps the other one under "Earlier versions".
+- "Earlier versions" stands under the note only when there are some: when each was saved and its length. One opens in its place, with "Go back to this version"; the text there was stays in the list.
+- Before one that was written in RCA is removed, the question says that there is no other copy.
 
 ### Notebook
 

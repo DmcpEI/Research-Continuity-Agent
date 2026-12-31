@@ -673,6 +673,58 @@ class GraphStore:
 
         return chunk_ids
 
+    def set_title(self, source_id: str, title: str) -> None:
+        with self.connect() as connection:
+            connection.execute("UPDATE nodes SET title = ? WHERE id = ?", (title, source_id))
+
+    def note_files(self) -> list[tuple[str, str | None, str | None]]:
+        """ID, path and hash of the file that each note was read from."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id, json_extract(metadata, '$.latest_path'), "
+                "json_extract(metadata, '$.file_sha256') FROM nodes WHERE kind = 'note' ORDER BY id"
+            ).fetchall()
+        return [tuple(row) for row in rows]
+
+    # ponytail: nothing goes but with its note; six an hour of 25 KB each are 150 KB of writing.
+    def keep_note_version(self, source_id: str, text: str, at: datetime) -> None:
+        """Keeps a text a note had. One it had twice is kept once, as the later one."""
+        now = datetime.now(UTC).isoformat()
+        with self.connect() as connection:
+            connection.execute(
+                "DELETE FROM note_versions WHERE source_id = ? AND text = ?", (source_id, text)
+            )
+            connection.execute(
+                "INSERT INTO note_versions (source_id, text, at, kept_at) VALUES (?, ?, ?, ?)",
+                (source_id, text, at.isoformat(), now),
+            )
+
+    def last_note_version_at(self, source_id: str) -> datetime | None:
+        """When a version was kept last."""
+        with self.connect() as connection:
+            (at,) = connection.execute(
+                "SELECT max(kept_at) FROM note_versions WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        return datetime.fromisoformat(at) if at else None
+
+    def note_versions(self, source_id: str) -> list[dict[str, Any]]:
+        """The texts a note had, the last first, each with its length in place of itself."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id, at, length(text) AS characters FROM note_versions "
+                "WHERE source_id = ? ORDER BY id DESC",
+                (source_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def note_version(self, source_id: str, version_id: int) -> str | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT text FROM note_versions WHERE source_id = ? AND id = ?",
+                (source_id, version_id),
+            ).fetchone()
+        return row["text"] if row else None
+
     def paper_work(self, source_id: str) -> dict[str, Any]:
         """The reading status, notes and summary kept of a paper; empty ones when there are none."""
         with self.connect() as connection:

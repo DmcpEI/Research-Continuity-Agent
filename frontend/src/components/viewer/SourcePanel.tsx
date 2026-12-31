@@ -15,17 +15,19 @@ type SourcePanelProps = {
   mark?: ApiHighlight | null;
   /** The library knows its PDF is gone: show the text RCA read from it instead. */
   fileMissing?: boolean;
+  /** A note that can be written in here: it has a page too. */
+  canBeEdited?: boolean;
   /** The passages of the answer are behind it: closing goes back to them. */
   isOverPassages?: boolean;
   onClose: () => void;
-  /** Goes to the page of this paper; not given there, or for what has no page. */
+  /** Goes to the page of this paper or note; not given there. */
   onOpenPage?: () => void;
   /** Asks about words selected on a page. */
   onAsk?: (words: AboutWords) => void;
 };
 
 /** The open source beside the chat or the library. */
-export function SourcePanel({ sourceId, title, passage, mark, fileMissing = false, isOverPassages = false, onClose, onOpenPage, onAsk }: SourcePanelProps) {
+export function SourcePanel({ sourceId, title, passage, mark, fileMissing = false, canBeEdited = false, isOverPassages = false, onClose, onOpenPage, onAsk }: SourcePanelProps) {
   const isPaper = !/^src:(?:note|experiment|git)\//.test(sourceId);
   const place = usePlace(sourceId, isPaper && !fileMissing, passage);
   const [isFullWidth, setIsFullWidth] = useState(false);
@@ -73,15 +75,15 @@ export function SourcePanel({ sourceId, title, passage, mark, fileMissing = fals
           <span className="source-panel-title" title={title}>
             {title ?? 'Source'}
           </span>
-          {isPaper && onOpenPage ? (
+          {(isPaper || canBeEdited) && onOpenPage ? (
             <button
-              aria-label="Notes and summary"
+              aria-label={isPaper ? 'Notes and summary' : 'Edit this note'}
               className="icon-button"
               onClick={onOpenPage}
-              title="Notes and summary of this paper"
+              title={isPaper ? 'Notes and summary of this paper' : 'Edit this note'}
               type="button"
             >
-              <Icon name="page" />
+              <Icon name={isPaper ? 'page' : 'rename'} />
             </button>
           ) : null}
           {isPaper && !fileMissing && !(place instanceof Error) ? (

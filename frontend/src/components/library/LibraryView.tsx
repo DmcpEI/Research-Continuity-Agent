@@ -12,6 +12,8 @@ import {
 } from '../../api/client';
 import { useSources } from '../../hooks/useSources';
 import { Icon } from '../Icon';
+import { NotePage } from '../note/NotePage';
+import { isNote, isWrittenHere, noteTextKey, startNote, versionsKey } from '../note/notes';
 import { PaperPage } from '../paper/PaperPage';
 import { highlightsKey } from '../viewer/highlights';
 import { forgetSpot } from '../viewer/readingPlace';
@@ -35,7 +37,7 @@ const KINDS: { kind: SourceKind; tab: string; one: string; empty: string }[] = [
     kind: 'note',
     tab: 'Notes',
     one: 'note',
-    empty: 'No notes yet. Add Markdown or text files (.md, .txt), such as meeting notes or a reading list.',
+    empty: 'No notes yet. Write one here, or add Markdown or text files (.md, .txt).',
   },
   {
     kind: 'experiment',
@@ -55,7 +57,7 @@ export type LibraryActions = { chooseFiles: () => void; addDemo: () => void };
 type LibraryViewProps = {
   onSourceRemoved: (sourceId: string) => void;
   actions?: Ref<LibraryActions>;
-  /** The paper whose page is open over the list, and how to open one (null: back to the list). */
+  /** The paper or note whose page is open over the list, and how to open one (null: back to the list). */
   paperId?: string | null;
   onOpenPaper: (sourceId: string | null) => void;
 };
@@ -99,7 +101,8 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
   }, [paperId]);
 
   const handleOpen = (sourceId: string) => {
-    if (sources.find(({ id }) => id === sourceId)?.kind === 'paper') {
+    const source = sources.find(({ id }) => id === sourceId);
+    if (source?.kind === 'paper' || source?.can_be_edited) {
       setOpenSourceId(null);
       onOpenPaper(sourceId);
     } else {
@@ -269,6 +272,8 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
       forgetSpot(source.id);
       queryClient.removeQueries({ queryKey: paperWorkKey(source.id) });
       queryClient.removeQueries({ queryKey: highlightsKey(source.id) });
+      queryClient.removeQueries({ queryKey: noteTextKey(source.id) });
+      queryClient.removeQueries({ queryKey: versionsKey(source.id) });
       setMessage(`Removed “${sourceTitle(source)}”.`);
       if (!(document.activeElement instanceof HTMLInputElement)) {
         status.current?.focus(); // its row, and the button in it, are gone
@@ -285,7 +290,9 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
     // The server deletes only RCA's own copy of an added file (step 26).
     const confirmed = window.confirm(
       `Remove “${sourceTitle(source)}” from your library?\n\nAnswers will no longer use it. ` +
-        'The copy RCA made of an added file is deleted; your own file stays where it is.' +
+        (isWrittenHere(source.id)
+          ? 'You wrote it in RCA, so there is no other copy: it is gone with its earlier versions.'
+          : `The copy RCA made of an added file is deleted${source.can_be_edited ? ', with what you changed in it here' : ''}; your own file stays where it is.`) +
         deletedToo(source),
     );
     if (confirmed) {
@@ -362,13 +369,18 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
               Add by arXiv ID or DOI
             </button>
             <button
-              className="main-button"
+              className={kind === 'note' ? 'plain-button' : 'main-button'}
               disabled={uploadController !== null}
               onClick={() => fileInput.current?.click()}
               type="button"
             >
               Add files
             </button>
+            {kind === 'note' ? (
+              <button className="main-button" onClick={() => onOpenPaper(startNote())} type="button">
+                New note
+              </button>
+            ) : null}
           </div>
           <input
             accept={FILE_TYPES}
@@ -538,7 +550,9 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
           ) : null}
         </div>
       </section>
-      {paperId ? (
+      {paperId && isNote(paperId) ? (
+        <NotePage id={paperId} key={paperId} onBack={() => onOpenPaper(null)} />
+      ) : paperId ? (
         <PaperPage
           isLoading={isLoading}
           onRetry={isError ? () => void refetch() : undefined}

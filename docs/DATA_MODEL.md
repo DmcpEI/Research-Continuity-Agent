@@ -189,6 +189,14 @@ CREATE TABLE entries (                       -- what is kept and is not about on
     label           TEXT NOT NULL DEFAULT '' -- labels.id: which status; `status` is what it means. Empty (before step 66a-3): the one whose id is `status`
 );
 
+CREATE TABLE note_versions (                 -- texts a note had before (step 72d); a trigger removes them with the note
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id       TEXT NOT NULL,
+    text            TEXT NOT NULL,
+    at              TEXT NOT NULL,           -- when that text was saved
+    kept_at         TEXT NOT NULL            -- when it was replaced
+);
+
 CREATE TABLE labels (                        -- the names to choose from, which the user can change (step 66a-3)
     list            TEXT NOT NULL,           -- highlight | reading | question | idea | decision
     id              TEXT NOT NULL,

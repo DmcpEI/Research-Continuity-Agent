@@ -2361,6 +2361,99 @@ button.note-number {
   color: var(--danger);
 }
 
+/* A note of one's own: a page to write on, not a form. The bar stays in reach under a long one. */
+.note-bar {
+  position: sticky;
+  top: calc(-1 * var(--s-4)); /* of the page around it */
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  margin-bottom: var(--s-4);
+  padding: var(--s-1) 0;
+  background: var(--bg);
+}
+
+.note-bar .paper-notes-foot {
+  margin: 0 0 0 auto;
+}
+
+.note-modes {
+  display: flex;
+  gap: var(--s-1);
+}
+
+.note-modes button {
+  min-height: 28px;
+  padding: 0 var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.note-modes button:hover,
+.note-modes button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.paper .note-title {
+  display: block;
+  width: 100%;
+  margin: 0 0 var(--s-3);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.paper .note-writing {
+  min-height: 50vh;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  line-height: 1.6;
+  resize: none;
+}
+
+/* The caret says where the writing goes; a ring around half the page would only be in the way. */
+.paper .note-title:focus,
+.paper .note-writing:focus {
+  outline: none;
+}
+
+.paper .note-text h2 {
+  margin: var(--s-6) 0 var(--s-2);
+  padding: 0;
+  border: none; /* the lines part the page, not the note */
+}
+
+.paper .note-text > :first-child {
+  margin-top: 0;
+}
+
+.note-version {
+  padding: 0 var(--s-2) var(--s-4);
+}
+
+.note-version pre {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.note-version small {
+  margin-left: var(--s-3);
+  color: var(--text-2);
+}
+
 .highlight-kind {
   display: flex;
   align-items: center;

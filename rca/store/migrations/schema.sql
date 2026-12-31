@@ -77,6 +77,15 @@ CREATE TABLE IF NOT EXISTS labels (
     PRIMARY KEY (list, id)
 );
 
+-- Texts a note had before (step 72d). `at`: when that text was saved; `kept_at`: when it was replaced.
+CREATE TABLE IF NOT EXISTS note_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL,
+    kept_at TEXT NOT NULL
+);
+
 -- What was asked and answered. Of a deleted conversation only the row stays, without its words.
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
@@ -167,6 +176,11 @@ CREATE TRIGGER IF NOT EXISTS notes_tags AFTER DELETE ON nodes WHEN old.kind = 'n
     DELETE FROM tags WHERE item = 'file:' || old.id;
 END;
 
+CREATE TRIGGER IF NOT EXISTS notes_versions AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
+    DELETE FROM note_versions WHERE source_id = old.id;
+END;
+
+CREATE INDEX IF NOT EXISTS idx_note_versions_source_id ON note_versions(source_id);
 CREATE INDEX IF NOT EXISTS idx_tags_key ON tags(key);
 CREATE INDEX IF NOT EXISTS idx_highlights_source_id ON highlights(source_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);

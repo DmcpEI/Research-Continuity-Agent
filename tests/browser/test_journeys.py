@@ -283,6 +283,48 @@ def test_notes_are_kept_apart_updated_and_removed(page: Page, tmp_path: Path) ->
     page.errors = [error for error in page.errors if "422" not in error]
 
 
+def test_a_note_is_written_in_two_windows_and_nothing_is_lost(
+    page: Page, chrome: Chrome, app: App
+) -> None:
+    text, saved = "textarea.note-writing", ".note-bar [role=status]"
+    page.open(f"{app.url}/library")
+    page.click("button", "Notes 0")
+    page.click("button", "New note")
+    page.write("input.note-title", "Foam cups")
+    page.press("Enter")
+    page.write(text, "The gripper slips.")
+    page.until(f"document.querySelector('{saved}').innerText === 'Saved'")
+    (note,) = app.ask("GET", "/sources")
+    assert note["title"] == "Foam cups"
+    with chrome.second_window() as other:
+        other.open(f"{app.url}/library?paper={note['id']}")
+        other.click("button", "Write")
+        other.write(text, " With tape it holds.")
+        other.until(f"document.querySelector('{saved}').innerText === 'Saved'")
+        page.call("Page.bringToFront")
+        page.run(f"document.querySelector('{text}').focus()")
+        page.write(text, " Only on foam.")
+        if "With tape" not in page.run(f"document.querySelector('{text}').value"):
+            # The window had not looked at the library again before the typing began.
+            page.sees("This note was changed in another window.")
+            page.click("button", "Save mine")
+        page.until(f"document.querySelector('{saved}').innerText === 'Saved'")
+        assert other.errors == []
+    now = app.ask("GET", f"/note-text/{note['id']}")["text"]
+    assert "Only on foam." in now
+    versions = app.ask("GET", f"/note-versions/{note['id']}")["versions"]
+    kept = [app.ask("GET", f"/note-version/{v['id']}/{note['id']}")["text"] for v in versions]
+    assert any("With tape it holds." in text for text in [now, *kept])
+
+    app.stop()
+    app.start()
+    page.open(f"{app.url}/library")
+    page.click("button", "Notes 1")
+    page.click("button.library-open", "Foam cups")
+    page.sees("Only on foam.")
+    page.errors = [error for error in page.errors if "409" not in error]
+
+
 def test_a_setting_acts_at_once_and_after_a_restart(page: Page, app: App, tmp_path: Path) -> None:
     add(page, tmp_path, "bagger.pdf", make_pdf(PAGES))
     page.sees("Added 1 of 1 file.")

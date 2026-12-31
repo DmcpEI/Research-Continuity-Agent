@@ -128,6 +128,8 @@ export type ApiSourceSummary = {
   reading_status?: string;
   has_notes?: boolean;
   highlight_count?: number;
+  // A note whose file is RCA's own: it can be written in here (step 72d).
+  can_be_edited?: boolean;
 };
 
 export type LabelList = 'highlight' | 'reading' | 'question' | 'idea' | 'decision';
@@ -871,6 +873,27 @@ export type ApiSourceText = { text: string; is_markdown?: boolean };
 
 export async function getSourceText(sourceId: string): Promise<ApiSourceText> {
   return parseJson<ApiSourceText>(await fetch(`/api/source-text/${sourceId}`));
+}
+
+export type ApiNoteText = { id: string; title: string; text: string; is_markdown: boolean };
+
+export async function getNoteText(id: string): Promise<ApiNoteText> {
+  return parseJson<ApiNoteText>(await fetch(`/api/note-text/${id}`));
+}
+
+/** `before`: the text it replaces, refused when another one is there; empty for a new note. `keep`: that text becomes
+ * an earlier version, which else happens now and then. */
+export async function saveNoteText(id: string, note: { text: string; before: string; keep: boolean }): Promise<ApiNoteText> {
+  return parseJson<ApiNoteText>(await sendJson(`/api/note-text/${id}`, 'PUT', note));
+}
+
+/** `at`: when that text was saved. */
+export async function getNoteVersions(id: string): Promise<{ versions: { id: number; at: string; characters: number }[] }> {
+  return parseJson(await fetch(`/api/note-versions/${id}`));
+}
+
+export async function getNoteVersion(id: string, version: number): Promise<{ text: string }> {
+  return parseJson<{ text: string }>(await fetch(`/api/note-version/${version}/${id}`));
 }
 
 /** A page as a picture; the scale (2 to 4) is its picture points per point of the paper. */

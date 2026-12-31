@@ -88,7 +88,7 @@ export const noteOf = (queryClient: QueryClient, sourceId: string, { id }: ApiHi
   return {
     key: noteKey(id),
     sourceId,
-    isOnWords: true,
+    what: 'words',
     kept: () => find(queryClient.getQueryData<ApiHighlights>(highlightsKey(sourceId)))?.note ?? '',
     load: async () => find(await getHighlights(sourceId))?.note ?? '',
     save: async (note, note_before) => {

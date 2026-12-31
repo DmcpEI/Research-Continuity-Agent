@@ -285,7 +285,7 @@ export function PaperPages({ sourceId, title, passage, mark, place, page, onPage
               : 'This passage was not found in the PDF, so nothing is marked.'}
       </p>
       <UnsavedNotes
-        notes={unsaved.filter(({ target }) => target.sourceId === sourceId && target.isOnWords && target.key !== noteKey(openId))}
+        notes={unsaved.filter(({ target }) => target.sourceId === sourceId && target.what === 'words' && target.key !== noteKey(openId))}
       />
       <p className="selection-problem" role="status">
         {picked.problem}

@@ -175,9 +175,12 @@ class IngestFlow:
         self.git_extractor = git_extractor or GitExtractor()
         self.experiment_extractor = experiment_extractor or ExperimentExtractor()
 
-    def ingest_path(self, path: str | Path, source_id: str | None = None) -> IngestResult:
+    def ingest_path(
+        self, path: str | Path, source_id: str | None = None, may_be_empty: bool = False
+    ) -> IngestResult:
         """Add a file, or the newer version of one. `source_id` says which source it belongs to
-        when the caller knows; otherwise its path, name and text tell."""
+        when the caller knows; otherwise its path, name and text tell. A note that was emptied in
+        RCA `may_be_empty`: it stays, without passages."""
         source_path = Path(os.path.abspath(path))  # to be found again from any folder
         # The hash says which bytes the text is from. When the file is saved meanwhile it is read
         # again; if that does not end, the older hash has it read once more next time.
@@ -187,7 +190,7 @@ class IngestFlow:
             if self._file_sha256(source_path) == file_sha256:
                 break
         payload = _valid_unicode(payload)
-        if not any(char.isalnum() for char in payload["content"]):
+        if not may_be_empty and not any(char.isalnum() for char in payload["content"]):
             metadata = payload["metadata"]
             raise EmptyDocumentError(
                 source_path.name, metadata.get("kind"), metadata.get("page_count")

@@ -42,6 +42,7 @@ from pydantic import (
 from rca.agent.loop import AgentLoop
 from rca.api.open_questions import OpenQuestions
 from rca.api.scheduler import IngestQueueFull, Scheduler
+from rca.api.written_notes import LONGEST, NoteChangedError, NoteMissingError, WrittenNotes
 from rca.config.saved import SavedSettings, SettingsChange, SettingsNotSaved
 from rca.config.settings import Settings, get_settings
 from rca.contracts.nodes import NodeKind
@@ -49,7 +50,7 @@ from rca.contracts.revisions import IngestStatus
 from rca.extractors.marks import PaperWords, Place, file_version, letters, paper_words, place_now
 from rca.extractors.pdf_extractor import UnreadablePDFError
 from rca.extractors.pdf_pages import locate, page_png, page_sizes, page_words
-from rca.extractors.plain_files import UnreadableFileError
+from rca.extractors.plain_files import UnreadableFileError, read_text
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, SelectedText, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
@@ -143,6 +144,26 @@ class PaperWorkChange(BaseModel):
     notes_before: str | None = Field(default=None, max_length=100_000)
 
     _whole = field_validator("notes", "notes_before", mode="before")(_whole_characters)
+
+
+def _as_kept(value: object) -> object:
+    """A text as its file gives it back, or the next save would find another one there."""
+    if not isinstance(value, str):
+        return value
+    text = _whole_characters(value).replace("\0", "").lstrip("\ufeff")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+class NoteText(BaseModel):
+    """The text of a note written in RCA (step 72d)."""
+
+    text: str
+    # What the note was when typing began. Another text is not replaced.
+    before: str
+    # Keep what is replaced as an earlier version, whenever the last one was kept.
+    keep: bool = False
+
+    _kept = field_validator("text", "before", mode="before")(_as_kept)
 
 
 class HighlightPlace(BaseModel):
@@ -457,6 +478,15 @@ def create_app(
     # deletes its file only here; anything added from disk belongs to the user.
     upload_dir = (cfg.filesystem_root / ".rca" / "uploads").absolute()
     _follow_uploads(store, upload_dir)
+    notes = app.state.notes = WrittenNotes(store, ingester, scheduler, upload_dir)
+    notes.catch_up()
+
+    @contextmanager
+    def answering() -> Iterator[None]:
+        """An answer is being written; what the user just wrote in a note is read before it."""
+        notes.read_now()
+        with scheduler.answering():
+            yield
 
     @router.get("/health")
     def health() -> dict[str, str]:
@@ -519,6 +549,9 @@ def create_app(
                 "reading_status": summary["reading_status"],
                 "has_notes": summary["has_notes"],
                 "highlight_count": summary["highlight_count"],
+                "can_be_edited": summary["kind"] == "note"
+                and not summary["file_is_anothers"]
+                and notes.file_of(summary["metadata"].get("latest_path")) is not None,
             }
             for summary, missing in rows
         ]
@@ -636,6 +669,46 @@ def create_app(
             "is_markdown": node.kind == NodeKind.note and path.endswith(".md"),
         }
 
+    @contextmanager
+    def note_errors() -> Iterator[None]:
+        try:
+            yield
+        except NoteMissingError as exc:
+            detail = "This note is no longer in your library, or cannot be changed here."
+            raise HTTPException(status_code=404, detail=detail) from exc
+        except NoteChangedError as exc:
+            detail = "This note was changed in another window."
+            raise HTTPException(status_code=409, detail=detail) from exc
+        except UnreadableFileError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.get("/note-text/{source_id:path}")
+    def get_note_text(source_id: str) -> dict[str, Any]:
+        """The text of a note as it was saved, to go on writing it."""
+        with note_errors():
+            return notes.text(source_id)
+
+    @router.put("/note-text/{source_id:path}")
+    def save_note_text(source_id: str, note: NoteText) -> dict[str, Any]:
+        """Save a note. With an ID that is not there yet, "src:note/note-" and 32 hexadecimal
+        digits, and nothing `before`, it is a new one."""
+        if len(note.text.encode()) > LONGEST:
+            detail = "A note can have at most a million characters. Go on in a new one."
+            raise HTTPException(status_code=422, detail=detail)
+        with note_errors():
+            return notes.save(source_id, note.text, note.before, note.keep)
+
+    @router.get("/note-versions/{source_id:path}")
+    def get_note_versions(source_id: str) -> dict[str, Any]:
+        return {"versions": store.note_versions(source_id)}
+
+    @router.get("/note-version/{version_id}/{source_id:path}")
+    def get_note_version(version_id: int, source_id: str) -> dict[str, str]:
+        text = store.note_version(source_id, version_id)
+        if text is None:
+            raise HTTPException(status_code=404, detail="This version is no longer there.")
+        return {"text": text}
+
     @router.get("/sources/{source_id:path}")
     def get_source(source_id: str) -> dict[str, Any]:
         node = store.get_node(source_id)
@@ -661,7 +734,7 @@ def create_app(
     @router.delete("/sources/{source_id:path}")
     def delete_source(source_id: str) -> dict[str, Any]:
         # Not while a file is being added: a newer version of this very note may be under way.
-        with scheduler.between_ingests():
+        with scheduler.between_ingests(), notes.lock:
             return remove_source(source_id)
 
     def remove_source(source_id: str) -> dict[str, Any]:
@@ -755,7 +828,7 @@ def create_app(
     def chat(payload: ChatRequest) -> dict[str, Any]:
         flow, model = chat_flow(payload)
         try:
-            with scheduler.answering():
+            with answering():
                 result = flow.generate_answer(
                     payload.query,
                     conversation_messages=payload.messages,
@@ -799,7 +872,7 @@ def create_app(
 
         def work() -> None:
             try:
-                with scheduler.answering():
+                with answering():
                     result = flow.generate_answer(
                         payload.query,
                         conversation_messages=payload.messages,
@@ -863,7 +936,7 @@ def create_app(
                 ),
             )
 
-        with scheduler.answering():
+        with answering():
             result = agent.run(payload.query)
         return {
             "answer": result.answer,
@@ -1119,7 +1192,7 @@ def create_app(
         for candidate in candidates:
             if suffix != ".pdf" and candidate.is_file() and not candidate.is_symlink():
                 earlier = upload_dir / f".earlier-{uuid.uuid4().hex}{suffix}"
-                shutil.copyfile(candidate, earlier)
+                shutil.copy2(candidate, earlier)  # with the time it was saved
                 break
             try:
                 # Claim the name atomically, so nothing already there is overwritten.
@@ -1145,6 +1218,11 @@ def create_app(
                 if written is None or written.metadata.get("latest_path") != str(candidate):
                     undo()
                 raise
+            # By the texts: what was changed in RCA may not have been read yet.
+            if earlier is not None and result.source_id.startswith("src:note/"):
+                replaced = read_text(earlier)
+                if replaced != read_text(candidate):
+                    notes.keep_version(result.source_id, replaced, earlier)
         finally:
             if earlier is not None:
                 earlier.unlink(missing_ok=True)

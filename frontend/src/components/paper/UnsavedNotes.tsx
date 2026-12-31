@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { conflictLabel } from './NotesState';
 import { askToDiscard, keepBoth, saveNotes, type Unsaved } from './useNotes';
 
 type UnsavedNotesProps = {
@@ -11,6 +12,12 @@ type UnsavedNotesProps = {
 export function UnsavedNotes({ notes, titleOf }: UnsavedNotesProps) {
   return notes.map((note) => <UnsavedNote key={note.target.key} note={note} titleOf={titleOf} />);
 }
+
+const ABOUT = {
+  paper: (title: string) => `Your notes about ${title} are`,
+  words: (title: string) => `Your note on a highlight in ${title} is`,
+  note: (title: string) => `Your note ${title} is`,
+};
 
 function UnsavedNote({ note: { target, text, reason, isConflict, isGone }, titleOf }: { note: Unsaved; titleOf?: UnsavedNotesProps['titleOf'] }) {
   const [copied, setCopied] = useState('');
@@ -25,7 +32,7 @@ function UnsavedNote({ note: { target, text, reason, isConflict, isGone }, title
   const title = titleOf ? `“${titleOf(target.sourceId)}”` : 'this paper';
   return (
     <div className="library-problem unsaved-note" role="alert">
-      {target.isOnWords ? `Your note on a highlight in ${title} is not saved: ${reason} ` : `Your notes about ${title} are not saved: ${reason} `}
+      {`${ABOUT[target.what](title)} not saved: ${reason} `}
       {isGone ? (
         <>
           <p>{text}</p>
@@ -39,7 +46,7 @@ function UnsavedNote({ note: { target, text, reason, isConflict, isGone }, title
         </>
       ) : (
         <button className="plain-button" onClick={() => void (isConflict ? keepBoth(target) : saveNotes(target.key))} type="button">
-          {isConflict ? 'Keep both' : 'Try again'}
+          {isConflict ? conflictLabel(target.what) : 'Try again'}
         </button>
       )}
     </div>

@@ -1,0 +1,168 @@
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError, type ApiNoteText, errorText, getNoteText } from '../../api/client';
+import { download } from '../../download';
+import { useChatLinks } from '../../hooks/useChatLinks';
+import { UseIn } from '../entries/UseIn';
+import { Icon } from '../Icon';
+import { NotesState } from '../paper/NotesState';
+import { hasDraft, useNotes } from '../paper/useNotes';
+import { MarkedNote } from '../viewer/MarkedNote';
+import { LONGEST_NOTE } from '../viewer/SourceText';
+import { fileName, joinNote, splitNote } from './noteText';
+import { isStarted, isWrittenHere, noteTextKey, wholeNote } from './notes';
+import { Versions } from './Versions';
+
+type NotePageProps = { id: string; onBack: () => void };
+
+/** A note of the reader's own: written here, or added as a file. */
+export function NotePage({ id, onBack }: NotePageProps) {
+  const queryClient = useQueryClient();
+  const isNew = isStarted(id) && queryClient.getQueryData(noteTextKey(id)) === undefined;
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: noteTextKey(id),
+    queryFn: () => getNoteText(id),
+    enabled: !isNew, // the server does not have it before its first save
+    retry: false,
+  });
+  const isGone = error instanceof ApiError && error.status === 404;
+  // Removed in another window while it was written: what was typed is still here.
+  if (data || isNew || hasDraft(`whole ${id}`)) {
+    return <OpenNote id={id} isNew={isNew} note={data} onBack={onBack} />;
+  }
+  return (
+    <section aria-label="Note" className="paper">
+      <Back onBack={onBack} />
+      {isLoading ? (
+        <p className="library-empty">Loading…</p>
+      ) : isGone ? (
+        <p className="library-empty">This note is not in your library.</p>
+      ) : (
+        <p className="library-problem" role="alert">
+          {`This note could not be loaded: ${errorText(error)} `}
+          <button className="plain-button" onClick={() => void refetch()} type="button">
+            Try again
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Back({ onBack }: { onBack: () => void }) {
+  return (
+    <button className="text-button paper-back" onClick={onBack} type="button">
+      <Icon name="back" />
+      Library
+    </button>
+  );
+}
+
+type OpenNoteProps = { id: string; isNew: boolean; note?: ApiNoteText; onBack: () => void };
+
+function OpenNote({ id, isNew, note, onBack }: OpenNoteProps) {
+  const { ask } = useChatLinks();
+  const notes = useNotes(wholeNote(useQueryClient(), id));
+  const { title, body } = splitNote(notes.text);
+  const [isReading, setReading] = useState(!isNew);
+  // A note that was added is called after its file when it says no title.
+  const called = (!isWrittenHere(id) && note?.title) || '';
+  const titleField = useRef<HTMLInputElement>(null);
+  const bodyField = useRef<HTMLTextAreaElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => (isNew ? titleField : heading).current?.focus(), []); // once, when it opens
+
+  const write = () => {
+    flushSync(() => setReading(false));
+    const field = bodyField.current;
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(field.value.length, field.value.length); // a note is mostly added to
+  };
+
+  const asTyped = <pre className="source-file">{body}</pre>;
+  // Not after a failure: the button pressed for it would go before the press ends.
+  const leave = () => (notes.problem ? undefined : notes.save());
+  return (
+    <section aria-label="Note" className="paper">
+      <div className="paper-column">
+        <div className="note-bar">
+          <Back onBack={onBack} />
+          <div aria-label="Show the note" className="note-modes" role="group">
+            <button aria-pressed={!isReading} onClick={write} type="button">
+              Write
+            </button>
+            <button aria-pressed={isReading} onClick={() => setReading(true)} type="button">
+              Read
+            </button>
+          </div>
+          <div className="paper-notes-foot">
+            <NotesState {...notes} />
+          </div>
+        </div>
+        {isReading ? (
+          <>
+            <h1 className="note-title" ref={heading} tabIndex={-1}>
+              {title || called || 'Untitled note'}
+            </h1>
+            <div className="answer-prose note-text">
+              {!body.trim() ? (
+                <p className="paper-empty">Nothing written yet.</p>
+              ) : note?.is_markdown !== false && body.length <= LONGEST_NOTE ? (
+                <MarkedNote instead={asTyped} range={null} text={body} />
+              ) : (
+                asTyped
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <input
+              aria-label="Title"
+              className="note-title"
+              maxLength={300}
+              onBlur={leave}
+              onChange={(event) => notes.type(joinNote(event.target.value, body))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  bodyField.current?.focus();
+                }
+              }}
+              placeholder={called || 'Title'}
+              ref={titleField}
+              value={title}
+            />
+            <textarea
+              aria-label="Text of the note"
+              className="note-writing"
+              onBlur={leave}
+              onChange={(event) => notes.type(joinNote(title, event.target.value))}
+              placeholder="Write here. It is saved as you type; Markdown works, such as ## for a heading and - for a list."
+              ref={bodyField}
+              value={body}
+            />
+          </>
+        )}
+        {isNew ? null : (
+          <>
+            <div className="paper-actions">
+              <button className="plain-button" onClick={() => ask(id)} type="button">
+                Ask about this note
+              </button>
+              <UseIn item={`file:${id}`} />
+              <button
+                className="text-button"
+                onClick={() => download(new Blob([notes.text], { type: 'text/markdown' }), fileName(title || called))}
+                type="button"
+              >
+                Download
+              </button>
+            </div>
+            <Versions id={id} onRestored={() => setReading(true)} />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

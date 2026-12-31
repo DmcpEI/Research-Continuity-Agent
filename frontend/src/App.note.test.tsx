@@ -1,0 +1,208 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import App from './App';
+import { forgetNotes } from './components/paper/useNotes';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const LOG = 'src:note/log';
+
+/** A server that keeps notes by the rules of the real one: what is saved must name what it replaces. */
+function openApp(path = '/library', held: Record<string, string> = {}) {
+  const server = { texts: new Map(Object.entries(held)), versions: [] as { id: number; of: string; text: string }[], isDown: false, saves: [] as string[] };
+  const keep = (of: string, text: string) => server.versions.unshift({ id: server.versions.length + 1, of, text });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const id = decodeURIComponent(url.replace(/^\/api\/(?:note-text|note-versions|sources|note-version\/\d+)\//, ''));
+      if (server.isDown && url.includes('note-text')) {
+        throw new TypeError('Failed to fetch');
+      }
+      if (url === '/api/sources') {
+        return json([...server.texts].map(([own, text]) => ({ id: own, kind: 'note', title: /^# (.*)/.exec(text)?.[1] ?? 'log', can_be_edited: true, chunk_count: 1 })));
+      }
+      if (url.startsWith('/api/note-text/') && method === 'PUT') {
+        const { text, before, keep: isKept } = JSON.parse(String(init?.body));
+        const now = server.texts.get(id);
+        if (now === undefined && before) {
+          return json({ detail: 'This note is no longer in your library, or cannot be changed here.' }, 404);
+        }
+        if (now !== undefined && now !== before && now !== text) {
+          return json({ detail: 'This note was changed in another window.' }, 409);
+        }
+        if (isKept && now) {
+          keep(id, now);
+        }
+        server.texts.set(id, text);
+        server.saves.push(text);
+        return json({ id, title: /^# (.*)/.exec(text)?.[1] ?? 'log', text, is_markdown: true });
+      }
+      if (url.startsWith('/api/note-text/')) {
+        const text = server.texts.get(id);
+        return text === undefined ? json({ detail: 'gone' }, 404) : json({ id, title: 'log', text, is_markdown: true });
+      }
+      if (url.startsWith('/api/note-versions/')) {
+        return json({ versions: server.versions.filter(({ of }) => of === id).map(({ id: own, text }) => ({ id: own, at: '2026-12-31T10:00:00+00:00', characters: text.length })) });
+      }
+      if (url.startsWith('/api/note-version/')) {
+        return json({ text: server.versions.find(({ id: own }) => url.includes(`/note-version/${own}/`))?.text });
+      }
+      if (method === 'DELETE') {
+        server.texts.delete(id);
+        return json({});
+      }
+      if (url.startsWith('/api/notebook?')) {
+        return json({ items: [], total: 0, kept: 0, papers: [], tags: [] });
+      }
+      return json({});
+    }),
+  );
+  const view = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { server, user: userEvent.setup(), ...view };
+}
+const body = () => screen.getByRole('textbox', { name: 'Text of the note' });
+const title = () => screen.getByRole('textbox', { name: 'Title' });
+const page = () => within(screen.getByRole('region', { name: 'Note' }));
+const openLog = `/library?paper=${encodeURIComponent(LOG)}`;
+
+describe('A note written in RCA (step 72d)', () => {
+  let ids: string[] = [];
+  afterEach(() => {
+    [LOG, ...ids].forEach(forgetNotes); // what is not saved outlives the page
+    ids = [];
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('is started from the list, saved as it is typed, and listed', async () => {
+    const { server, user } = openApp();
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'New note' }));
+    expect(title()).toHaveFocus();
+    expect(server.texts.size).toBe(0); // nothing typed, nothing kept
+    expect(page().queryByRole('button', { name: 'Ask about this note' })).not.toBeInTheDocument();
+    await user.keyboard('Foam cups{Enter}The gripper slips.');
+    expect(body()).toHaveValue('The gripper slips.');
+    await screen.findByText('Saved', undefined, { timeout: 3000 });
+    const [[id, text]] = [...server.texts];
+    ids.push(id);
+    expect(id).toMatch(/^src:note\/note-[\da-f]{32}$/);
+    expect(text).toBe('# Foam cups\n\nThe gripper slips.');
+    expect(page().getByRole('button', { name: 'Ask about this note' })).toBeInTheDocument();
+    await user.click(page().getByRole('button', { name: 'Library' }));
+    expect(await screen.findByRole('button', { name: 'Foam cups' })).toBeInTheDocument();
+  });
+
+  it('opens to be read, formatted, and is changed on "Write"', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\n## Week 7\n\nThe gripper *slips*.' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Log' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 2, name: 'Week 7' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    expect(body()).toHaveFocus();
+    fireEvent.change(body(), { target: { value: 'Shorter.' } });
+    fireEvent.blur(body());
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\nShorter.'));
+  });
+
+  it('called after its file is not given a title by opening it', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: 'Only text.' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'log' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    expect(title()).toHaveValue('');
+    expect(title()).toHaveAttribute('placeholder', 'log');
+    fireEvent.change(body(), { target: { value: 'Only text. More.' } });
+    fireEvent.blur(body());
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('Only text. More.'));
+  });
+
+  it('that another window changed is not replaced unseen, and "Save mine" keeps the other text', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\nOne.' });
+    await user.click(await screen.findByRole('button', { name: 'Write' }));
+    server.texts.set(LOG, '# Log\n\nOne. From elsewhere.');
+    fireEvent.change(body(), { target: { value: 'One. From here.' } });
+    fireEvent.blur(body());
+    expect(await screen.findByText(/Not saved: This note was changed in another window/)).toBeInTheDocument();
+    expect(server.texts.get(LOG)).toBe('# Log\n\nOne. From elsewhere.');
+    await user.click(screen.getByRole('button', { name: 'Save mine' }));
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\nOne. From here.'));
+    expect(server.versions.map(({ text }) => text)).toEqual(['# Log\n\nOne. From elsewhere.']);
+    expect(body()).toHaveValue('One. From here.');
+    // What is typed next replaces it as usual, without another version.
+    fireEvent.change(body(), { target: { value: 'One. From here. More.' } });
+    fireEvent.blur(body());
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\nOne. From here. More.'));
+    expect(server.versions).toHaveLength(1);
+  });
+
+  it('goes back to an earlier version, and the one left stays in the list', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\nNow.' });
+    server.versions.push({ id: 1, of: LOG, text: '# Log\n\nBefore.' });
+    await user.click(await screen.findByRole('button', { name: /14 characters/ }));
+    await user.click(await screen.findByRole('button', { name: 'Go back to this version' }));
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\nBefore.'));
+    expect(server.versions.map(({ text }) => text)).toContain('# Log\n\nNow.');
+    expect(await page().findByText('Before.')).toBeInTheDocument();
+  });
+
+  it('keeps what was typed when the server is gone, says so in the Library too, and saves it later', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\nOne.' });
+    await user.click(await screen.findByRole('button', { name: 'Write' }));
+    server.isDown = true;
+    fireEvent.change(body(), { target: { value: 'One. Two.' } });
+    fireEvent.blur(body());
+    expect(await screen.findByText(/Not saved: RCA could not be reached/)).toBeInTheDocument();
+    await user.click(page().getByRole('button', { name: 'Library' }));
+    expect(await screen.findByText(/Your note “Log” is not saved: RCA could not be reached/)).toBeInTheDocument();
+    server.isDown = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\nOne. Two.'));
+  });
+
+  it('removed in another window does not come back by itself, and what was typed is still there', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\nOne.' });
+    await user.click(await screen.findByRole('button', { name: 'Write' }));
+    server.texts.delete(LOG);
+    fireEvent.change(body(), { target: { value: 'One. Two.' } });
+    fireEvent.blur(body());
+    expect(await screen.findByText(/Not saved: This note is no longer in your library/)).toBeInTheDocument();
+    expect(server.texts.size).toBe(0);
+    expect(body()).toHaveValue('One. Two.');
+  });
+
+  it('says before it is removed that there is no other copy', async () => {
+    const own = `src:note/note-${'0a'.repeat(16)}`;
+    const { user } = openApp('/library', { [own]: '# Mine\n\nText.', [LOG]: '# Log\n\nText.' });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
+    await user.click(await screen.findByRole('button', { name: 'Remove “Mine”' }));
+    expect(confirm.mock.lastCall?.[0]).toMatch(/no other copy/);
+    await user.click(screen.getByRole('button', { name: 'Remove “Log”' }));
+    expect(confirm.mock.lastCall?.[0]).toMatch(/with what you changed in it here; your own file stays/);
+  });
+
+  it('that is not there says so', async () => {
+    openApp(openLog);
+    expect(await screen.findByText('This note is not in your library.')).toBeInTheDocument();
+  });
+
+  it('saves again what was typed while a save was on its way', async () => {
+    const { server, user } = openApp(openLog, { [LOG]: '# Log\n\n1' });
+    await user.click(await screen.findByRole('button', { name: 'Write' }));
+    fireEvent.change(body(), { target: { value: '12' } });
+    fireEvent.blur(body());
+    act(() => void fireEvent.change(body(), { target: { value: '123' } }));
+    fireEvent.blur(body());
+    await waitFor(() => expect(server.texts.get(LOG)).toBe('# Log\n\n123'));
+    expect(server.saves).toEqual(['# Log\n\n12', '# Log\n\n123']);
+  });
+});

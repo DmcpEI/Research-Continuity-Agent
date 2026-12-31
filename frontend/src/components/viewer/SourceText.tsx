@@ -27,7 +27,7 @@ export function findPassage(text: string, { text: passage, quote }: OpenPassage)
 
 /** Signs in a note that is formatted; a longer one stays as typed. An ordinary note of this length takes
  * 0.1 s; one made of "*a**" alone takes the parser 15 s, and that grows with the square of its length. */
-const LONGEST_NOTE = 100_000;
+export const LONGEST_NOTE = 100_000;
 
 /** The text as it stands in the file, with the range marked. */
 function PlainText({ text, range, isData }: { text: string; range: Range | null; isData: boolean }) {

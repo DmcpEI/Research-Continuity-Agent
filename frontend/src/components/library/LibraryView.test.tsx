@@ -84,7 +84,7 @@ describe('The Library page (step 61d)', () => {
     const { user } = show([]);
     expect(await screen.findByText(/No papers yet\. Add PDFs from this computer/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Notes 0' }));
-    expect(screen.getByText(/No notes yet\. Add Markdown or text files/)).toBeInTheDocument();
+    expect(screen.getByText(/No notes yet\. Write one here, or add Markdown or text files/)).toBeInTheDocument();
   });
 
   it('explains a missing PDF and offers to add it again', async () => {
