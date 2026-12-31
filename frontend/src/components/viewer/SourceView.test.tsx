@@ -48,7 +48,7 @@ describe('A passage in its source (step 60)', () => {
     expect(mark).toHaveStyle({ left: '10%', top: '25%', width: '50%', height: '2%' });
     expect(mark.closest('figure')).toContainElement(screen.getByRole('img', { name: 'Page 4' }));
     expect(scrolled).toEqual([mark]);
-    expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=4');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=4'));
   });
 
   it('says so when the passage is not in the PDF, and opens the page it was read from', async () => {
@@ -387,7 +387,7 @@ describe('Reading a paper (step 63d)', () => {
   it('gives the browser the page in view', async () => {
     const { scrollTo } = await read({ width: 400, height: 600 });
     scrollTo(3 * 510);
-    expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=4');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', '/api/sources/src:pdf/a/pdf#page=4'));
   });
 
   it('keeps the top when it is at the top', async () => {
