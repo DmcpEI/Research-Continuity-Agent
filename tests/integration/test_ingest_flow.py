@@ -1530,3 +1530,44 @@ def test_no_order_of_writing_renaming_and_removing_loses_a_note(
 ) -> None:
     done = _shuffle_notes(tmp_path, seed, two_folders)
     assert not [step for step in done if step.startswith("LOST")], done
+
+
+def test_a_file_that_changes_while_it_is_read_ends_with_its_last_text(tmp_path, monkeypatch):
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    path = tmp_path / "log.md"
+    path.write_text("# Log\n\nFirst text.")
+    extract = flow._extract
+
+    def saved_meanwhile(source_path: Path):
+        payload = extract(source_path)
+        monkeypatch.setattr(flow, "_extract", extract)
+        path.write_text("# Log\n\nSecond text.")
+        return payload
+
+    monkeypatch.setattr(flow, "_extract", saved_meanwhile)
+    source_id = flow.ingest_path(path).source_id
+    flow.ingest_path(path)  # what is noted as read must not hide a text that was not
+
+    assert "Second text." in flow._text_of(source_id)
+    assert "First text." not in flow._text_of(source_id)
+
+
+def test_a_file_that_never_stops_changing_is_read_and_read_again_later(tmp_path, monkeypatch):
+    flow = IngestFlow(settings=_settings_for(tmp_path))
+    path = tmp_path / "log.md"
+    path.write_text("# Log\n\nText 0.")
+    extract = flow._extract
+    reads = []
+
+    def always_saved(source_path: Path):
+        payload = extract(source_path)
+        reads.append(1)
+        path.write_text(f"# Log\n\nText {len(reads)}.")
+        return payload
+
+    monkeypatch.setattr(flow, "_extract", always_saved)
+    source_id = flow.ingest_path(path).source_id
+    monkeypatch.setattr(flow, "_extract", extract)
+    flow.ingest_path(path)
+
+    assert f"Text {len(reads)}." in flow._text_of(source_id)

@@ -179,7 +179,13 @@ class IngestFlow:
         """Add a file, or the newer version of one. `source_id` says which source it belongs to
         when the caller knows; otherwise its path, name and text tell."""
         source_path = Path(os.path.abspath(path))  # to be found again from any folder
-        payload = self._extract(source_path)
+        # The hash says which bytes the text is from. When the file is saved meanwhile it is read
+        # again; if that does not end, the older hash has it read once more next time.
+        for _ in range(3):
+            file_sha256 = self._file_sha256(source_path)
+            payload = self._extract(source_path)
+            if self._file_sha256(source_path) == file_sha256:
+                break
         payload = _valid_unicode(payload)
         if not any(char.isalnum() for char in payload["content"]):
             metadata = payload["metadata"]
@@ -187,7 +193,6 @@ class IngestFlow:
                 source_path.name, metadata.get("kind"), metadata.get("page_count")
             )
         ingest_name = self._normalize_ingest_name(source_path)
-        file_sha256 = self._file_sha256(source_path)
         # Step 41t (6c051f6) stored the hash of the text with its headers rebuilt.
         texts = (payload.get("identity_text", payload["content"]), payload["content"])
         text_hashes = tuple(map(self._content_sha256, texts))
