@@ -906,3 +906,39 @@ export function getPageUrl(sourceId: string, page: number, scale = 2): string {
 export function getPdfUrl(sourceId: string): string {
   return `/api/sources/${sourceId}/pdf`;
 }
+
+export type LineKind = 'result' | 'decision' | 'todo' | 'question';
+/** A sentence of a note, as it is written, and what the model or the reader said it is. */
+/** `at`: where on its line it starts. */
+export type ApiNoteLine = { line: number; at: number; text: string; under: string; about: string; kind: LineKind | null; is_main: boolean; by_me: boolean };
+/** `is_of_now`: whether the note is still as it was read. */
+type Made = { model: string; created_at: string; is_of_now: boolean };
+export type HelpKind = 'lines' | 'order';
+export type ApiNoteHelp = {
+  lines: (Made & { lines: ApiNoteLine[] }) | null;
+  order: (Made & { text: string }) | null;
+  under_way: { what: HelpKind; done: number; of: number; is_stopped: boolean } | null;
+};
+
+export async function getNoteHelp(id: string): Promise<ApiNoteHelp> {
+  return parseJson<ApiNoteHelp>(await fetch(`/api/note-help/${id}`));
+}
+
+export async function askNoteHelp(id: string, what: HelpKind): Promise<ApiNoteHelp> {
+  return parseJson<ApiNoteHelp>(await sendJson('/api/note-help', 'POST', { source_id: id, what }));
+}
+
+export async function stopNoteHelp(id: string): Promise<{ id: string }> {
+  return parseJson<{ id: string }>(await sendJson('/api/note-help/stop', 'POST', { source_id: id }));
+}
+
+export async function sayLineKind(id: string, text: string, kind: LineKind | null): Promise<ApiNoteHelp> {
+  return parseJson<ApiNoteHelp>(await sendJson(`/api/note-help/${id}`, 'PATCH', { text, kind }));
+}
+
+export type ApiNoteChange = { what: 'same' | 'added' | 'removed' | 'moved' | 'changed'; text: string; was?: string };
+
+/** What changed in a note since an earlier version. */
+export async function getNoteChanges(id: string, version: number): Promise<{ changes: ApiNoteChange[] }> {
+  return parseJson(await fetch(`/api/note-changes/${version}/${id}`));
+}

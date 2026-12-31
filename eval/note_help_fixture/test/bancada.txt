@@ -1,0 +1,16 @@
+bancada de testes motor
+sensor de binário com desvio de 0.3 Nm <<result>>
+pôr a zero antes de cada ensaio <<decision>>
+ensaio 1: 82 graus ao fim de 10 min <<result>>
+ensaio 2 com ventoinha: 61 <<result>>
+ventoinha fica <<decision>>
+será o rolamento que apita? <<question>>
+rolamento trocado, continua a apitar <<result>>
+então é a correia??? <<question>>
+encomendar correia de 6 mm <<todo>>
+rendimento 71% a 2000 rpm, 78% a 3000 <<result>>
+acima de 3500 vibra demasiado <<result>>
+não passar dos 3500 <<decision>>
+fotografias para o relatório <<todo>>
+chave da oficina está na secretaria
+falar com o fornecedor por causa do binário máximo <<todo>>

@@ -2462,6 +2462,157 @@ button.note-number {
   margin-top: 0;
 }
 
+/* The overview stands beside the note, and under it where there is no room. */
+.has-overview {
+  container-type: inline-size;
+}
+
+.has-overview .note-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 640px) minmax(300px, 380px);
+  justify-content: center;
+  gap: var(--s-8);
+}
+
+.has-overview .paper-column {
+  width: 100%;
+}
+
+.note-overview {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: calc(100dvh - var(--s-12));
+  padding: 0 0 var(--s-6) var(--s-6);
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 940px) {
+  .has-overview .note-columns {
+    grid-template-columns: minmax(0, 640px);
+  }
+
+  .note-overview {
+    position: static;
+    height: auto;
+    padding: 0;
+    border-left: none;
+  }
+}
+
+.paper .note-overview h2 {
+  margin-top: 0;
+}
+
+.note-overview > .note-modes {
+  flex-wrap: wrap;
+  margin: 0 0 var(--s-4) calc(-1 * var(--s-2));
+}
+
+.note-overview h3,
+.note-overview summary {
+  margin: var(--s-4) 0 var(--s-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.note-overview summary {
+  cursor: pointer;
+}
+
+.note-overview-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.note-lines,
+.note-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-lines li > button {
+  display: block;
+  width: calc(100% + 2 * var(--s-2));
+  margin: 0 calc(-1 * var(--s-2));
+  padding: var(--s-1) var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.note-lines li > button:hover,
+.note-lines li > button[aria-expanded='true'] {
+  background: var(--raised);
+}
+
+.note-lines button small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.note-line-more {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-2) 0 var(--s-3);
+}
+
+.note-line-more > [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.note-line-more .chip-button[aria-pressed='true'] {
+  background: var(--raised);
+  font-weight: 600;
+}
+
+.note-in-order em {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-style: normal;
+}
+
+.note-changes li {
+  margin-bottom: var(--s-3);
+}
+
+.note-changes small,
+.note-changes .is-same,
+.note-changes del {
+  color: var(--text-2);
+}
+
+.note-changes small,
+.note-changes .is-same {
+  display: block;
+  font-size: var(--fs-sm);
+}
+
+.note-changes del,
+.note-changes span {
+  display: block;
+}
+
+.note-since {
+  margin-bottom: var(--s-3);
+}
+
 .note-version {
   padding: 0 var(--s-2) var(--s-4);
 }

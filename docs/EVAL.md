@@ -3187,3 +3187,32 @@ This is what the model gets to read, not what it answers. A question about one p
 
 With fewer than four slots, which is when a question is about other papers too, the search by meaning still chooses alone: that was not
 measured.
+
+## Help with notes (step 72e)
+Eight made-up notes, four to work on ("dev") and four held out ("test"), in English and Portuguese: bullets under days, prose, loose lines without any sign. 119 sentences are labelled as a result, a decision, a to-do or a question. Model: qwen3.5:4b.
+
+**What kind a line is**
+
+| Asked for | Right of what it gives | Found |
+|---|---|---|
+| The numbers of the lines of each kind (dev) | 74% | 77% |
+| One kind for each line (dev) | 88% | 87% |
+| The same, held out | 87% | 88% |
+| With the short lines over a list, dev | 88% | 88% |
+| The same, held out (as it is now) | 85% | 90% |
+
+Most mistakes are a decision taken for a result ("arm speed stays at 0.2 m/s, faster and the stems shake") and fragments ("cable, not the sensor"). Without the indentation of the note it was 83% and 84%.
+
+**A summary in the model's words was tried and dropped.** Over several lines it invents: "60%" for 6 of 10, "this Friday" for a Thursday, 17 of 20 after a later line corrected it to 15. Written from one line at a time, and checked for its numbers, its words and its "not", 1 of about 50 sentences still said the opposite: "0.8 m without sonar, compared to 2.1 previously" for "0.8 m over 60 m, without sonar it was 2.1". So the main lines are shown as they are in the note.
+
+A short line over a list ("Thursday", but also "Speed stays at 0.2 from now on") was only shown over what stands under it, and never judged. Now it is a line too: one more is found in each set, and in the held-out one, one more has the wrong kind.
+
+**Main lines.** On the held-out notes 21 lines are called main, at most 7 a note, none of them taken back by a later line. That is luck as much as merit: with slightly different lines before it, a question that a later line answers was among them. In one note the best result (63%) was not among them, but the last one (140 days). "All lines" has it.
+
+**Under topics.** No line is lost, by how it is made. Read by hand, about 9 of 10 pieces of the held-out notes stand under a topic that fits.
+
+**Time.** 7 to 14 s for the lines of a note of 15 to 28 lines, 7 to 10 s for its topics. A long private note (37,600 characters, 499 sentences) took 304 s and 191 s, about 18 s a call, and no line was lost; it was cut a little differently then, now into 563; it has at most 12 main lines too, which is little for so much text.
+
+Not measured: other models, other languages, notes of other people.
+
+Reproduce: `uv run python eval/run_note_help.py --split dev --topics`.

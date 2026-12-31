@@ -189,7 +189,15 @@ CREATE TABLE entries (                       -- what is kept and is not about on
     label           TEXT NOT NULL DEFAULT '' -- labels.id: which status; `status` is what it means. Empty (before step 66a-3): the one whose id is `status`
 );
 
-CREATE TABLE note_versions (                 -- texts a note had before (step 72d); a trigger removes them with the note
+CREATE TABLE note_versions (                 -- texts a note had before (step 72d); 
+CREATE TABLE note_help (                     -- what the model said of a note (step 72e); goes with the note
+    source_id   TEXT NOT NULL,
+    what        TEXT NOT NULL,               -- 'lines' or 'order'
+    body        TEXT NOT NULL,               -- JSON: NoteLines or OrderedNote of rca/flows/note_help_flow.py
+    text_sha256 TEXT NOT NULL,               -- of the text it is about: another one says "changed since"
+    PRIMARY KEY (source_id, what)
+);
+a trigger removes them with the note
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     source_id       TEXT NOT NULL,
     text            TEXT NOT NULL,

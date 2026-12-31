@@ -30,7 +30,7 @@ export function findPassage(text: string, { text: passage, quote }: OpenPassage)
 export const LONGEST_NOTE = 100_000;
 
 /** The text as it stands in the file, with the range marked. */
-function PlainText({ text, range, isData }: { text: string; range: Range | null; isData: boolean }) {
+export function PlainText({ text, range, isData }: { text: string; range: Range | null; isData: boolean }) {
   const [start, end] = range ?? [text.length, text.length];
   return (
     <pre className={isData ? 'source-file is-data' : 'source-file'}>

@@ -551,7 +551,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
         </div>
       </section>
       {paperId && isNote(paperId) ? (
-        <NotePage id={paperId} key={paperId} onBack={() => onOpenPaper(null)} />
+        <NotePage id={paperId} key={paperId} onBack={() => onOpenPaper(null)} onOpenNote={onOpenPaper} />
       ) : paperId ? (
         <PaperPage
           isLoading={isLoading}

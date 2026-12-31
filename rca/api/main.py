@@ -40,6 +40,8 @@ from pydantic import (
 )
 
 from rca.agent.loop import AgentLoop
+from rca.api.note_changes import changes_between
+from rca.api.note_help import HelpKind, HelpStoppedError, HelpUnderWayError, NoteHelpers
 from rca.api.open_questions import OpenQuestions
 from rca.api.scheduler import IngestQueueFull, Scheduler
 from rca.api.written_notes import (
@@ -60,6 +62,7 @@ from rca.extractors.plain_files import UnreadableFileError
 from rca.flows.fetch_flow import FetchedPaper, FetchError, fetch_paper
 from rca.flows.generate_flow import GeneratedAnswer, GenerateFlow, SelectedText, text_sha256
 from rca.flows.ingest_flow import EmptyDocumentError, IngestFlow, IngestResult
+from rca.flows.note_help_flow import NoteHelpError
 from rca.flows.retrieve_flow import RetrieveFlow
 from rca.flows.summary_flow import SummaryError, summarise
 from rca.llm.models import (
@@ -155,6 +158,22 @@ class PaperWorkChange(BaseModel):
 
 def _as_kept(value: object) -> object:
     return as_kept(_whole_characters(value)) if isinstance(value, str) else value
+
+
+class NoteHelpRequest(BaseModel):
+    source_id: str
+    what: HelpKind
+
+
+class NoteHelpStop(BaseModel):
+    source_id: str
+
+
+class LineKind(BaseModel):
+    """What the user says a line of a note is; null for none of them."""
+
+    text: str
+    kind: Literal["result", "decision", "todo", "question"] | None
 
 
 class NoteText(BaseModel):
@@ -500,6 +519,9 @@ def create_app(
     _follow_uploads(store, upload_dir)
     notes = app.state.notes = WrittenNotes(store, ingester, scheduler, upload_dir)
     notes.catch_up()
+    note_helpers = app.state.note_helpers = NoteHelpers(
+        store, notes, scheduler, lambda: generator.llm
+    )
 
     @contextmanager
     def answering() -> Iterator[None]:
@@ -733,6 +755,51 @@ def create_app(
         if text is None:
             raise HTTPException(status_code=404, detail="This version is no longer there.")
         return {"text": text}
+
+    @router.get("/note-changes/{version_id}/{source_id:path}")
+    def get_note_changes(
+        version_id: Annotated[int, PathParam(le=2**63 - 1)], source_id: str
+    ) -> dict[str, Any]:
+        """What changed in a note since an earlier version."""
+        before = get_note_version(version_id, source_id)["text"]
+        return {"changes": changes_between(before, get_note_text(source_id)["text"])}
+
+    @router.get("/note-help/{source_id:path}")
+    def get_note_help(source_id: str) -> dict[str, Any]:
+        """What the model said of a note, whether that is about the text of now, and how far it is
+        when it is reading the note."""
+        with note_errors():
+            return note_helpers.shown(source_id)
+
+    @router.post("/note-help")
+    def ask_note_help(payload: NoteHelpRequest) -> dict[str, Any]:
+        """Has the default model read a note, and keeps what it said in place of the last."""
+        try:
+            with note_errors():
+                return note_helpers.run(payload.source_id, payload.what)
+        except HTTPException:
+            raise
+        except HelpUnderWayError as exc:
+            detail = "RCA is reading this note already."
+            raise HTTPException(status_code=409, detail=detail) from exc
+        except HelpStoppedError:
+            return get_note_help(payload.source_id)
+        except NoteHelpError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.warning("Help with %s failed", payload.source_id, exc_info=True)
+            detail = f"The note could not be read: {_exception_message(exc)}"
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    @router.post("/note-help/stop")
+    def stop_note_help(payload: NoteHelpStop) -> dict[str, str]:
+        note_helpers.stop(payload.source_id)
+        return {"id": payload.source_id}
+
+    @router.patch("/note-help/{source_id:path}")
+    def change_note_help(source_id: str, line: LineKind) -> dict[str, Any]:
+        with note_errors():
+            return note_helpers.say_kind(source_id, line.text, line.kind)
 
     @router.get("/sources/{source_id:path}")
     def get_source(source_id: str) -> dict[str, Any]:

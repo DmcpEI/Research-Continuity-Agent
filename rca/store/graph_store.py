@@ -726,6 +726,27 @@ class GraphStore:
             ).fetchone()
         return row["text"] if row else None
 
+    def note_help(self, source_id: str) -> dict[str, dict[str, Any]]:
+        """What the model said of a note, by what it was asked for."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT what, body, text_sha256 FROM note_help WHERE source_id = ?", (source_id,)
+            ).fetchall()
+        return {
+            row["what"]: {**json.loads(row["body"]), "text_sha256": row["text_sha256"]}
+            for row in rows
+        }
+
+    def keep_note_help(self, source_id: str, what: str, body: str, text_sha256: str) -> bool:
+        """In place of the last one. False when the note is not in the library any more."""
+        with self.connect() as connection:
+            kept = connection.execute(
+                "INSERT OR REPLACE INTO note_help (source_id, what, body, text_sha256) "
+                "SELECT id, ?, ?, ? FROM nodes WHERE id = ?",
+                (what, body, text_sha256, source_id),
+            )
+        return kept.rowcount > 0
+
     def paper_work(self, source_id: str) -> dict[str, Any]:
         """The reading status, notes and summary kept of a paper; empty ones when there are none."""
         with self.connect() as connection:

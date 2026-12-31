@@ -178,6 +178,12 @@ What it finds shows the words around the first match under the name, and opens a
 - "Earlier versions" stands under the note only when there are some: when each was saved and its length. One opens in its place, with "Go back to this version"; the text there was stays in the list.
 - Before one that was written in RCA is removed, the question says that there is no other copy.
 
+### Overview of a note (step 72e)
+- Beside the note, so that both can be read at once; under it where the page is narrower than 940 px. Four views in one row of quiet buttons: Main lines, All lines, By topic, Changes.
+- A line is one button. Pressed, it is marked in the note, and under it stands what can be done: another kind, "Add to Notebook". Nothing of that is there before, or every line would have a row of boxes.
+- Under a line stands small what it stood under in the note (a day, the point above it): "11 fine, 19 lost" says nothing alone.
+- It says once, under the lines, which model read the note and that it can misjudge. No sparkles, no "AI".
+
 ### Notebook
 
 - One list, newest first: highlights, notes, saved answers, and questions, ideas and decisions. An entry says its kind in words, its source, page and day, then the words

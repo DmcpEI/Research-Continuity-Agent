@@ -6,7 +6,7 @@ import { keepNote, noteTextKey, versionsKey } from './notes';
 
 const FIRST = 5;
 
-const toMoment = (value: string) =>
+export const toMoment = (value: string) =>
   new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** The texts a note had before, and the way back to one of them. */

@@ -7,6 +7,7 @@ import { splitNote } from './noteText';
 /** Where react-query keeps the text of a note, and the list of its earlier versions. */
 export const noteTextKey = (id: string) => ['note-text', id];
 export const versionsKey = (id: string) => ['note-versions', id];
+export const helpKey = (id: string) => ['note-help', id];
 
 export const isNote = (sourceId: string) => sourceId.startsWith('src:note/');
 
@@ -44,6 +45,7 @@ export async function keepNote(queryClient: QueryClient, id: string, text: strin
   }
   void queryClient.invalidateQueries({ queryKey: ['notebook'] });
   void queryClient.invalidateQueries({ queryKey: versionsKey(id) });
+  void queryClient.invalidateQueries({ queryKey: helpKey(id) }); // is of a text before this one
 }
 
 export const wholeNote = (queryClient: QueryClient, id: string): NotesTarget => {

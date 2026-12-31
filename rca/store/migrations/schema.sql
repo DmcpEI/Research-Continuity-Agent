@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS note_versions (
     kept_at TEXT NOT NULL
 );
 
+-- What the model said of a note when it was asked to (step 72e): "lines", the kind of each, or
+-- "order", its pieces under topics. RCA's work and not the user's words, so nothing searches it.
+CREATE TABLE IF NOT EXISTS note_help (
+    source_id TEXT NOT NULL,
+    what TEXT NOT NULL,
+    body TEXT NOT NULL,
+    text_sha256 TEXT NOT NULL, -- of the text it is about
+    PRIMARY KEY (source_id, what)
+);
+
 -- What was asked and answered. Of a deleted conversation only the row stays, without its words.
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
@@ -179,6 +189,9 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS notes_versions AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
     DELETE FROM note_versions WHERE source_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS notes_help AFTER DELETE ON nodes WHEN old.kind = 'note' BEGIN
+    DELETE FROM note_help WHERE source_id = old.id;
 END;
 
 CREATE INDEX IF NOT EXISTS idx_note_versions_source_id ON note_versions(source_id);

@@ -1,0 +1,15 @@
+gpu nova chegou
+driver 550 dá erro, com o 535 funciona <<result>>
+treino passa de 9h para 5h30 <<result>>
+batch 32 (com 64 não cabe) <<decision>>
+perguntar ao colega se posso usar a máquina ao fim de semana <<todo>>
+loss desce mas a validação sobe a partir da época 12 <<result>>
+parar na época 12 então <<decision>>
+aumentar dados com rotação? as peças nunca aparecem rodadas <<question>>
+rotação: não ajuda, 83.1 vs 83.4 <<result>>
+fora com a rotação <<decision>>
+dropout 0.3
+fazer a tabela das ablações <<todo>>
+porque é que a classe 7 fica sempre em 40%? <<question>>
+classe 7: metade das etiquetas estava errada <<result>>
+corrigir etiquetas da classe 7 e treinar outra vez <<todo>>
