@@ -23,6 +23,7 @@ from rca.flows.runs_question import (
 from rca.llm.client import ChatMessage, LLMClient
 from rca.retrieval.own_notes import asks_about_me, asks_for_papers
 from rca.retrieval.runs import (
+    MOST_BESIDE,
     STATE_NAMES,
     Comparison,
     Op,
@@ -242,7 +243,7 @@ def write_answer(
     elif query.kind == "average" and measure:
         if len(rows) == 1:
             lines.append(
-                f"Only 1 run{where} has a value for {field}, so there is no average: "
+                f"Only 1 {'finished ' if found.unfinished else ''}run{where} has a value for {field}, so there is no average: "
                 f"**{_safe(rows[0].name)}**, **{value(rows[0])}** {cite(rows[0])}."
             )
         elif found.average is None:
@@ -283,7 +284,7 @@ def write_answer(
     listed = rows[:_MOST_ROWS]
     if query.kind == "count":
         pass
-    elif len(rows) > 1 and (columns or len(rows) > 4):
+    elif len(rows) > 1 and (columns or len(rows) > MOST_BESIDE):
         if any(run.state != "complete" for run in rows):
             columns = [column for column in columns if column not in STATE_NAMES] + [""]
         if "date" not in columns and not measure:
@@ -326,8 +327,8 @@ def write_answer(
         )
         lines.insert(
             0,
-            f"{_safe(scales.field)} seems to be on two scales: {small} against {large}. RCA takes "
-            "the numbers as they are written, so what follows may be wrong.",
+            f"The values of {_safe(scales.field)} seem to be on two scales: {small} against "
+            f"{large}. RCA takes them as they are written, so what follows may be wrong.",
         )
     if query.left_out:
         said = _listed([f"“{_safe(text)}”" for text in query.left_out])

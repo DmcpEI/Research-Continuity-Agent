@@ -45,6 +45,36 @@ def test_a_value_has_the_shortest_name_that_no_other_value_has() -> None:
     assert set(runs.fields) == {"name", "dev.f1", "test.f1", "seed", "config.loss", "results.loss"}
 
 
+def test_no_value_of_a_file_takes_the_name_of_another() -> None:
+    draw = random.Random(68)
+    groups = ["config", "params", "metrics", "results", "metadata"]
+    for _ in range(300):
+        files = []
+        for at in range(3):
+            data: dict = {"name": f"R{at}"}
+            for number in range(draw.randint(1, 5)):
+                key = draw.choice(["loss", "Loss", "lr"])
+                group = draw.choice([None, *groups])
+                (data if group is None else data.setdefault(group, {}))[key] = number
+            files.append(data)
+        for one in make_runs(*files).runs:
+            data = next(data for data in files if data["name"] == one.name)
+            count = sum(len(v) if isinstance(v, dict) else 1 for v in data.values())
+            assert len(one.values) == count, files
+
+
+def test_a_setting_of_that_name_does_not_part_what_was_measured() -> None:
+    runs = make_runs(
+        {"name": "A", "metrics": {"loss": 0.2}},
+        {"name": "B", "results": {"Loss": 0.1}},
+        {"name": "C", "config": {"loss": "mse"}, "results": {"loss": 0.3}},
+        {"name": "D", "params": {"loss": "l1"}},
+    )
+    assert set(runs.fields) == {"name", "metrics.loss", "config.loss"}
+    found = runs.compare(RunQuery(kind="best", measure="metrics.loss", order="lowest"))
+    assert names(found.rows) == ["B", "A", "C"]
+
+
 @pytest.mark.parametrize(
     ("said", "state"),
     [
@@ -283,6 +313,16 @@ def test_two_values_of_one_condition_stand_together_however_they_are_given() -> 
         ("time_to_success", (0.5, 12), False),
         ("score", (0.5, 3000), False),
         ("score", (-0.5, 0.5, 12), False),
+        ("accuracy", (0.95, 9.2), False),  # 9.2 of 100 is as likely as another scale
+        ("win_rate", (0.5, 52), True),
+        ("top1", (0.76, 76.1), True),
+        ("mAP50", (0.6, 61), True),
+        ("mAP", (0.6, 61), True),
+        ("map_size", (0.5, 20), False),
+        ("position_accuracy_mm", (0.5, 12), False),
+        ("success_reward", (0.5, 10), False),
+        ("score_threshold", (0.5, 50), False),
+        ("learning_rate", (0.1, 10), False),
     ],
 )
 def test_a_share_on_two_scales_is_seen(measure: str, values: tuple, is_mixed: bool) -> None:
@@ -299,6 +339,61 @@ def test_a_condition_is_checked_for_two_scales_too() -> None:
     [scales] = found.scales
     assert (names(found.rows), names(scales.of_one)) == (["Old"], ["New"])
     assert sorted(names(scales.of_hundred)) == ["Low", "Old"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        RunQuery(kind="best", measure="score", where=[
+            {"field": "split", "value": "test"}, {"field": "score", "op": ">", "value": "0.5"}]),
+        RunQuery(kind="average", measure="score", runs=["src:experiment/r0", "src:experiment/r1"]),
+        RunQuery(where=[{"field": "split", "value": "test"}]),
+    ],
+)  # fmt: skip
+def test_a_run_that_is_not_compared_is_not_on_another_scale(query: RunQuery) -> None:
+    runs = make_runs(
+        run("A", 0.89, split="test"), run("B", 0.85, split="test"), run("C", 82, split="train"),
+        run("D", 82, split="val", status="failed"),
+    )  # fmt: skip
+    found = runs.compare(query)
+    assert sorted(names(found.rows)) == ["A", "B"] and not found.scales
+
+
+def test_two_scales_are_seen_in_all_that_is_shown() -> None:
+    runs = make_runs(run("A", 0.9, seed=1), run("B", 88, seed=2), run("C", 82, status="failed"))
+    two = ["src:experiment/r0", "src:experiment/r1"]
+    for query in (RunQuery(show=["score"]), RunQuery(runs=two), RunQuery(kind="compare", runs=two)):
+        assert [scales.field for scales in runs.compare(query).scales] == ["score"]
+    [scales] = runs.compare(RunQuery(kind="best", measure="score")).scales
+    assert names(scales.of_hundred) == ["B"]  # the failed one is not compared
+
+
+def test_a_kept_query_finds_a_value_by_the_name_it_had() -> None:
+    before = [run("A", 0.86), {"name": "B", "results": {"score": 0.99}}]
+    more = {"name": "C", "config": {"score": "x"}, "results": {"score": 0.5}}
+    old = RunQuery(
+        kind="best",
+        measure="score",
+        show=["score"],
+        where=[Condition(field="score", op=">", value="0")],
+    )
+    found = make_runs(*before, more).compare(old)
+    assert names(found.best) == ["B"] and found.query.measure == "metrics.score"
+    assert names(make_runs(*before).compare(found.query).best) == ["B"]
+    gone = RunQuery(kind="best", measure="nothing")
+    assert make_runs(*before).compare(gone).query.measure == "nothing"
+
+
+def test_nothing_is_said_of_files_that_were_not_chosen() -> None:
+    whole = {"src:experiment/a": ("A", [("chk:experiment/a:0000", '{"score": 1}')])}
+    broken = {"src:experiment/b": ("B", [("chk:experiment/b:0000", "{")])}
+    long = json.dumps({f"v{at}": at for at in range(1200)})
+    cut = {"src:experiment/c": ("C", [("chk:experiment/c:0000", long)])}
+    runs = Runs(whole | broken | cut, only={"src:experiment/a"})
+    assert (names(runs.runs), runs.unread, runs.cut) == (["A"], [], [])
+    assert set(runs.fields) == {"score"}
+    everything = Runs(whole | broken | cut)
+    assert (everything.unread, everything.cut) == (["B"], ["C"])
 
 
 def test_a_count_is_of_runs_whatever_they_have() -> None:

@@ -278,11 +278,19 @@ def test_one_run_has_no_average(runs: Runs) -> None:
     )
 
 
+def test_a_run_left_out_of_an_average_is_not_said_to_have_no_value() -> None:
+    runs = make_runs(run("Falcon", 0.86), run("Heron", 0.97, status="failed"))
+    text, _ = write_answer(runs.compare(RunQuery(kind="average", measure="score")), runs)
+    assert text.startswith("Only 1 finished run has a value for score, so there is no average: ")
+
+
 @pytest.mark.parametrize("kind", ["best", "average", "list", "compare"])
 def test_two_scales_are_said_before_the_answer(kind: str) -> None:
     runs = make_runs(run("Old", 82), run("New", 0.89))
     text, _ = write_answer(runs.compare(RunQuery(kind=kind, measure="score")), runs)
-    assert text.startswith("score seems to be on two scales: New (0.89) against Old (82). ")
+    assert text.startswith(
+        "The values of score seem to be on two scales: New (0.89) against Old (82). "
+    )
     assert "82** [[" in text or "| 82 |" in text  # as written, not converted
 
 

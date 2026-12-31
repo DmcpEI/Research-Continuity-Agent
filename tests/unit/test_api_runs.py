@@ -180,6 +180,18 @@ def test_a_value_has_one_name_whichever_sources_are_chosen(library) -> None:
     assert "Wren" not in reply["answer"]
 
 
+def test_a_run_that_was_not_chosen_does_not_part_a_value(library) -> None:
+    """Its setting "score" made two of the measured one, so that the worse run was the best."""
+    _, store, start = library
+    add_run(store, "Old", results={"score": 0.99})
+    add_run(store, "Wren", config={"score": "x"}, results={"score": 0.1})
+    client, *_ = start()
+    chosen = {"source_ids": ["src:experiment/falcon", "src:experiment/old"]}
+    query = {"kind": "best", "measure": "score", "order": "highest"}  # as kept before Wren
+    reply = client.post("/runs/compare", json={"query": query, **chosen}).json()
+    assert reply["answer"].startswith("**Old** has the highest metrics.score, of 2 runs: **0.99**")
+
+
 def test_a_count_and_half_an_emoji(library) -> None:
     client, *_ = library[2]()
     asked = {"kind": "count", "measure": "score"}
@@ -204,6 +216,17 @@ def test_runs_are_read_once_until_one_changes(library, monkeypatch) -> None:
     add_run(store, "Owl", metrics={"score": 1})
     reply = client.post("/chat", json={"query": "Which of my runs has the best score?"}).json()
     assert reply["answer"].startswith("**Owl**") and len(read) == 2
+
+
+def test_a_file_that_is_read_again_is_compared_as_it_is_now(library) -> None:
+    _, store, start = library
+    client, *_ = start()
+    query = {"query": "Which of my runs has the best score?"}
+    assert client.post("/chat", json=query).json()["answer"].startswith("**Kite**")
+    source = add_run(store, "Falcon", metrics={"score": 0.98})
+    again = {"id": source, "kind": NodeKind.experiment, "title": "Falcon", "text": ""}
+    store.upsert_node(Node(**again, metadata={"revision": 2}))  # as the ingest does
+    assert client.post("/chat", json=query).json()["answer"].startswith("**Falcon**")
 
 
 def test_the_values_to_choose_from(library) -> None:
