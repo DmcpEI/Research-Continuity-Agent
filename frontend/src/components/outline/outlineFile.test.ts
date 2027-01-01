@@ -1,7 +1,7 @@
 import type { ApiLinked, ApiNotebookItem, ApiOutline, ApiReference } from '../../api/client';
 import { DEFAULT_LABELS } from '../../hooks/useLabels';
-import { readMarkdown } from '../notebook/readMarkdown';
-import { fileNameOf, type OutlineTexts, together, toOutlineFile, withoutHeadings } from './outlineFile';
+import { readMarkdown, together } from '../notebook/readMarkdown';
+import { fileNameOf, type OutlineTexts, toOutlineFile, withoutHeadings } from './outlineFile';
 
 const BAGS = { sources: ['src:pdf/bags'], titles: ['Bags & boxes'] };
 const HIGHLIGHT = { id: 'highlight:h1', kind: 'highlight', ...BAGS, text: 'It opened 16 of 30 bags.', page: 6, note: 'Only *dry* ones.', at: null, tags: [] } as ApiNotebookItem;

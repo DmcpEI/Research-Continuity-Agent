@@ -3,7 +3,7 @@ import type { ApiLabels, ApiLinked, ApiNotebookItem, ApiOutline } from '../../ap
 import { displayTitle } from '../chat/suggestions';
 import { isEntry } from '../entries/entries';
 import { answerText, asFile, asQuote, asWords, type Cite, citeShort, closed, entryText, linkText, listOf, papersOf, referenceText } from '../notebook/markdown';
-import { type Edit, edited, everyNode, placeOf, readMarkdown } from '../notebook/readMarkdown';
+import { type Edit, edited, everyNode, placeOf, readMarkdown, together } from '../notebook/readMarkdown';
 import type { ReferenceOf } from '../references/reference';
 import { heading, latexDocument, toLatex } from './latex';
 
@@ -64,59 +64,6 @@ function asBold(heading: Heading, markdown: string, start: number): string {
     return inside.replace(/[*_-]/g, '\\$&');
   }
   return `**${inside}${/(?:^|[^\\])(?:\\\\)*\\$/.test(inside) ? '\\' : ''}**`;
-}
-
-const nameOf = (text: string) => text.toLowerCase().replace(/\s+/g, ' ');
-const LABEL = /\[(?:\\.|[^[\]\\])*\]/;
-
-/** The parts of one file. A link or a footnote with a name leads to what its own note says, also when another note has
- * the same name; and a list does not go on in the next. */
-export function together(parts: readonly string[]): string {
-  const roots = parts.map(readMarkdown);
-  const read = parts.map(nameOf);
-  const named = parts.map((part, index) => {
-    const nodes = everyNode(roots[index]);
-    const names = new Map<string, string>(); // "[^1]" or "[1]", and the new one
-    for (const node of nodes) {
-      if (node.type === 'definition' || node.type === 'footnoteDefinition') {
-        const { start, end } = placeOf(node);
-        const old = nameOf(LABEL.exec(part.slice(start, end))?.[0] ?? '');
-        if (old && read.some((text, other) => other !== index && text.includes(old))) {
-          let next = `${old.slice(0, -1)}-${index}]`;
-          while (read.some((text) => text.includes(next))) {
-            next = `${next.slice(0, -1)}-${index}]`;
-          }
-          names.set(old, next);
-        }
-      }
-    }
-    const edits = nodes.flatMap((node): Edit[] => {
-      const isReference = node.type === 'linkReference' || node.type === 'imageReference';
-      if (!isReference && node.type !== 'footnoteReference' && node.type !== 'definition' && node.type !== 'footnoteDefinition') {
-        return [];
-      }
-      const { start, end } = placeOf(node);
-      const own = part.slice(start, end);
-      const label = isReference ? (new RegExp(`${LABEL.source}$`).exec(own)?.[0] ?? '') : (LABEL.exec(own)?.[0] ?? '');
-      if (isReference && node.referenceType !== 'full') {
-        // Its words are its name: "[a]" or "[a][]".
-        const words = label === '[]' ? own.slice(0, -2) : own;
-        const next = names.get(nameOf(words.replace(/^!/, '')));
-        return next ? [{ start: start + words.length, end, to: next }] : [];
-      }
-      const next = names.get(nameOf(label));
-      const at = isReference ? end - label.length : start;
-      return next ? [{ start: at, end: at + label.length, to: next }] : [];
-    });
-    return edited(part, edits);
-  });
-  const isList = (node?: Nodes) => node?.type === 'list';
-  return named
-    .map((part, index) => {
-      const before = roots[index - 1]?.children;
-      return isList(before?.[before.length - 1]) && isList(roots[index].children[0]) ? `<!-- -->\n\n${part}` : part;
-    })
-    .join('\n\n');
 }
 
 function textOf(linked: ApiLinked, { items, texts, labels }: OutlineTexts, cite: Cite): string {

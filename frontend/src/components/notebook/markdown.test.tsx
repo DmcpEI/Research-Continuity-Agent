@@ -47,6 +47,15 @@ const read = (markdown: string) => render(<Markdown remarkPlugins={[remarkGfm]}>
 const quotes = (page: HTMLElement) => [...page.querySelectorAll('blockquote')].map((quote) => quote.textContent?.trim());
 
 describe('The notebook as a Markdown file', () => {
+  it('leads a footnote and a named link to what its own text says', () => {
+    const entry = (name: string) => ({ ...ANSWER, id: `entry:${name}`, kind: 'decision' as const, title: name, status: 'done' as const, label: 'done', text: `Use ${name}[^1], as [there].\n\n[^1]: Because of ${name}.\n\n[there]: http://${name}.example`, question: undefined, saved: undefined });
+    const page = read(toMarkdown([entry('red'), entry('blue')], {}, 'About.'));
+    const said = [...page.querySelectorAll('p')].filter((line) => line.textContent?.startsWith('Use '));
+    expect(said.map((line) => line.querySelector('a[href^="http"]')?.getAttribute('href'))).toEqual(['http://red.example', 'http://blue.example']);
+    const notes = said.map((line) => page.querySelector(line.querySelector('sup a')!.getAttribute('href')!.replace(/^#(.*)$/, '[id="$1"]'))?.textContent?.trim());
+    expect(notes).toEqual([expect.stringContaining('Because of red.'), expect.stringContaining('Because of blue.')]);
+  });
+
   it('keeps every quote word for word, whatever signs are in it', () => {
     const texts = [
       'a * b * c and _under_ __two__ ~one~ ~~two~~',

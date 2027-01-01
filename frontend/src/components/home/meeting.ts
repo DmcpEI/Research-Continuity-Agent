@@ -2,7 +2,7 @@ import type { ApiHome, ApiLabels, ApiNotebookItem, ApiRuns, EntryKind } from '..
 import { displayTitle } from '../chat/suggestions';
 import { type Entry, ENTRY_KINDS, isEntry, statusName } from '../entries/entries';
 import { asQuote, asWords, citeShort, closed, isDay, linkText, listOf, papersOf } from '../notebook/markdown';
-import { together } from '../outline/outlineFile';
+import { together } from '../notebook/readMarkdown';
 import { toDay } from '../paper/paperWork';
 import type { ReferenceOf } from '../references/reference';
 import { labelOf } from '../../hooks/useLabels';

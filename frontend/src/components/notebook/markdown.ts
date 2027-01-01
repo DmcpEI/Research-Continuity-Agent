@@ -7,7 +7,7 @@ import { displayTitle } from '../chat/suggestions';
 import { type Entry, isEntry, linkKind, statusName } from '../entries/entries';
 import { toDay } from '../paper/paperWork';
 import { fullText, type ReferenceOf, shortCitation } from '../references/reference';
-import { edited, everyNode, placeOf, readMarkdown } from './readMarkdown';
+import { edited, everyNode, placeOf, readMarkdown, together } from './readMarkdown';
 
 /** The question and the answer of a saved one; they were kept by some version of this app. */
 export function toSaved({ saved }: ApiNotebookItem): { question?: Message; answer?: Message } {
@@ -207,5 +207,5 @@ export function toMarkdown(items: ApiNotebookItem[], texts: Record<string, strin
   if (known.length > 0) {
     parts.push('## References', listOf(known, referenceOf));
   }
-  return `${parts.filter(Boolean).join('\n\n')}\n`;
+  return `${together(parts.filter(Boolean))}\n`;
 }
