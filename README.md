@@ -29,7 +29,9 @@ Notes can be written in RCA: "New note" in the Library opens an empty page, save
 
 The Notebook has all of that in one place, with the answers you saved: search it, limit it by kind, source or tag, open an entry where it stands, or export it as Markdown.
 
-Your own questions, ideas and decisions are written down there too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds.
+Home shows where to go on, what is open and what you did on which day. "Page for a meeting" there makes one page of it since a day you choose, with decisions, experiments, papers and highlights, to copy or save.
+
+Your own questions, ideas and decisions are written down in the Notebook too, each with a status (also one you name yourself, such as "Waiting for supervisor") and with what it rests on: highlights, answers, papers, experiment runs, other entries. A decision opens all of it, and the page of a paper shows what rests on that paper. Ask "What did I decide about the dataset?" and the answer is that decision, with whether it still holds.
 
 For writing there are outlines: the sections of a thesis or a paper, with the quotes, notes, answers, decisions and runs that belong in each. A thing can be in as many sections as you like and stays one thing. An outline, or one section of it, is exported as Markdown or LaTeX, each quote with its source and page.
 

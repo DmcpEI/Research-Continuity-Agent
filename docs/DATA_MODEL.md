@@ -243,6 +243,17 @@ CREATE TABLE sections (                      -- an outline is a tree of these, i
     created_at      TEXT NOT NULL
 );
 
+CREATE TABLE happened (                      -- what was done and when, of what keeps only its last date or none (step 73); written by triggers, so by an earlier RCA too
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    item            TEXT NOT NULL,           -- "entry:" | "source:" (a paper) | "note:" (the notes on it) | "highlight:" (the note on it) | "section:", and its ID; its rows go with it, those of a section to the one it was in
+    what            TEXT NOT NULL,           -- made | changed, notes, placed (each once in five minutes) | status
+    list            TEXT NOT NULL,           -- of a status, as the next three: as labels.list
+    before          TEXT NOT NULL,           -- labels.id; empty: made with a status, or the paper had none
+    label           TEXT NOT NULL,           -- labels.id; empty: the paper has none now
+    status          TEXT NOT NULL,           -- what it means (open, done, dropped); empty of a paper
+    at              TEXT NOT NULL            -- UTC
+);
+
 CREATE TABLE placed (                        -- what stands in a section (step 72c)
     section         TEXT NOT NULL,           -- sections.id
     item            TEXT NOT NULL,           -- as in links; nothing is copied

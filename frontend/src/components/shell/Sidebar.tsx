@@ -13,11 +13,13 @@ type SidebarProps = {
   onPickerOpenChange: (open: boolean) => void;
   /** Where the Library was left: a paper open there is open again. */
   libraryAt?: string;
-  /** The same for an outline open in the Notebook. */
+  /** The same for an outline open in the Notebook, and the page for a meeting on Home. */
   notebookAt?: string;
+  homeAt?: string;
 };
 
 const PAGES = [
+  { to: '/home', name: 'Home' },
   { to: '/', name: 'Ask' },
   { to: '/library', name: 'Library' },
   { to: '/notebook', name: 'Notebook' },
@@ -25,7 +27,7 @@ const PAGES = [
   { to: '/settings', name: 'Settings' },
 ];
 
-export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt, notebookAt }: SidebarProps) {
+export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt, notebookAt, homeAt }: SidebarProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { data: status, isError } = useStatus();
@@ -39,7 +41,7 @@ export function Sidebar({ chats, pickerOpen, onPickerOpenChange, libraryAt, note
       <p className="sidebar-name">RCA</p>
       <nav aria-label="Pages">
         {PAGES.map(({ to, name }) => (
-          <NavLink end key={to} to={(to === '/library' && libraryAt) || (to === '/notebook' && notebookAt) || to}>
+          <NavLink end key={to} to={(to === '/library' && libraryAt) || (to === '/notebook' && notebookAt) || (to === '/home' && homeAt) || to}>
             {name}
             {to === '/notebook' && offers.length > 0 ? (
               <span aria-label={`${offers.length} open ${offers.length === 1 ? 'question' : 'questions'} may be answered now`} className="nav-count" role="img">

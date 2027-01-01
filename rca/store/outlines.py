@@ -217,7 +217,9 @@ class OutlineStore:
             except UnknownSectionError:
                 return  # two windows can remove the same one
             connection.executemany(
-                "DELETE FROM sections WHERE id = ?", [(section["id"],) for section in within]
+                "DELETE FROM sections WHERE id = ?",
+                # The deepest first: what was done in each goes to the one that it is in.
+                [(section["id"],) for section in reversed(within)],
             )
 
     def place(

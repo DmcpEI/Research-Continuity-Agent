@@ -125,11 +125,53 @@ class GraphStore:
                         raise
             labels.add_defaults(connection)
             labels.repair(connection)
+            self._keep_known_dates(connection)
             # The triggers keep the index current on every write, so a full rebuild (6.8 s at
             # 2,492 papers) is only needed when the table or a trigger was missing, or the index
             # no longer holds exactly the nodes' rowids (damaged, or restored from a dump).
             if present != set(self._FTS_OBJECTS) or not self._fts_index_complete(connection):
                 self._sync_fts_index(connection)
+
+    # Of each: its item in `happened`, what it was, when, where that stands, and the row that tells
+    # that it is known.
+    _KNOWN_DATES = (
+        (
+            "entry",
+            "id",
+            "changed",
+            "updated_at",
+            "entries AS t WHERE updated_at > created_at",
+            "made",
+        ),
+        ("entry", "id", "made", "created_at", "entries AS t WHERE 1", "made"),
+        ("note", "source_id", "notes", "notes_at", "paper_work AS t WHERE notes_at <> ''", "notes"),
+        ("section", "id", "made", "created_at", "sections AS t WHERE parent IS NULL", "made"),
+        ("section", "id", "changed", "created_at", "sections AS t WHERE parent <> ''", "changed"),
+        (
+            "section",
+            "section",
+            "placed",
+            "created_at",
+            "placed AS t WHERE created_at <> ''",
+            "placed",
+        ),
+    )
+
+    def _keep_known_dates(self, connection: sqlite3.Connection) -> None:
+        """Of what is older than `happened`, the dates that are known: the next change would write
+        over them. Nothing is written, and no lock taken, when all are there."""
+        missing = [
+            f"SELECT '{kind}:' || t.{own}, '{what}', t.{at} FROM {rows} AND NOT EXISTS "
+            f"(SELECT 1 FROM happened WHERE item = '{kind}:' || t.{own} AND what = '{known}')"
+            + " AND kind <> 'answer'"
+            * (kind == "entry")
+            for kind, own, what, at, rows, known in self._KNOWN_DATES
+        ]
+        if any(connection.execute(f"{query} LIMIT 1").fetchone() for query in missing):
+            if not connection.in_transaction:
+                connection.execute("BEGIN IMMEDIATE")  # which waits for another that writes
+            for query in missing:
+                connection.execute(f"INSERT INTO happened (item, what, at) {query}")
 
     def upsert_node(self, node: Node) -> None:
         with self.connect() as connection:
@@ -989,12 +1031,13 @@ class GraphStore:
         """The index holds one document per node, under the node's rowid. FTS5 keeps a docsize row
         per document; comparing count, sum and max of the rowids also catches a dump-and-restore,
         which numbers the nodes 1..N again while the index keeps the old rowids (11 ms at 146,810
-        nodes, via idx_nodes_kind)."""
-        nodes = connection.execute("SELECT COUNT(*), SUM(rowid), MAX(rowid) FROM nodes").fetchone()
-        indexed = connection.execute(
-            "SELECT COUNT(*), SUM(id), MAX(id) FROM nodes_fts_docsize"
-        ).fetchone()
-        return tuple(nodes) == tuple(indexed)
+        nodes, via idx_nodes_kind). In one statement: what another process adds in between would
+        look like a damaged index."""
+        query = (
+            "SELECT (SELECT COUNT(*), SUM(rowid), MAX(rowid) FROM nodes) "
+            "IS (SELECT COUNT(*), SUM(id), MAX(id) FROM nodes_fts_docsize)"
+        )
+        return bool(connection.execute(query).fetchone()[0])
 
     @staticmethod
     def _sync_fts_index(connection: sqlite3.Connection) -> None:

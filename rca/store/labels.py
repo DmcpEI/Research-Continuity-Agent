@@ -6,7 +6,8 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
@@ -86,6 +87,8 @@ def add_defaults(connection: sqlite3.Connection) -> None:
     rows = connection.execute("SELECT list, id FROM labels").fetchall()
     present = {(row[0], row[1]) for row in rows}
     missing = [(place, row) for place, row in enumerate(DEFAULTS) if row[:2] not in present]
+    if not missing:
+        return  # else a transaction is open from here, and a write after a read in one cannot wait
     connection.executemany(
         "INSERT OR IGNORE INTO labels (list, id, name, colour, means, place, text) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -107,10 +110,21 @@ def repair(connection: sqlite3.Connection) -> None:
     fits = "FROM labels WHERE list = entries.kind AND means = entries.status AND NOT is_removed"
     wrong = f"kind <> 'answer' AND {ENTRY_LABEL} NOT IN (SELECT id {fits})"
     if connection.execute(f"SELECT 1 FROM entries WHERE {wrong} LIMIT 1").fetchone():
-        connection.execute(
-            "UPDATE entries SET label = "
-            f"coalesce((SELECT id {fits} ORDER BY place, rowid LIMIT 1), '') WHERE {wrong}"
-        )
+        if not connection.in_transaction:
+            connection.execute("BEGIN IMMEDIATE")  # nothing of another window is between
+        with unwritten(connection):
+            connection.execute(
+                "UPDATE entries SET label = "
+                f"coalesce((SELECT id {fits} ORDER BY place, rowid LIMIT 1), '') WHERE {wrong}"
+            )
+
+
+@contextmanager
+def unwritten(connection: sqlite3.Connection) -> Iterator[None]:
+    """Statuses that change in here were not changed by the user: no date is kept of it."""
+    last = connection.execute("SELECT coalesce(max(id), 0) FROM happened").fetchone()[0]
+    yield
+    connection.execute("DELETE FROM happened WHERE id > ?", (last,))
 
 
 def own_name(of: str, label_id: str, name: str | None) -> str | None:
@@ -306,16 +320,18 @@ class LabelStore:
             if used and of == "highlight":
                 connection.execute("UPDATE highlights SET kind = ? WHERE kind = ?", (to, label_id))
             elif used and of == "reading":
-                connection.execute(
-                    "UPDATE paper_work SET reading_status = ? WHERE reading_status = ?",
-                    (to, label_id),
-                )
+                with unwritten(connection):
+                    connection.execute(
+                        "UPDATE paper_work SET reading_status = ? WHERE reading_status = ?",
+                        (to, label_id),
+                    )
             elif used:
-                connection.execute(
-                    "UPDATE entries SET label = ?, status = ? "
-                    f"WHERE kind = ? AND {ENTRY_LABEL} = ?",
-                    (to, rows[to]["means"], of, label_id),
-                )
+                with unwritten(connection):
+                    connection.execute(
+                        "UPDATE entries SET label = ?, status = ? "
+                        f"WHERE kind = ? AND {ENTRY_LABEL} = ?",
+                        (to, rows[to]["means"], of, label_id),
+                    )
             connection.execute(
                 "UPDATE labels SET is_removed = 1 WHERE list = ? AND id = ?", (of, label_id)
             )

@@ -138,13 +138,24 @@ Weights: 400 and 600 only. Numbers that change or line up use `tabular-nums`, no
 
 ### Frame
 
-One sidebar with words, 224 px, on every page: the pages (Ask, Library, Notebook, Tasks, Settings), New question, the
+One sidebar with words, 224 px, on every page: the pages (Home, Ask, Library, Notebook, Tasks, Settings), New question, the
 recent questions, and at the bottom the model in use with one line on whether RCA can answer now.
 The open page is the only filled row. There is no top bar and no status bar. A page keeps its state
 while another one is open. Deleting a question is one click, with Undo in the same place.
 Rename and Delete lie over the end of the row the pointer is on, so names have the full width.
 "Find" above the questions is a row with a lens, not a boxed field: it is used less than the list.
 What it finds shows the words around the first match under the name, and opens at that question.
+
+### Home
+
+- One column of 760 px with three parts: "Go on", "Open", "What happened". A part without anything is left out or says so
+  in one line; an empty library gets one sentence and one button.
+- Each line is one button over its whole width and opens its place. The words on the right say what it is and when.
+- A day is a heading ("Today", "Yesterday", then the date) with two columns: what was done, and on what. A narrow window
+  has them under each other. More than five things in a group: the first four and "Show all n".
+- A name takes two lines at most; a whole question can be one.
+- "Page for a meeting" shows the page as it will be copied. Above it are the day it starts at and one box for each part
+  that has something, with how much.
 
 ### A paper
 

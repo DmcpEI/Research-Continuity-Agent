@@ -233,7 +233,7 @@ class NotebookStore:
             of[entry].extend(found)
 
     @staticmethod
-    def _as_linked(item: dict[str, Any]) -> dict[str, Any]:
+    def as_linked(item: dict[str, Any]) -> dict[str, Any]:
         """What the other end of a link shows of it."""
         text = item.get("title") or item.get("question") or item.get("text", "")
         return {
@@ -254,7 +254,7 @@ class NotebookStore:
     ) -> dict[str, Any] | None:
         """What a link points at as it is now; None when it is gone."""
         if item_id in by_id:
-            return self._as_linked(by_id[item_id])
+            return self.as_linked(by_id[item_id])
         kind, _, source_id = item_id.partition(":")
         row = (
             kind == "source"
@@ -294,7 +294,7 @@ class NotebookStore:
             if entry in are_shown:
                 by_id[entry]["rests_on"].append(self.linked_or_last(connection, row, by_id))
             if row["item"] in are_shown and entry in by_id:
-                by_id[row["item"]]["used_in"].append(self._as_linked(by_id[entry]))
+                by_id[row["item"]]["used_in"].append(self.as_linked(by_id[entry]))
         for row in connection.execute(
             "WITH RECURSIVE up(id, title, top, parent) AS (SELECT id, title, id, parent FROM "
             "sections UNION SELECT up.id, up.title, s.id, s.parent FROM up JOIN sections AS s "

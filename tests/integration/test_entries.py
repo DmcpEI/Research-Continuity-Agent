@@ -215,7 +215,8 @@ def test_a_library_from_before_keeps_its_answers(library, book) -> None:  # noqa
     answer = save(library)
     path = library.settings.graph_db_path
     with sqlite3.connect(path) as connection:
-        for name in ("entries_links",):
+        new = "SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%happened%'"
+        for name in ("entries_links", *(row[0] for row in connection.execute(new).fetchall())):
             connection.execute(f"DROP TRIGGER {name}")
         connection.execute("DROP TABLE links")
         connection.execute("ALTER TABLE entries DROP COLUMN status")

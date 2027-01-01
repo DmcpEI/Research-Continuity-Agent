@@ -3812,3 +3812,116 @@ button.note-number {
 .label-state .is-problem {
   color: var(--danger);
 }
+
+/* Home: where to go on, what is open, what happened when; and the page for a meeting. */
+.home {
+  max-width: 760px;
+}
+
+.home h3 {
+  margin: var(--s-4) 0 var(--s-1);
+  font-size: var(--fs-md);
+}
+
+.home-open h3 span {
+  color: var(--text-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-day dl {
+  margin: 0 0 var(--s-6);
+}
+
+.home-day dl > div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--s-2);
+}
+
+.home-day dt {
+  padding: var(--s-1) 0;
+  color: var(--text-2);
+}
+
+.home-day dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 0;
+}
+
+.home-place {
+  max-width: 100%;
+  min-height: 28px;
+  padding: var(--s-half) var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.home-place:hover {
+  background: var(--raised);
+}
+
+/* A whole question can be a name: two lines tell which one it is. */
+.home-place,
+.home .paper-questions li > button > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.home-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  margin: var(--s-4) 0 var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.home-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 28px;
+}
+
+.home-choices input[type='date'] {
+  min-height: 28px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.home-page {
+  margin-top: var(--s-4);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border);
+}
+
+.home .home-page h1 {
+  font-size: var(--fs-lg);
+}
+
+.home .home-page h3 {
+  font-size: var(--fs-read);
+}
+
+@media (max-width: 720px) {
+  .home-day dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

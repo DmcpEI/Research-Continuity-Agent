@@ -64,7 +64,7 @@ describe('App without the graph (step 56)', () => {
     expect(screen.queryByText(/active sources|concepts/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: /source|panel/i })).not.toBeInTheDocument();
     const links = within(screen.getByRole('navigation')).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual(['Ask', 'Library', 'Notebook', 'Tasks', 'Settings']);
+    expect(links.map((link) => link.textContent)).toEqual(['Home', 'Ask', 'Library', 'Notebook', 'Tasks', 'Settings']);
   });
 
   it('sends an unknown address to the chat', async () => {

@@ -53,8 +53,16 @@ const KINDS: { kind: SourceKind; tab: string; one: string; empty: string }[] = [
 const kindOf = (source: ApiSourceSummary): SourceKind =>
   source.kind === 'paper' || source.kind === 'experiment' ? source.kind : 'note';
 
+/** Where it is read: on a page of its own, or else beside the list. */
+const hasPage = (source?: ApiSourceSummary) => source?.kind === 'paper' || source?.can_be_edited;
+
 /** What the first screen of Ask has the Library do. */
-export type LibraryActions = { chooseFiles: () => void; addDemo: () => void };
+export type LibraryActions = {
+  chooseFiles: () => void;
+  addDemo: () => void;
+  /** Shows a paper, a note or an experiment, each where it is read. */
+  open: (sourceId: string) => void;
+};
 
 type LibraryViewProps = {
   onSourceRemoved: (sourceId: string) => void;
@@ -104,7 +112,7 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
 
   const handleOpen = (sourceId: string) => {
     const source = sources.find(({ id }) => id === sourceId);
-    if (source?.kind === 'paper' || source?.can_be_edited) {
+    if (hasPage(source)) {
       setOpenSourceId(null);
       onOpenPaper(sourceId);
     } else {
@@ -220,6 +228,20 @@ export function LibraryView({ onSourceRemoved, actions, paperId = null, onOpenPa
     addDemo: () => {
       void addDemo();
       takeFocus();
+    },
+    open: (sourceId) => {
+      const source = sources.find(({ id }) => id === sourceId);
+      const isPaper = sourceId.startsWith('src:pdf/');
+      setKind(source ? kindOf(source) : isPaper ? 'paper' : sourceId.startsWith('src:experiment/') ? 'experiment' : 'note');
+      if (!source) {
+        reload(); // not read yet, or added in another window since
+      }
+      if (source ? hasPage(source) : isPaper || isWrittenHere(sourceId)) {
+        onOpenPaper(sourceId);
+      } else {
+        onOpenPaper(null); // it is shown beside the list
+        setOpenSourceId(sourceId);
+      }
     },
   }));
 

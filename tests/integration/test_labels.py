@@ -344,6 +344,10 @@ def test_a_library_of_before_opens_with_all_it_had(library, book) -> None:  # no
     read_as(library, paper, "reading")
     entry = keep(library, status="dropped", links=[f"highlight:{marked}"])
     with sqlite3.connect(library.settings.graph_db_path) as db:  # as version 1.6 left it
+        new = "SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%happened%'"
+        for (name,) in db.execute(new).fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        db.execute("DROP TABLE happened")
         db.execute("DROP TABLE labels")
         db.execute("ALTER TABLE entries DROP COLUMN label")
     GraphStore(library.settings.graph_db_path)
@@ -355,6 +359,9 @@ def test_a_library_of_before_opens_with_all_it_had(library, book) -> None:  # no
     assert remove(library, "dropped", "decision").status_code == 409
     remove(library, "dropped", "decision", to=mine)
     assert book(item=entry)["items"][0]["label"] == mine
+    with sqlite3.connect(library.settings.graph_db_path) as db:
+        done = db.execute("SELECT what FROM happened WHERE item = ?", (entry,)).fetchall()
+    assert done == [("made",)]  # the one date it had; the status is no change by the user
 
 
 def test_a_start_that_was_cut_off_is_made_up_for(library) -> None:  # noqa: F811

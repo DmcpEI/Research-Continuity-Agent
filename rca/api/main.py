@@ -94,6 +94,7 @@ from rca.store.graph_store import (
     NotesChangedError,
     ReferenceChangedError,
 )
+from rca.store.home import HomeStore
 from rca.store.labels import (
     Colour,
     LabelChangedError,
@@ -910,7 +911,16 @@ def create_app(
             return {"runs": [], "fields": []}
         measures = set(runs.measures)
         return {
-            "runs": [{"id": run.id, "name": run.name} for run in runs.runs],
+            "runs": [
+                {
+                    "id": run.id,
+                    "name": run.name,
+                    "measures": {
+                        name: shown(value) for name, value in run.values.items() if name in measures
+                    },
+                }
+                for run in runs.runs
+            ],
             "fields": [
                 {
                     "name": name,
@@ -1654,6 +1664,7 @@ def create_app(
 
     notebook = NotebookStore(store.connect)
     open_questions = OpenQuestions(notebook, retrieve, scheduler)
+    home = HomeStore(notebook)
     router.include_router(outline_routes(OutlineStore(notebook)))
     router.include_router(
         reference_routes(store, source_pdf, find_reference, lambda: cfg.enable_downloads)
@@ -1691,6 +1702,13 @@ def create_app(
             limit=limit,
             with_evidence=evidence,
         )
+
+    @router.get("/home")
+    def get_home(since: datetime) -> dict[str, Any]:
+        """What happened since then, by the dates that were kept; where the user worked last; and
+        the questions, ideas and decisions that are open."""
+        notes.read_now(0.3)
+        return home.look(since)
 
     @contextmanager
     def entry_errors() -> Iterator[None]:

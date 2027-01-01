@@ -48,7 +48,8 @@ export type RunsQuery = {
 };
 
 export type ApiRuns = {
-  runs: { id: string; name: string }[];
+  /** `measures`: what was measured, as it is shown. */
+  runs: { id: string; name: string; measures?: Record<string, string> }[];
   fields: { name: string; values: string[]; is_measure: boolean }[];
 };
 
@@ -730,6 +731,24 @@ export type ApiNotebook = {
 export async function getNotebook(filters: Partial<NotebookFilters> & { item?: string; section?: string; evidence?: 'true' }, limit: number): Promise<ApiNotebook> {
   const asked = Object.entries({ ...filters, limit: String(limit) }).filter(([, value]) => value);
   return parseJson<ApiNotebook>(await fetch(`/api/notebook?${new URLSearchParams(asked)}`));
+}
+
+/** Something on Home that can be opened: as the other end of a link, or an outline. */
+export type ApiPlace = Omit<ApiLinked, 'kind'> & { kind: ApiLinked['kind'] | 'outline' };
+
+/** Something that happened (step 73). `placed`: put in an outline; `saved`: an answer; `notes`: on a paper. */
+export type ApiHomeEvent = { at: string; item: ApiPlace } & (
+  | { what: 'added' | 'changed' | 'made' | 'placed' | 'saved' | 'highlight' | 'notes' }
+  /** Of the `list` it was in then. `name`: what it is called now. `status`: what it means; '' of a paper. '' as `label`: none. */
+  | { what: 'status'; list: EntryKind | 'reading'; before: string; label: string; status: EntryStatus | ''; name: string | null }
+);
+
+/** `events`: the newest first. `recent`: where the user worked last, whatever the date. */
+export type ApiHome = { events: ApiHomeEvent[]; recent: { at: string; item: ApiPlace }[]; open: { at: string | null; item: ApiPlace }[] };
+
+export async function getHome(since: Date): Promise<ApiHome> {
+  const { events, recent, open } = await parseJson<Partial<ApiHome>>(await fetch(`/api/home?${new URLSearchParams({ since: since.toISOString() })}`));
+  return { events: events ?? [], recent: recent ?? [], open: open ?? [] };
 }
 
 export type ApiSavedAnswer = { id: string; conversation_id: string; message_id: string; has_tags: boolean; is_used?: boolean };

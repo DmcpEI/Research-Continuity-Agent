@@ -345,6 +345,21 @@ def test_opening_a_healthy_store_does_not_rebuild_the_search_index(tmp_path) -> 
     assert [node.id for node in store.search_nodes("vacuum")] == ["src:pdf/a"]
 
 
+def test_a_node_added_while_the_index_is_checked_is_no_damage(tmp_path) -> None:
+    store = GraphStore(tmp_path / "graph.sqlite3")
+    nodes = iter(Node(id=f"src:pdf/{i:03}", kind=NodeKind.paper, title="t") for i in range(9))
+
+    def add(_statement: str) -> None:  # what another process does, before each statement
+        store.upsert_node(next(nodes))
+
+    with store.connect() as connection:
+        connection.set_trace_callback(add)
+        is_complete = store._fts_index_complete(connection)
+        connection.set_trace_callback(None)
+    assert store.get_node("src:pdf/000")
+    assert is_complete
+
+
 def test_a_store_from_before_full_text_search_is_indexed_when_opened(tmp_path) -> None:
     import sqlite3
 

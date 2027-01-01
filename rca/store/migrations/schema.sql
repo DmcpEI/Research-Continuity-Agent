@@ -175,6 +175,22 @@ CREATE TABLE IF NOT EXISTS looks (
     PRIMARY KEY (entry, source_id)
 );
 
+-- What was done and when, of things that keep only their last date or none (step 73). Triggers write
+-- it, so an earlier RCA does too. `item`: "entry:", "source:" (a paper), "note:" (the notes on it),
+-- "highlight:" (the note on it) or "section:". `what`: "made", "changed", "notes", "placed" or "status". Only of a status: `list`,
+-- `before` and `label` as in `labels`, and `status`, what it means, empty for a paper.
+CREATE TABLE IF NOT EXISTS happened (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item TEXT NOT NULL,
+    what TEXT NOT NULL,
+    list TEXT NOT NULL DEFAULT '',
+    before TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00')
+);
+CREATE INDEX IF NOT EXISTS idx_happened_item ON happened(item, what, at);
+
 -- `item`: "highlight:", "note:" (on a paper), "file:" (a note added as a file), "answer:" or
 -- "entry:" (a question, idea or decision), and its ID. `key`: the tag without capitals and accents.
 CREATE TABLE IF NOT EXISTS tags (
@@ -208,6 +224,85 @@ CREATE TRIGGER IF NOT EXISTS entries_looks AFTER DELETE ON entries BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS sections_placed AFTER DELETE ON sections BEGIN
     DELETE FROM placed WHERE section = old.id;
+END;
+-- A text is saved while it is typed: one row for five minutes is enough, and no midnight anywhere is
+-- within them. It has the last time.
+CREATE TRIGGER IF NOT EXISTS happened_once BEFORE INSERT ON happened
+WHEN new.what IN ('changed', 'notes', 'placed') AND EXISTS (
+    SELECT 1 FROM happened WHERE item = new.item AND what = new.what AND at <= new.at
+    AND at >= substr(new.at, 1, 14) || printf('%02d', substr(new.at, 15, 2) / 5 * 5)
+) BEGIN
+    UPDATE happened SET at = new.at WHERE item = new.item AND what = new.what AND at <= new.at
+        AND at >= substr(new.at, 1, 14) || printf('%02d', substr(new.at, 15, 2) / 5 * 5);
+    SELECT RAISE(IGNORE);
+END;
+CREATE TRIGGER IF NOT EXISTS entries_made AFTER INSERT ON entries WHEN new.kind <> 'answer' BEGIN
+    INSERT INTO happened (item, what) VALUES ('entry:' || new.id, 'made');
+    INSERT INTO happened (item, what, list, label, status)
+    SELECT 'entry:' || new.id, 'status', new.kind, coalesce(nullif(new.label, ''), new.status),
+        new.status
+    WHERE new.status <> 'open';
+END;
+CREATE TRIGGER IF NOT EXISTS entries_changed AFTER UPDATE OF title, text ON entries
+WHEN new.kind <> 'answer' AND (new.title <> old.title OR new.text <> old.text) BEGIN
+    INSERT INTO happened (item, what) VALUES ('entry:' || new.id, 'changed');
+END;
+-- Another kind has other labels: that alone changes no status.
+CREATE TRIGGER IF NOT EXISTS entries_status AFTER UPDATE ON entries
+WHEN new.kind <> 'answer' AND (new.status <> old.status OR (new.kind = old.kind
+    AND coalesce(nullif(new.label, ''), new.status) <> coalesce(nullif(old.label, ''), old.status)))
+BEGIN
+    INSERT INTO happened (item, what, list, before, label, status)
+    VALUES ('entry:' || new.id, 'status', new.kind, coalesce(nullif(old.label, ''), old.status),
+        coalesce(nullif(new.label, ''), new.status), new.status);
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_made AFTER INSERT ON paper_work BEGIN
+    INSERT INTO happened (item, what, list, label)
+    SELECT 'source:' || new.source_id, 'status', 'reading', new.reading_status
+    WHERE new.reading_status <> '';
+    INSERT INTO happened (item, what)
+    SELECT 'note:' || new.source_id, 'notes' WHERE new.notes <> '';
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_status AFTER UPDATE OF reading_status ON paper_work
+WHEN new.reading_status <> old.reading_status BEGIN
+    INSERT INTO happened (item, what, list, before, label)
+    VALUES ('source:' || new.source_id, 'status', 'reading', old.reading_status,
+        new.reading_status);
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_notes AFTER UPDATE OF notes ON paper_work
+WHEN new.notes <> old.notes BEGIN
+    INSERT INTO happened (item, what) VALUES ('note:' || new.source_id, 'notes');
+END;
+-- A note on a highlight is one on its paper; it goes with the highlight.
+CREATE TRIGGER IF NOT EXISTS highlights_notes AFTER UPDATE OF note ON highlights
+WHEN new.note <> old.note BEGIN
+    INSERT INTO happened (item, what) VALUES ('highlight:' || new.id, 'notes');
+END;
+CREATE TRIGGER IF NOT EXISTS sections_made AFTER INSERT ON sections BEGIN
+    INSERT INTO happened (item, what)
+    VALUES ('section:' || new.id, CASE WHEN new.parent IS NULL THEN 'made' ELSE 'changed' END);
+END;
+CREATE TRIGGER IF NOT EXISTS sections_changed AFTER UPDATE OF title, text ON sections
+WHEN new.title <> old.title OR new.text <> old.text BEGIN
+    INSERT INTO happened (item, what) VALUES ('section:' || new.id, 'changed');
+END;
+CREATE TRIGGER IF NOT EXISTS placed_made AFTER INSERT ON placed BEGIN
+    INSERT INTO happened (item, what) VALUES ('section:' || new.section, 'placed');
+END;
+CREATE TRIGGER IF NOT EXISTS entries_happened AFTER DELETE ON entries BEGIN
+    DELETE FROM happened WHERE item = 'entry:' || old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS paper_work_happened AFTER DELETE ON paper_work BEGIN
+    DELETE FROM happened WHERE item IN ('source:' || old.source_id, 'note:' || old.source_id);
+END;
+CREATE TRIGGER IF NOT EXISTS highlights_happened AFTER DELETE ON highlights BEGIN
+    DELETE FROM happened WHERE item = 'highlight:' || old.id;
+END;
+-- The work in a section was work on its outline, and stays that.
+CREATE TRIGGER IF NOT EXISTS sections_happened AFTER DELETE ON sections BEGIN
+    UPDATE happened SET item = 'section:' || old.parent WHERE item = 'section:' || old.id
+        AND EXISTS (SELECT 1 FROM sections WHERE id = old.parent);
+    DELETE FROM happened WHERE item = 'section:' || old.id;
 END;
 -- What stands in a section keeps the words it had last, whoever removes it. (Of an entry:
 -- `Notebook.remove_entry`, because its sources come from what it rests on.)

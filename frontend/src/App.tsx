@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from './components/shell/Sidebar';
+import { HomeView } from './components/home/HomeView';
 import { ChatView } from './components/chat/ChatView';
 import { type LibraryActions, LibraryView } from './components/library/LibraryView';
 import { NotebookView } from './components/notebook/NotebookView';
@@ -10,12 +11,13 @@ import { ConversationsContext, useConversations } from './hooks/useConversations
 import { useStatus } from './hooks/useStatus';
 
 // Every answer changes the conversations; the other pages have nothing to redraw for it.
+const Home = memo(HomeView);
 const Library = memo(LibraryView);
 const Notebook = memo(NotebookView);
 const Tasks = memo(AgentView);
 const Settings = memo(SettingsView);
 
-const PAGES = ['/', '/library', '/notebook', '/agent', '/settings'];
+const PAGES = ['/', '/home', '/library', '/notebook', '/agent', '/settings'];
 
 const toLibrary = (paper: string | null) => (paper ? `/library?paper=${encodeURIComponent(paper)}` : '/library');
 
@@ -37,7 +39,16 @@ export default function App() {
     lastItem.current = new URLSearchParams(search).get('item') || null;
     lastOutline.current = new URLSearchParams(search).get('outline');
   }
+  // And for the page for a meeting: the day it starts at.
+  const lastMeeting = useRef<string | null>(null);
+  if (pathname === '/home') {
+    lastMeeting.current = new URLSearchParams(search).get('meeting');
+  }
   const openPaper = useCallback((id: string | null) => navigate(toLibrary(id)), [navigate]);
+  const openSource = useCallback((id: string) => {
+    library.current?.open(id);
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }, []);
   const [pickerOpen, setPickerOpen] = useState(false);
   // A task can be refused after the user has gone to another page: that page's list stays shut.
   const onTasks = useRef(false);
@@ -72,6 +83,7 @@ export default function App() {
       </a>
       <Sidebar
         chats={chats}
+        homeAt={pathname === '/home' || !lastMeeting.current ? undefined : `/home?meeting=${encodeURIComponent(lastMeeting.current)}`}
         libraryAt={pathname === '/library' ? undefined : toLibrary(lastPaper.current)}
         notebookAt={pathname === '/notebook' || !lastOutline.current ? undefined : `/notebook?outline=${encodeURIComponent(lastOutline.current)}`}
         onPickerOpenChange={setPickerOpen}
@@ -93,6 +105,9 @@ export default function App() {
             }}
             onOpenPaper={openPaper}
           />
+        </div>
+        <div className="page" hidden={pathname !== '/home'}>
+          <Home isOpen={pathname === '/home'} meeting={lastMeeting.current} onOpenSource={openSource} />
         </div>
         <div className="page" hidden={pathname !== '/library'}>
           <Library
